@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import json
+import os
 import threading
 import time
 import re
@@ -175,6 +176,12 @@ templates.env.globals["build"] = BUILD_ID
 templates.env.globals["languages"] = i18n_mod.languages
 
 # ---------------- Security headers ----------------
+# Trang được phép nhúng AppManager trực tiếp (vd Home OS mở AppManager không qua proxy):
+# EMBED_ORIGINS="https://home.example.com,http://192.168.1.10:8085". Mặc định chỉ chính nó.
+# (Home OS mặc định mở qua proxy /proxy/{id}/ cùng nguồn nên không cần biến này.)
+_EMBED_ORIGINS = [o for o in (x.strip().rstrip("/") for x in os.getenv("EMBED_ORIGINS", "").split(","))
+                  if re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", o)]
+_FRAME_ANCESTORS = " ".join(["'self'", *_EMBED_ORIGINS])
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; "
@@ -182,7 +189,7 @@ _CSP = (
     "font-src 'self' data: https://fonts.gstatic.com; "
     "img-src * data: blob:; "
     "connect-src 'self' ws: wss:; "
-    "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    f"frame-ancestors {_FRAME_ANCESTORS}; base-uri 'self'; form-action 'self'; object-src 'none'"
 )
 
 
@@ -194,7 +201,8 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     h = response.headers
     h.setdefault("X-Content-Type-Options", "nosniff")
-    h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    if not _EMBED_ORIGINS:  # X-Frame-Options không có danh sách nguồn -> chỉ dùng CSP frame-ancestors khi cho nhúng
+        h.setdefault("X-Frame-Options", "SAMEORIGIN")
     h.setdefault("Referrer-Policy", "same-origin")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if response.headers.get("content-type", "").startswith("text/html"):
@@ -359,7 +367,9 @@ async def pwa_manifest(icon: str = ""):
 @app.get("/", response_class=HTMLResponse)
 async def dashboard_page(request: Request):
     if not has_admin_user() or not get_current_user_optional(request):
-        return RedirectResponse(url="/login", status_code=302)
+        # Giữ ?embed=homeos / ?app= qua trang đăng nhập (Home OS mở AppManager khi chưa đăng nhập)
+        q = request.url.query
+        return RedirectResponse(url="/login" + (f"?{q}" if q else ""), status_code=302)
     # Cú pháp mới (request đứng đầu): bắt buộc từ Starlette 1.0, vẫn chạy với bản cũ
     # PWA iPhone: thanh trạng thái ĐẶC (không đè lên trang): tối -> "black", sáng -> "default" (theo cookie amp_theme)
     status_bar = "default" if request.cookies.get("amp_theme") == "light" else "black"

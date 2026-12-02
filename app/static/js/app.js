@@ -12,7 +12,9 @@
       return {
         lang: window.AMP_pickLang ? window.AMP_pickLang() : (localStorage.getItem('amp_lang') || 'en'),
         i18nRev: 0,
-        theme: localStorage.getItem('amp_theme') || 'dark',
+        theme: (window.AMP_EMBED && window.AMP_EMBED.theme) || localStorage.getItem('amp_theme') || 'dark',
+        // Đang chạy trong Home OS (app lõi, ?embed=homeos): nút "‹ Home OS", màu / sáng tối theo Home OS
+        embedded: !!window.AMP_EMBED,
         bannerDismissKey: localStorage.getItem('amp_banner_dismissed') || '',
         envMode: 'docker',
         apps: [],
@@ -418,13 +420,23 @@
             }
           });
           // Bấm thông báo "có bản cập nhật" -> mở thẳng danh sách cần cập nhật
+          // ?app=<tên container> (Home OS mở thẳng 1 app) -> mở cửa sổ chi tiết / cập nhật của app đó
+          let deepApp = '';
           try {
             const q = new URLSearchParams(location.search);
-            if (q.get('filter') === 'updates') { this.filter = 'updates'; history.replaceState(null, '', location.pathname); }
-            else if (q.has('r')) history.replaceState(null, '', location.pathname);  // sau "Xoá bộ nhớ đệm"
+            const dl = JSON.parse(sessionStorage.getItem('amp_deeplink') || 'null');  // _embed.html (giữ qua trang đăng nhập)
+            sessionStorage.removeItem('amp_deeplink');
+            deepApp = (dl && dl.app) || '';
+            if (q.get('filter') === 'updates' || (dl && dl.filter === 'updates')) this.filter = 'updates';
+            if (q.has('filter') || q.has('r') || q.has('app') || q.has('embed')) history.replaceState(null, '', location.pathname);
           } catch (e) {}
+          if (this.embedded) this._embedPost('homeos:ready');
           await this.loadMe();
           await this.loadApps();
+          if (deepApp) {
+            const a = this.apps.find(x => x.name === deepApp);
+            if (a) this.openUpdateModal(a);
+          }
           if (this.isAdmin()) this.checkDataSetup();
           this.loadServers(true);
           const stale = !this.lastChecked || (Date.now() - new Date(this.lastChecked).getTime()) > 3600000;
@@ -731,7 +743,7 @@
         appIconSrc(v = this.ui.appIcon) { return v && v !== 'default' ? `/assets/icon-${v}.png` : '/assets/icon.png?v=2'; },
         applyUi() {
           const h = document.documentElement, u = this.ui;
-          h.dataset.accent = u.accent || 'sky';
+          h.dataset.accent = (this.embedded && window.AMP_EMBED.accent) || u.accent || 'sky';
           if (u.text && u.text !== 'm') h.dataset.text = u.text; else delete h.dataset.text;
           if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius; else delete h.dataset.radius;
           const src = this.appIconSrc();
@@ -750,6 +762,13 @@
           if (this.ui.icons === 'mono') return 'bg-white/[0.06] border-[var(--glass-border)] text-[var(--text-secondary)]';
           return color;
         },
+
+        // ---------------- Nhúng trong Home OS ----------------
+        _embedPost(type) {
+          // Nội dung không có bí mật; khung cha có thể khác nguồn (nhúng trực tiếp qua EMBED_ORIGINS)
+          try { window.parent.postMessage({ type, source: 'appmanager-pro' }, '*'); } catch (_) {}
+        },
+        leaveEmbed() { this._embedPost('homeos:close'); },
 
         setTheme(mode) {
           this.theme = mode; localStorage.setItem('amp_theme', mode);
@@ -831,6 +850,7 @@
             if (!this._vulnLoaded) { this._vulnLoaded = true; this.loadVulns(); }
             this.lastChecked = data.last_checked || '';
             this.checkingUpdates = !!data.checking_updates;
+            if (this.embedded) this._embedPost('homeos:changed');  // Home OS làm mới huy hiệu cập nhật
             if (this.remote.id === '*' && this.remote.data) this._mergeLocal();
           } catch (err) { this.error = err.message; }
           finally { this.loading = false; }

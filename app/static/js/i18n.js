@@ -334,6 +334,9 @@ window.AMP_pickLang = function () {
   const langs = (window.AMP_LANGS || [{ code: 'en' }, { code: 'vi' }]).map(l => l.code);
   let v = null; try { v = localStorage.getItem('amp_lang'); } catch (_) {}
   if (v && langs.includes(v)) return v;
+  // Nhúng trong Home OS: chưa chọn ngôn ngữ trên thiết bị -> theo ngôn ngữ của Home OS
+  const e = window.AMP_EMBED && window.AMP_EMBED.lang;
+  if (e && langs.includes(e)) return e;
   for (const n of (navigator.languages || [navigator.language || ''])) {
     const c = String(n || '').toLowerCase();
     const hit = langs.find(x => c === x.toLowerCase() || c.startsWith(x.toLowerCase() + '-'));

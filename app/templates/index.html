@@ -61,9 +61,10 @@
     .changelog-md table { display: block; overflow-x: auto; }
   }
   </style>
+  {% include "_embed.html" %}
   <script>
     (function () {
-      const saved = localStorage.getItem('amp_theme') || 'dark';
+      const saved = (window.AMP_EMBED && window.AMP_EMBED.theme) || localStorage.getItem('amp_theme') || 'dark';
       const isLight = saved === 'light';
       document.documentElement.classList.toggle('light', isLight);
       document.documentElement.classList.toggle('dark', !isLight);
@@ -72,7 +73,7 @@
       // Giao diện (Cài đặt → Giao diện): áp dụng trước khi vẽ trang để không nháy màu
       try {
         const u = JSON.parse(localStorage.getItem('amp_ui') || '{}'), h = document.documentElement;
-        h.dataset.accent = u.accent || 'sky';
+        h.dataset.accent = (window.AMP_EMBED && window.AMP_EMBED.accent) || u.accent || 'sky';
         if (u.text && u.text !== 'm') h.dataset.text = u.text;
         if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius;
         if (u.appIcon && u.appIcon !== 'default') {
@@ -93,7 +94,13 @@
     <header class="glass-header sticky top-0 z-40">
       <div class="max-w-7xl mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="brand-squircle w-9 h-9 shrink-0">
+          <button x-show="embedded" x-cloak type="button" @click="leaveEmbed()" data-embed-back
+                  class="h-9 -ml-1.5 pl-0.5 pr-2 rounded-xl flex items-center gap-0.5 text-[14px] font-semibold text-sky-400 hover:bg-white/5 shrink-0"
+                  aria-label="Home OS">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
+            <span>Home OS</span>
+          </button>
+          <div class="brand-squircle w-9 h-9 shrink-0" :class="embedded && 'hidden sm:block'">
             <img src="/assets/icon.png?v=2" :src="appIconSrc()" alt="App Manager Pro" />
           </div>
           <div class="min-w-0">

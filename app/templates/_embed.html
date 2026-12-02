@@ -1,0 +1,22 @@
+<script>
+    // Nhúng trong Home OS (app lõi): ?embed=homeos&theme=dark|light&accent=%23hex[&app=<tên>|&filter=updates]
+    // Nhớ trong phiên của khung (qua cả trang đăng nhập), giao diện theo Home OS (không ghi đè cài đặt của
+    // thiết bị), có nút "‹ Home OS". ?app= / ?filter= được giữ tới khi trang chính mở.
+    (function () {
+      try {
+        const q = new URLSearchParams(location.search), inFrame = window.parent !== window;
+        if (inFrame && q.get('embed') === 'homeos') {
+          sessionStorage.setItem('amp_embed', JSON.stringify({ theme: q.get('theme'), accent: (q.get('accent') || '').toLowerCase(), lang: (q.get('lang') || '').slice(0, 8) }));
+        }
+        if (q.has('app') || q.get('filter') === 'updates') {
+          sessionStorage.setItem('amp_deeplink', JSON.stringify({ app: (q.get('app') || '').slice(0, 128), filter: q.get('filter') || '' }));
+        }
+        const emb = inFrame ? JSON.parse(sessionStorage.getItem('amp_embed') || 'null') : null;
+        if (emb) {
+          document.documentElement.dataset.embed = 'homeos';
+          const accents = { '#38bdf8': 'sky', '#8b5cf6': 'violet', '#ec4899': 'pink', '#10b981': 'emerald', '#f59e0b': 'amber' };
+          window.AMP_EMBED = { theme: emb.theme === 'light' || emb.theme === 'dark' ? emb.theme : '', accent: accents[emb.accent] || '', lang: emb.lang || '' };
+        }
+      } catch (e) {}
+    })();
+  </script>
