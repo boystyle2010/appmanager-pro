@@ -95,12 +95,11 @@
       <div class="max-w-7xl mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <button x-show="embedded" x-cloak type="button" @click="leaveEmbed()" data-embed-back
-                  class="h-9 -ml-1.5 pl-0.5 pr-2 rounded-xl flex items-center gap-0.5 text-[14px] font-semibold text-sky-400 hover:bg-white/5 shrink-0"
-                  aria-label="Home OS">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
-            <span>Home OS</span>
+                  class="glass-btn w-9 h-9 -ml-0.5 rounded-full flex items-center justify-center text-sky-400 shrink-0"
+                  aria-label="Home OS" title="Home OS">
+            <svg class="w-[18px] h-[18px] -ml-0.5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
           </button>
-          <div class="brand-squircle w-9 h-9 shrink-0" :class="embedded && 'hidden sm:block'">
+          <div class="brand-squircle w-9 h-9 shrink-0">
             <img src="/assets/icon.png?v=2" :src="appIconSrc()" alt="App Manager Pro" />
           </div>
           <div class="min-w-0">
