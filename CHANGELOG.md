@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.28.0
+
+*Released: 2026-12-02*
+
+### 📦 Component & Version Matrix
+
+- **App Release:** Bumped from `v0.27.0` ➡️ `v0.28.0`
+- **Supported Architectures:** `linux/amd64` (x86_64), `linux/arm64` (ARM64) & `linux/arm/v7` (ARMv7 32-bit) *(Multi-arch GHCR Image)*
+- **Python Base Image:** `python 3.15.2`
+- **Docker CLI:** `docker 29.10.1`
+- **Core Python Stack:** `FastAPI 0.165.0` • `Uvicorn 0.55.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.34` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
+- **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.0` • `DOMPurify 3.5.1`
+
+### 🚀 What's Changed
+
+- **Home OS embed mode:** opened from Home OS as its core *Apps* app (`/?embed=homeos&theme=dark|light&accent=%23hex`), AppManager shows a "‹ Home OS" back button in its header, follows the Home OS light / dark theme and accent colour for that window (the device's own settings are not changed) and tells Home OS when the app list changes so update badges refresh.
+- **Deep link to one app:** `/?app=<container name>` opens that app's details / update window directly (used by Home OS "Open in AppManager").
+- **`EMBED_ORIGINS`** (optional): pages allowed to embed AppManager directly in a frame (CSP `frame-ancestors`); Home OS normally opens AppManager through its same-origin proxy and does not need it.
+
 ## 0.27.0
 
 *Released: 2026-11-28*
