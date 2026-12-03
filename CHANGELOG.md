@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.29.0
+
+*Released: 2026-12-03*
+
+### 📦 Component & Version Matrix
+
+- **App Release:** Bumped from `v0.28.1` ➡️ `v0.29.0`
+- **Supported Architectures:** `linux/amd64` (x86_64), `linux/arm64` (ARM64) & `linux/arm/v7` (ARMv7 32-bit) *(Multi-arch GHCR Image)*
+- **Python Base Image:** `python 3.15.2`
+- **Docker CLI:** `docker 29.10.1`
+- **Core Python Stack:** FastAPI `0.165.0` ➡️ `0.165.1` • `Uvicorn 0.55.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.34` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
+- **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.0` • `DOMPurify 3.5.1`
+
+### 🚀 What's Changed
+
+- Upgraded **FastAPI** to `0.165.1`.
+- Sign-in from Home OS: Settings → Sign-in from Home OS creates a link code (shown once) and picks the AppManager account Home OS signs in as. Home OS then opens AppManager in its window with a short-lived ticket signed with that code (HMAC-SHA256, single use, expires within 2 minutes) instead of asking for the password again. Bad signatures count as failed sign-ins; the code is never readable through API Tokens and is part of the configuration backup (SSO part).
+
 ## 0.28.1
 
 *Released: 2026-12-02*

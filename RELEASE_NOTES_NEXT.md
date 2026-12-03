@@ -1,2 +1,1 @@
 # Ghi chú cho bản phát hành kế tiếp — mỗi dòng bắt đầu bằng "- "
-- Sign-in from Home OS: Settings → Sign-in from Home OS creates a link code (shown once) and picks the AppManager account Home OS signs in as. Home OS then opens AppManager in its window with a short-lived ticket signed with that code (HMAC-SHA256, single use, expires within 2 minutes) instead of asking for the password again. Bad signatures count as failed sign-ins; the code is never readable through API Tokens and is part of the configuration backup (SSO part).
