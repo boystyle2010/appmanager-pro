@@ -86,6 +86,7 @@
         me: { username: '', role: 'admin', auth_source: 'local' },
         cfgState: { loading: false, sections: [], current: {}, safety: [], exp: { pw: '', pw2: '', sel: {}, busy: false, error: '' },
                     imp: { name: '', text: '', pw: '', info: null, sel: {}, busy: false, error: '', result: null } },
+        homeosLink: { cfg: null, accounts: [], form: { enabled: false, account: '' }, secret: '', confirmNew: false, loading: false, saving: false, error: '' },
         ssoState: { cfg: null, form: {}, secret: '', redirect: '', loading: false, saving: false, testing: false, test: null, error: '', saved: false },
         usersState: { list: [], loading: false, form: { open: false, isNew: true, username: '', role: 'viewer', password: '', disabled: false, busy: false, error: '' } },
         backupsState: { loading: false, items: [], busyFile: '' },
@@ -638,6 +639,43 @@
             if (!res.ok) throw new Error(data.detail || 'Failed');
             st.cfg = data.config; st.form = { ...data.config }; st.secret = ''; st.redirect = data.redirect_uri; st.saved = true;
             this.showToast(this.t('ssoSaved'));
+          } catch (err) { st.error = err.message; }
+          finally { st.saving = false; }
+        },
+
+        // Đăng nhập từ Home OS (0.29): bật / tài khoản / mã liên kết (chỉ hiện 1 lần khi tạo)
+        async loadHomeosLink() {
+          const st = this.homeosLink;
+          st.loading = true; st.error = '';
+          try {
+            const res = await fetch('/api/homeos-link');
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            st.cfg = data.config; st.accounts = data.accounts;
+            st.form = { enabled: data.config.enabled, account: data.config.account || (this.me?.username || '') };
+          } catch (err) { st.error = err.message; }
+          finally { st.loading = false; }
+        },
+
+        async saveHomeosLink() {
+          const st = this.homeosLink;
+          st.saving = true; st.error = '';
+          try {
+            const { res, data } = await this._postJson('/api/homeos-link', { enabled: st.form.enabled, account: st.form.account });
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            st.cfg = data.config;
+            this.showToast(this.t('hlSaved'));
+          } catch (err) { st.error = err.message; st.form.enabled = st.cfg?.enabled || false; }
+          finally { st.saving = false; }
+        },
+
+        async newHomeosSecret() {
+          const st = this.homeosLink;
+          st.saving = true; st.error = ''; st.confirmNew = false;
+          try {
+            const { res, data } = await this._postJson('/api/homeos-link/secret', {});
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            st.secret = data.secret; st.cfg = data.config;
           } catch (err) { st.error = err.message; }
           finally { st.saving = false; }
         },
@@ -2392,6 +2430,7 @@
           else if (tab === 'servers') this.loadServers(true);
           else if (tab === 'users') this.loadUsers();
           else if (tab === 'sso') this.loadSso();
+          else if (tab === 'homeos') this.loadHomeosLink();
           else if (tab === 'config') this.loadConfigBackup();
           else if (tab === 'cache' && this.isAdmin()) this.loadCaches();
           else if (tab === 'vuln') this.loadVulns();
@@ -2696,7 +2735,7 @@
 
         settingsSectionTitle() {
           return {
-            home: this.t('settingsTitle'), language: this.t('language'), appearance: this.t('appearance'), cache: this.t('setCache'), vuln: this.t('setVuln'), schedule: this.t('setGeneral'), storage: this.t('setStorage'), users: this.t('setUsers'), sso: this.t('setSso'), config: this.t('setConfig'),
+            home: this.t('settingsTitle'), language: this.t('language'), appearance: this.t('appearance'), cache: this.t('setCache'), vuln: this.t('setVuln'), schedule: this.t('setGeneral'), storage: this.t('setStorage'), users: this.t('setUsers'), sso: this.t('setSso'), homeos: this.t('setHomeos'), config: this.t('setConfig'),
             notify: this.t('setNotify'), servers: this.t('setServers'), security: this.t('tabSecurity'), tokens: this.t('setTokens'), history: this.t('tabHistory'), about: this.t('tabAbout'),
           }[this.settingsModal.tab] || this.t('settingsTitle');
         },
@@ -2749,6 +2788,8 @@
                 icon: 'M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z', color: c('emerald') },
               { tab: 'security', title: this.t('tabSecurity'), desc: this.security.totp_enabled ? this.t('sum2faOn') : this.t('sum2faOff'), icon: I.lock, color: c('rose') },
               { tab: 'sso', title: this.t('setSso'), desc: this.ssoState.cfg?.enabled ? this.t('ssoOnWith').replace('{p}', this.ssoState.cfg.label || 'SSO') : this.t('setSsoDesc'), icon: I.sso, color: c('violet') },
+              { tab: 'homeos', title: this.t('setHomeos'), desc: this.homeosLink.cfg?.enabled ? this.t('hlOnWith').replace('{u}', this.homeosLink.cfg.account) : this.t('setHomeosDesc'),
+                icon: 'M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25', color: c('sky') },
               { tab: 'users', title: this.t('setUsers'), desc: this.usersState.list.length > 1 ? this.t('usCount').replace('{n}', this.usersState.list.length) : this.t('setUsersDesc'), icon: I.users, color: c('emerald') },
               { tab: 'config', title: this.t('setConfig'), desc: this.t('setConfigDesc'), icon: I.archive, color: c('amber') },
               { tab: 'tokens', title: this.t('setTokens'), desc: toks ? this.t('sumTokens').replace('{n}', toks) : this.t('setTokensDesc'), icon: I.key, color: c('sky') },

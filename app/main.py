@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from app.core import i18n as i18n_mod
-from app.core import api_tokens, config_backup, jobs, logs as app_logs, oidc, servers, users as users_mod, vulnscan, webpush
+from app.core import api_tokens, config_backup, homeos_link, jobs, logs as app_logs, oidc, servers, users as users_mod, vulnscan, webpush
 from app.core.app_backup import delete_backup, list_backups, restore_backup
 from app.core.auth import (
     COOKIE_NAME,
@@ -1220,6 +1220,65 @@ async def api_sso_test(payload: SSOPayload, _: str = Depends(_session_only)):
         return await oidc.test(cfg)
     except (ValueError, oidc.OIDCError) as exc:
         return {"ok": False, "error": str(exc)}
+
+
+# ---------------- Đăng nhập một lần từ Home OS (0.29) ----------------
+@app.get("/api/auth/homeos")
+async def api_homeos_signin(request: Request, ticket: str = "", next: str = "/"):
+    """Công khai: Home OS chuyển khung tới đây với vé ký HMAC (xem app/core/homeos_link.py)."""
+    target = homeos_link.safe_next(next)
+    query = target.split("?", 1)[1] if "?" in target else ""
+    to_login = RedirectResponse(url="/login" + (f"?{query}" if query else ""), status_code=303)
+    ip = get_client_ip(request)
+    if is_ip_locked(ip):
+        return to_login
+    try:
+        info = homeos_link.verify(ticket)
+    except homeos_link.LinkError as exc:
+        if exc.bad_signature:
+            record_failed_attempt(ip)
+        audit(request, "", "login_failed", detail=f"Home OS: {exc}"[:300], ok=False)
+        return to_login
+    u = get_user_by_username(info["account"])
+    if not u or u["disabled"]:
+        audit(request, info["account"], "login_failed", detail="Home OS: account missing or disabled", ok=False)
+        return to_login
+    update_user_fields(u["username"], last_login=time.strftime("%Y-%m-%d %H:%M:%S"), last_ip=ip)
+    resp = RedirectResponse(url=target, status_code=303)
+    set_session_cookie(resp, request, u["username"], remember=False)
+    audit(request, u["username"], "login", detail=f"Home OS ({info['user'] or 'user'})"[:300])
+    return resp
+
+
+class HomeOSLinkPayload(BaseModel):
+    enabled: Optional[bool] = None
+    account: Optional[str] = None
+
+
+@app.get("/api/homeos-link")
+async def api_homeos_link_get(_: str = Depends(_session_only)):
+    accounts = [u["username"] for u in list_users() if not u["disabled"]]
+    return {"config": homeos_link.public_config(), "accounts": accounts}
+
+
+@app.post("/api/homeos-link")
+async def api_homeos_link_save(payload: HomeOSLinkPayload, request: Request, user: str = Depends(_session_only)):
+    if payload.account is not None and payload.account and not get_user_by_username(payload.account):
+        raise HTTPException(status_code=400, detail="Unknown account")
+    c = await asyncio.to_thread(homeos_link.save, payload.enabled, payload.account)
+    if c["enabled"] and not (c["account"] and c["secret"]):
+        await asyncio.to_thread(homeos_link.save, False, None)
+        raise HTTPException(status_code=400, detail="Choose an account and create a link code first")
+    audit(request, user, "homeos_link", c["account"], "on" if c["enabled"] else "off")
+    return {"ok": True, "config": homeos_link.public_config()}
+
+
+@app.post("/api/homeos-link/secret")
+async def api_homeos_link_secret(request: Request, user: str = Depends(_session_only)):
+    """Tạo mã liên kết mới (mã cũ hết hiệu lực); trả về đúng 1 lần."""
+    secret = await asyncio.to_thread(homeos_link.new_secret)
+    audit(request, user, "homeos_link", detail="new link code")
+    return {"secret": secret, "config": homeos_link.public_config()}
 
 
 # ---------------- Sao lưu / khôi phục cấu hình AppManager (0.24) ----------------

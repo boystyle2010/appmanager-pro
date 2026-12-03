@@ -43,7 +43,7 @@ SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
                  "auto_prune_images", "auto_prune_cache", "update_all_excluded", "vuln_settings", "vuln_ack"),
     "notify": ("notify_channels", "notify_lang", "notify_quiet_enabled", "notify_quiet_start", "notify_quiet_end",
                "notify_disk_pct", "notify_known_events", "webpush_vapid", "webpush_subs"),
-    "sso": ("oidc_config",),
+    "sso": ("oidc_config", "homeos_link"),
     "tokens": ("api_tokens",),
     "servers": ("remote_servers",),
     "registry": ("registry_logins",),
