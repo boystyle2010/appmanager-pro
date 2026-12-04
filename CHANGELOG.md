@@ -13,6 +13,13 @@
 - **Core Python Stack:** `FastAPI 0.165.1` • `Uvicorn 0.55.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.34` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
 - **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.0` • `DOMPurify 3.5.1`
 
+### 🔐 Package Integrity (GHCR Multi-Arch)
+
+- **Image:** `boystyle2010/appmanager-pro:0.30.0`
+- **Digest:** `sha256:1a30a8216a29…`
+- **Provenance:** ✅ Signed by GitHub · [View attestation](https://github.com/boystyle2010/appmanager-pro/attestations)
+- **Vulnerability Scan (Trivy):** 0 critical • 6 high (fixable only) — libssl3t64 ×2, openssl ×2, openssl-provider-legacy ×2
+
 ### 🚀 What's Changed
 
 - **Compose editor with colours and live checks:** the YAML editor (Edit Config → YAML and the Deploy window) now shows line numbers and syntax colours, and checks the file while you type: unknown keys and wrong values get a wavy underline with a "did you mean" fix (e.g. `pulished` → `published`, `unles-stopped` → `unless-stopped`), plus bad ports, a service without an image, YAML indentation / tab / duplicate-key / quote errors. Tap a problem to jump to it, or *Fix all*. When *Validate* gets an error from `docker compose config`, it is marked on the line it names. Tab inserts two spaces and Enter keeps the indentation.
