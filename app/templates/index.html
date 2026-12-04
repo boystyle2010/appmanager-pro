@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% from "_yaml_editor.html" import yaml_editor with context %}
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
@@ -702,9 +703,7 @@
                       x-text="t('loadSample')"></button>
             </div>
 
-            <textarea x-model="deployModal.rawYaml" spellcheck="false"
-                      placeholder="name: my-app&#10;services:&#10;  my-app:&#10;    image: nginx:latest&#10;    ..."
-                      class="yaml-editor w-full flex-1 min-h-[300px] rounded-2xl p-4"></textarea>
+            {{ yaml_editor('deployModal', 'flex-1 min-h-[300px]', 'name: my-app&#10;services:&#10;  my-app:&#10;    image: nginx:latest&#10;    ...') }}
           </div>
         </template>
 
@@ -1710,8 +1709,7 @@
         </template>
 
         <template x-if="!editModal.loading && editModal.tab === 'yaml'">
-          <textarea x-model="editModal.rawYaml" spellcheck="false"
-                    class="yaml-editor w-full h-full min-h-[380px] rounded-2xl p-4"></textarea>
+          {{ yaml_editor('editModal', 'h-full min-h-[380px]') }}
         </template>
 
         <template x-if="!editModal.loading && editModal.tab === 'backups'">
@@ -4971,6 +4969,7 @@
   <script>window.AMP_LANGS = {{ languages()|tojson }};</script>
   <script src="/static/js/i18n.js?v={{ build }}"></script>
   <script src="/static/js/notify-icons.js?v={{ build }}"></script>
+  <script src="/static/js/yaml-editor.js?v={{ build }}"></script>
   <script src="/static/js/app.js?v={{ build }}"></script>
 </body>
 </html>

@@ -48,6 +48,7 @@ from app.core.auth import (
     verify_totp,
     verify_websocket_user,
 )
+from app.core import compose_lint
 from app.core.compose_manager import (
     deploy_new_app_stream,
     generate_deploy_yaml,
@@ -755,10 +756,29 @@ async def api_deploy_generate(payload: DeployFormPayload, _: str = Depends(requi
         raise HTTPException(status_code=400, detail=str(e))
 
 
+async def _problems_for(raw_yaml: str, ok: bool, msg: str) -> list[dict]:
+    """Editor markers for a failed check: our own lint first, else the line Docker's error names."""
+    if ok:
+        return []
+    found = await asyncio.to_thread(compose_lint.lint, raw_yaml)
+    errors = [p for p in found if p["sev"] == "error"]
+    if errors:
+        return found
+    return found + await asyncio.to_thread(compose_lint.locate_compose_error, raw_yaml, msg)
+
+
+@app.post("/api/compose/lint")
+async def api_compose_lint(payload: ComposeYamlPayload, _: str = Depends(require_user)):
+    """Live check while typing in the compose editor (no Docker call)."""
+    if len(payload.raw_yaml) > 512 * 1024:
+        return {"problems": []}
+    return {"problems": await asyncio.to_thread(compose_lint.lint, payload.raw_yaml)}
+
+
 @app.post("/api/deploy/validate")
 async def api_deploy_validate(payload: DeployValidatePayload, _: str = Depends(require_user)):
     ok, msg = await validate_compose_yaml(payload.raw_yaml, str(DATA_DIR))
-    return {"ok": ok, "message": msg}
+    return {"ok": ok, "message": msg, "problems": await _problems_for(payload.raw_yaml, ok, msg)}
 
 
 @app.get("/api/system/storage")
@@ -846,12 +866,13 @@ async def api_validate_compose(
         try:
             return {"ok": True, "message": await asyncio.to_thread(check)}
         except Exception as exc:
-            return {"ok": False, "message": str(exc)[:300]}
+            msg = str(exc)[:300]
+            return {"ok": False, "message": msg, "problems": await _problems_for(payload.raw_yaml, False, msg)}
     if not app_info or not app_info.get("compose_path"):
         raise HTTPException(status_code=404, detail="Compose file not found")
     compose_dir = str(Path(app_info["compose_path"]).parent)
     ok, msg = await validate_compose_yaml(payload.raw_yaml, compose_dir)
-    return {"ok": ok, "message": msg}
+    return {"ok": ok, "message": msg, "problems": await _problems_for(payload.raw_yaml, ok, msg)}
 
 
 @app.post("/api/apps/{container_name}/compose/apply")

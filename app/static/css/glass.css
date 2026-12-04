@@ -343,6 +343,86 @@ html.light .pro-badge {
   border-color: rgba(56, 189, 248, 0.65);
 }
 
+/* Compose editor with colours + line numbers: a highlighted <pre> under a transparent <textarea>.
+   Both use exactly the same font, padding and wrapping so the text lines up; the box scrolls, not the textarea. */
+.code-ed-scroll {
+  position: relative;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: rgba(3, 7, 18, 0.85);
+  border: 1px solid var(--glass-border);
+}
+.code-ed-scroll:focus-within { border-color: rgba(56, 189, 248, 0.65); }
+.code-ed-inner { position: relative; min-height: 100%; }
+.code-ed-hl, .code-ed-ta {
+  margin: 0;
+  border: 0;
+  padding: 14px 14px 30px 44px;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  font-variant-ligatures: none;
+  -webkit-text-size-adjust: 100%;
+}
+.code-ed-hl { color: #e2e8f0; pointer-events: none; min-height: 100%; }
+.code-ed-ta {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: #f8fafc;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 0;
+}
+.code-ed-ta::placeholder { color: #64748b; -webkit-text-fill-color: #64748b; }
+.code-ed-ta::selection { background: rgba(56, 189, 248, 0.35); }
+.code-ed-hl .cl { position: relative; min-height: 1.6em; border-radius: 4px; }
+.code-ed-hl .cl-n {
+  position: absolute;
+  left: -40px;
+  width: 30px;
+  text-align: right;
+  color: #475569;
+  font-size: 10.5px;
+  user-select: none;
+}
+.code-ed-hl .cl-err, .code-ed-hl .cl-warn { border-radius: 0 4px 4px 0; }
+.code-ed-hl .cl-err::before, .code-ed-hl .cl-warn::before {
+  content: ""; position: absolute; left: -44px; top: 0; bottom: 0; width: 44px; background: inherit;
+}
+.code-ed-hl .cl-err { background: rgba(244, 63, 94, 0.12); }
+.code-ed-hl .cl-err .cl-n { color: #fb7185; font-weight: 700; }
+.code-ed-hl .cl-warn { background: rgba(245, 158, 11, 0.08); }
+.code-ed-hl .cl-warn .cl-n { color: #fbbf24; font-weight: 700; }
+.code-ed-hl .cl-flash { animation: cl-flash 1.2s ease-out; }
+@keyframes cl-flash { from { background: rgba(56, 189, 248, 0.35); } }
+.y-key { color: #7dd3fc; }
+.y-punct, .y-flow { color: #94a3b8; }
+.y-dash { color: #f472b6; font-weight: 700; }
+.y-str { color: #86efac; }
+.y-num { color: #fcd34d; }
+.y-bool { color: #c4b5fd; }
+.y-anchor { color: #fdba74; }
+.y-var { color: #f9a8d4; }
+.y-doc { color: #f472b6; }
+.y-cmt { color: #64748b; font-style: italic; }
+.y-plain { color: #e2e8f0; }
+.y-err { text-decoration: underline wavy #fb7185; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.y-warn { text-decoration: underline wavy #fbbf24; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.lint-list { background: var(--glass-inset); border: 1px solid var(--glass-border); }
+
 .changelog-md {
   font-size: 0.82rem;
   line-height: 1.65;

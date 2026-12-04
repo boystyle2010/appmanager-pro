@@ -35,6 +35,9 @@
         actionSheet: { open: false, app: null },
         logModal: { open: false, title: '', containerName: '', lines: '', ws: null, mode: 'live', q: '', level: '', server: null, loading: false, info: null, error: '' },
         historyLog: { id: null, text: '', loading: false },
+        // Compose editor: problems found while typing (/api/compose/lint) per modal; lintState = checked at least once
+        yamlLint: { editModal: [], deployModal: [] },
+        lintState: { editModal: false, deployModal: false },
         batchModal: { open: false, running: false, items: [], doneCount: 0, succeeded: 0, failed: 0, logs: '', ws: null },
         deployModal: {
           open: false, tab: 'yaml', appName: '', rawYaml: '',
@@ -318,6 +321,7 @@
           const data = await res.json();
           this.deployModal.feedbackOk = !!data.ok;
           this.deployModal.feedback = data.message || data.detail || '';
+          this._lintFromCheck('deployModal', data);
         },
 
         async startDeploy() {
@@ -2167,6 +2171,7 @@
             );
             m.feedbackOk = !!data.ok;
             m.feedback = data.message || data.detail || (res.ok ? '' : 'Validation failed');
+            this._lintFromCheck('editModal', data);
           } catch (err) {
             m.feedbackOk = false; m.feedback = err.message;
           } finally {
@@ -2863,6 +2868,72 @@
                    email: 'Email', apprise: 'Apprise', webhook: 'Webhook', webpush: 'Web Push' }[t] || t;
         },
         // Icon vector cho trạng thái (thay ký hiệu chữ / emoji): danger = X, warn = !, ok = ✓, info = i
+        // ---- Compose editor (yaml-editor.js draws; these keep the problems and apply fixes) ----
+        yamlHtml(text, problems) { return window.AMP_YAML ? window.AMP_YAML.highlight(text, problems) : ''; },
+        lintSoon(m, text) {
+          // called from x-effect: only touch non-reactive state here, the rest runs later
+          const L = (window.__ampLint = window.__ampLint || { timers: {}, seq: {} });
+          clearTimeout(L.timers[m]);
+          L.timers[m] = setTimeout(() => this._lintNow(m, text), (text || '').trim() ? 450 : 0);
+        },
+        async _lintNow(m, text) {
+          const L = window.__ampLint;
+          const seq = (L.seq[m] = (L.seq[m] || 0) + 1);
+          if (!(text || '').trim()) { this.yamlLint[m] = []; this.lintState[m] = false; return; }
+          try {
+            const { res, data } = await this._postJson('/api/compose/lint', { raw_yaml: text });
+            if (seq !== L.seq[m] || this[m].rawYaml !== text || !res.ok) return;
+            this.yamlLint[m] = data.problems || [];
+            this.lintState[m] = true;
+          } catch (_) { /* offline: keep the last markers */ }
+        },
+        _lintFromCheck(m, data) {
+          // Validate / Save answered with problems (incl. the line of a docker compose error)
+          if (data && Array.isArray(data.problems) && data.problems.length) {
+            this.yamlLint[m] = data.problems; this.lintState[m] = true;
+          }
+        },
+        lintCount(m, sev) { return (this.yamlLint[m] || []).filter(p => p.sev === sev).length; },
+        lintSummary(m) {
+          const e = this.lintCount(m, 'error'), w = this.lintCount(m, 'warning');
+          const parts = [];
+          if (e) parts.push(e === 1 ? this.t('lintOneError') : this.tf('lintNErrors', { n: e }));
+          if (w) parts.push(w === 1 ? this.t('lintOneWarn') : this.tf('lintNWarns', { n: w }));
+          return parts.join(' · ');
+        },
+        lintMsg(p) {
+          const key = 'lint_' + p.code;
+          const s = this.t(key);
+          if (!s || s === key) return p.msg;
+          return this.tf(key, p.params || {});
+        },
+        lintFixLabel(p) {
+          if (!p.fix) return '';
+          if (p.code === 'tab') return this.t('lintFixTab');
+          return this.tf('lintFixTo', { fix: p.fix.text.replace(/^["']|["']$/g, '') });
+        },
+        lintFixes(m) { return (this.yamlLint[m] || []).filter(p => p.fix); },
+        _lintApply(m, fixes) {
+          if (!fixes.length) return;
+          this[m].rawYaml = window.AMP_YAML.applyFixes(this[m].rawYaml, fixes.map(p => p.fix));
+          if (m === 'editModal') this[m].yamlTouched = true;
+          const done = new Set(fixes);
+          this.yamlLint[m] = this.yamlLint[m].filter(p => !done.has(p));  // until the next check
+        },
+        lintFix(m, p) { this._lintApply(m, [p]); },
+        lintFixAll(m) { this._lintApply(m, this.lintFixes(m)); },
+        lintGoto(m, p) {
+          const sc = this.$refs['edScroll_' + m], ta = this.$refs['edText_' + m];
+          if (!sc || !ta) return;
+          const row = sc.querySelector('.code-ed-hl').children[p.line - 1];
+          if (row) {
+            sc.scrollTo({ top: Math.max(0, row.offsetTop - sc.clientHeight / 3), behavior: 'smooth' });
+            row.classList.remove('cl-flash'); void row.offsetWidth; row.classList.add('cl-flash');
+          }
+          const at = window.AMP_YAML.offsetOf(this[m].rawYaml, p.line, p.col);
+          try { ta.focus({ preventScroll: true }); ta.setSelectionRange(at, at + (p.len || 1)); } catch (_) {}
+        },
+
         toneIcon(tone) {
           return {
             danger: '<path d="M6 6l12 12M18 6L6 18"/>',
