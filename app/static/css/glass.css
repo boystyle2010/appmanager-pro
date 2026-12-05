@@ -627,4 +627,4 @@ html.light .text-violet-200, html.light .text-violet-300, html.light .text-viole
 /* Trong Home OS (khung nhúng): không hiện thanh cuộn — iOS vẽ thanh cuộn của trang trong khung cố định ở mép phải.
    Home OS cũng ẩn thanh cuộn của chính nó (no-scrollbar). Mở riêng thì giữ thanh cuộn như cũ. */
 html[data-embed="homeos"], html[data-embed="homeos"] * { scrollbar-width: none; }
-html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
