@@ -13,6 +13,13 @@
 - **Core Python Stack:** `FastAPI 0.165.2` • `Uvicorn 0.55.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.34` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
 - **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.0` • `DOMPurify 3.5.1`
 
+### 🔐 Package Integrity (GHCR Multi-Arch)
+
+- **Image:** `boystyle2010/appmanager-pro:0.31.0`
+- **Digest:** `sha256:88e7c0f184d1…`
+- **Provenance:** ✅ Signed by GitHub · [View attestation](https://github.com/boystyle2010/appmanager-pro/attestations)
+- **Vulnerability Scan (Trivy):** 0 critical • 6 high (fixable only) — libssl3t64 ×2, openssl ×2, openssl-provider-legacy ×2
+
 ### 🚀 What's Changed
 
 - Liquid Glass material from Home OS on cards, panels, the header, search boxes, inputs and buttons (see-through tint, strong blur, top sheen, rim light), in dark and light mode.
