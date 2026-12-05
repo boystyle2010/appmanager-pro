@@ -623,3 +623,8 @@ html.light .text-rose-200, html.light .text-rose-300, html.light .text-rose-300\
 html.light .text-sky-100, html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-300\/90, html.light .text-sky-300\/95, html.light .text-sky-400, html.light .text-sky-400\/90 { color: var(--color-sky-600, oklch(58.8% .158 241.966)); }
 html.light .text-teal-200, html.light .text-teal-300, html.light .text-teal-400 { color: var(--color-teal-700, oklch(51.1% .096 186.391)); }
 html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: var(--color-violet-600, oklch(54.1% .281 293.009)); }
+
+/* Trong Home OS (khung nhúng): không hiện thanh cuộn — iOS vẽ thanh cuộn của trang trong khung cố định ở mép phải.
+   Home OS cũng ẩn thanh cuộn của chính nó (no-scrollbar). Mở riêng thì giữ thanh cuộn như cũ. */
+html[data-embed="homeos"], html[data-embed="homeos"] * { scrollbar-width: none; }
+html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
