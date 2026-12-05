@@ -65,7 +65,7 @@
         settingsModal: { open: false, tab: 'home' },
         settingsBase: null,
         // Giao diện theo thiết bị (localStorage amp_ui): xem trước ngay, Lưu / Huỷ ở thanh thay đổi
-        ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default' };
+        ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10 };
           try { return { ...d, ...JSON.parse(localStorage.getItem('amp_ui') || '{}') }; } catch (_) { return d; } })(),
         uiBase: null,
         settingsForm: {
@@ -750,7 +750,7 @@
         resetDeviceUi() {
           this.askConfirm({ tone: 'primary', title: this.t('ccUiReset'), message: this.t('ccConfirm_ui'), confirmLabel: this.t('ccResetBtn'), onConfirm: () => {
             ['amp_ui', 'amp_lamp_on', 'amp_lamp_color', 'amp_banner_dismissed'].forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
-            this.ui = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default' };
+            this.ui = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10 };
             this.uiBase = { ...this.ui }; this.applyUi();
             this.showToast(this.t('ccUiResetDone'));
           } });
@@ -788,12 +788,16 @@
           h.dataset.accent = (this.embedded && window.AMP_EMBED.accent) || u.accent || 'sky';
           if (u.text && u.text !== 'm') h.dataset.text = u.text; else delete h.dataset.text;
           if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius; else delete h.dataset.radius;
+          if (window.AMP_GLASS) window.AMP_GLASS(u.blur, u.opacity);
           const src = this.appIconSrc();
           document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = src; });
           const m = document.querySelector('link[rel="manifest"]');
           if (m) m.href = u.appIcon && u.appIcon !== 'default' ? `/manifest.json?icon=${u.appIcon}` : '/manifest.json';
         },
         setUi(k, v) { this.ui = { ...this.ui, [k]: v }; this.applyUi(); },
+        // Chất liệu kính đang theo Home OS (nhúng trong Home OS): thanh trượt vẫn chỉnh được cho lúc mở riêng
+        glassFollowsHomeOS() { return document.documentElement.dataset.glassSrc === 'homeos'; },
+        sliderPct(v, min, max) { return ((+v - min) / (max - min) * 100) + '%'; },
         uiChanges() { return this.uiBase ? Object.keys(this.ui).filter(k => this.ui[k] !== this.uiBase[k]).length : 0; },
         uiSummary() {
           return [this.t('acc_' + this.ui.accent), this.t('txt_' + this.ui.text), this.t('rad_' + this.ui.radius)].join(' · ');

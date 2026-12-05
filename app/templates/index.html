@@ -77,6 +77,34 @@
         h.dataset.accent = (window.AMP_EMBED && window.AMP_EMBED.accent) || u.accent || 'sky';
         if (u.text && u.text !== 'm') h.dataset.text = u.text;
         if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius;
+        // Chất liệu kính (giống Home OS): độ mờ 0–64 px (40) + độ đục 4–30 % (10). Trong Home OS (proxy cùng nguồn)
+        // theo --glass-blur / --glass-opacity trên root của Home OS, KHÔNG ghi đè cài đặt của thiết bị.
+        window.AMP_GLASS = function (blur, opacity) {
+          let b = blur == null ? 40 : +blur, o = (opacity == null ? 10 : +opacity) / 100, src = '';
+          if (window.parent !== window) {
+            try {
+              const ps = window.parent.document.documentElement.style;
+              const hb = parseFloat(ps.getPropertyValue('--glass-blur')), ho = parseFloat(ps.getPropertyValue('--glass-opacity'));
+              if (!isNaN(hb) && !isNaN(ho)) { b = hb; o = ho; src = 'homeos'; }
+            } catch (e) {}
+          }
+          b = Math.max(0, Math.min(64, b)); o = Math.max(0.04, Math.min(0.3, o));
+          const st = h.style;
+          st.setProperty('--glass-blur-px', b + 'px');
+          // độ đục lớp kính, cùng công thức với Home OS: tối = độ đục - 2 % (≥ 3,5 %), sáng = 20 % + độ đục (≤ 55 %)
+          st.setProperty('--glass-a', String(Math.max(0.035, o - 0.02)));
+          st.setProperty('--glass-a-light', String(Math.min(0.55, 0.2 + o)));
+          if (src) h.dataset.glassSrc = src; else delete h.dataset.glassSrc;
+        };
+        window.AMP_GLASS(u.blur, u.opacity);
+        if (h.dataset.glassSrc) {
+          try {
+            new window.parent.MutationObserver(function () {
+              let v = {}; try { v = JSON.parse(localStorage.getItem('amp_ui') || '{}'); } catch (e) {}
+              window.AMP_GLASS(v.blur, v.opacity);
+            }).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['style'] });
+          } catch (e) {}
+        }
         if (u.appIcon && u.appIcon !== 'default') {
           const src = '/assets/icon-' + u.appIcon + '.png';
           document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => l.href = src);
@@ -1993,6 +2021,27 @@
                     <span class="text-[11.5px] font-semibold" :class="ui.radius === r ? 'text-sky-400' : 'text-muted'" x-text="t('rad_' + r)"></span>
                   </button>
                 </template>
+              </div>
+            </section>
+            <!-- chất liệu kính (giống Home OS / OmniDrive) -->
+            <section>
+              <div class="flex items-center justify-between px-1 mb-2">
+                <p class="text-[10.5px] font-bold uppercase tracking-[0.12em] text-subtle" x-text="t('uiGlass')"></p>
+                <p class="text-[11.5px] font-semibold text-sky-400" x-show="glassFollowsHomeOS()">Home OS</p>
+              </div>
+              <div class="glass-inset rounded-[20px] p-4">
+                <div class="amp-glass-prev mb-4" aria-hidden="true"><i></i></div>
+                <template x-for="sl in [{ k: 'blur', min: 0, max: 64, unit: 'px' }, { k: 'opacity', min: 4, max: 30, unit: '%' }]" :key="sl.k">
+                  <label class="amp-slider">
+                    <span class="flex items-baseline justify-between mb-2.5">
+                      <span class="text-[14px] font-semibold" x-text="t('uiGlass_' + sl.k)"></span>
+                      <span class="text-[13px] text-muted tabular-nums" x-text="ui[sl.k] + sl.unit"></span>
+                    </span>
+                    <input type="range" step="1" :min="sl.min" :max="sl.max" :value="ui[sl.k]" :aria-label="t('uiGlass_' + sl.k)"
+                           :style="{ '--p': sliderPct(ui[sl.k], sl.min, sl.max) }" @input="setUi(sl.k, +$event.target.value)">
+                  </label>
+                </template>
+                <p class="text-[11.5px] text-muted leading-relaxed mt-3" x-text="glassFollowsHomeOS() ? t('uiGlassHomeOS') : t('uiGlassHelp')"></p>
               </div>
             </section>
             <!-- kiểu icon -->

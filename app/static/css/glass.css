@@ -8,19 +8,26 @@
   --text-secondary: #94a3b8;
   --text-tertiary: #64748b;
 
-  --glass-bg: rgba(17, 25, 44, 0.56);
+  /* Liquid Glass của Home OS (.liquid-glass): lớp trắng trong suốt trên nền mờ mạnh + ánh trên + viền sáng.
+     Độ mờ / độ đục theo Cài đặt → Giao diện → Chất liệu kính (window.AMP_GLASS trong index.html đặt
+     --glass-blur-px / --glass-a / --glass-a-light; trong Home OS lấy theo Home OS). */
+  --glass-blur-px: 40px; --glass-a: 0.08; --glass-a-light: 0.3;
+  --glass-blur: blur(var(--glass-blur-px)) saturate(200%) brightness(1.05);
+  --glass-bg: rgba(255, 255, 255, var(--glass-a));
   --glass-bg-elevated: rgba(14, 21, 38, 0.88);
-  --glass-bg-hover: rgba(24, 35, 60, 0.72);
+  --glass-bg-hover: rgba(255, 255, 255, calc(var(--glass-a) + 0.05));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 55%), radial-gradient(140% 90% at 0% 0%, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 60%);
+  --glass-edge: inset 1px 1.5px 0 -0.5px rgba(255, 255, 255, 0.32), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -12px 24px -16px rgba(0, 0, 0, 0.25);
   --glass-inset: rgba(6, 10, 22, 0.44);
   --glass-subcard: rgba(255, 255, 255, 0.035);
   --glass-icon-bg: rgba(255, 255, 255, 0.11);
   --glass-surface: rgba(255, 255, 255, 0.055);
   --glass-surface-hover: rgba(255, 255, 255, 0.11);
 
-  --glass-border: rgba(255, 255, 255, 0.10);
-  --glass-border-strong: rgba(255, 255, 255, 0.20);
-  --glass-specular: rgba(255, 255, 255, 0.15);
-  --glass-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.52), inset 0 1px 0 var(--glass-specular);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-border-strong: rgba(255, 255, 255, 0.22);
+  --glass-specular: rgba(255, 255, 255, 0.32);
+  --glass-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.7), var(--glass-edge);
 
   --header-bg: rgba(9, 15, 29, 0.82);
   --input-bg: rgba(5, 9, 20, 0.56);
@@ -36,19 +43,21 @@ html.light {
   --text-secondary: #475569;
   --text-tertiary: #64748b;
 
-  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg: rgba(255, 255, 255, var(--glass-a-light));
   --glass-bg-elevated: rgba(255, 255, 255, 0.92);
-  --glass-bg-hover: rgba(255, 255, 255, 0.86);
+  --glass-bg-hover: rgba(255, 255, 255, calc(var(--glass-a-light) + 0.12));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 45%), linear-gradient(0deg, rgba(148, 163, 184, 0.12), rgba(148, 163, 184, 0) 40%);
+  --glass-edge: inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 -10px 22px -14px rgba(15, 23, 42, 0.14), 0 0 0 0.5px rgba(15, 23, 42, 0.1);
   --glass-inset: rgba(15, 23, 42, 0.04);
   --glass-subcard: rgba(255, 255, 255, 0.65);
   --glass-icon-bg: rgba(255, 255, 255, 0.85);
   --glass-surface: rgba(15, 23, 42, 0.045);
   --glass-surface-hover: rgba(15, 23, 42, 0.09);
 
-  --glass-border: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.7);
   --glass-border-strong: rgba(148, 163, 184, 0.42);
-  --glass-specular: rgba(255, 255, 255, 0.98);
-  --glass-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.10), inset 0 1px 0 var(--glass-specular);
+  --glass-specular: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 18px 36px -20px rgba(15, 23, 42, 0.3), var(--glass-edge);
 
   --header-bg: rgba(229, 238, 249, 0.84);
   --input-bg: rgba(255, 255, 255, 0.82);
@@ -114,8 +123,8 @@ body {
 
 .glass-header {
   background: var(--header-bg);
-  backdrop-filter: blur(30px) saturate(185%);
-  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--glass-border);
   padding-top: var(--sat);
 }
@@ -126,18 +135,20 @@ html.pwa .glass-header { padding-top: calc(var(--sat) + min(var(--sat), 8px)); }
 @media (display-mode: standalone), (display-mode: fullscreen) { .glass-header { padding-top: calc(var(--sat) + min(var(--sat), 8px)); } }
 
 .glass-panel {
-  background: var(--glass-bg-elevated);
-  backdrop-filter: blur(30px) saturate(185%);
-  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  background-color: var(--glass-bg-elevated);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   transform: translateZ(0);
 }
 
 .glass-card {
-  background: var(--glass-bg);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  background-color: var(--glass-bg);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
@@ -145,14 +156,14 @@ html.pwa .glass-header { padding-top: calc(var(--sat) + min(var(--sat), 8px)); }
 }
 
 .glass-card:hover {
-  background: var(--glass-bg-hover);
+  background-color: var(--glass-bg-hover);
   border-color: var(--glass-border-strong);
   transform: translateY(-2px);
 }
 
 .glass-card-update {
   border-color: rgba(245, 158, 11, 0.34);
-  box-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(251, 191, 36, 0.26);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(251, 191, 36, 0.26), var(--glass-edge);
 }
 
 .glass-inset {
@@ -201,9 +212,14 @@ html.pwa .glass-header { padding-top: calc(var(--sat) + min(var(--sat), 8px)); }
   border: 1px solid var(--glass-border);
 }
 
+/* Ô nhập / ô tìm kiếm: kính Liquid Glass (lớp trắng theo độ đục + viền sáng + nền mờ). Chỉ background-COLOR:
+   select.glass-input dùng background-image cho mũi tên. */
 .glass-input {
-  background: var(--input-bg);
+  background-color: var(--glass-bg);
   border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   color: var(--text-primary);
   min-width: 0;
   max-width: 100%;
@@ -226,19 +242,25 @@ input[type="number"].glass-input {
 
 .glass-input:focus {
   outline: none;
-  border-color: rgba(56, 189, 248, 0.7);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  border-color: color-mix(in srgb, var(--color-sky-400) 70%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-sky-400) 16%, transparent), var(--glass-edge);
 }
 
+/* Nút kính: cùng chất liệu với thẻ (ánh trên + viền sáng + bóng nhẹ) */
 .glass-btn {
-  background: var(--glass-surface);
+  background-color: var(--glass-bg);
+  background-image: var(--glass-sheen);
   border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), 0 8px 20px -12px rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   color: var(--text-primary);
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
 }
+html.light .glass-btn { box-shadow: var(--glass-edge), 0 8px 20px -12px rgba(15, 23, 42, 0.25); }
 
 .glass-btn:hover:not(:disabled) {
-  background: var(--glass-surface-hover);
+  background-color: var(--glass-bg-hover);
   border-color: var(--glass-border-strong);
 }
 
@@ -266,6 +288,14 @@ input[type="number"].glass-input {
   color: #ffffff;
   box-shadow: 0 6px 18px -6px rgba(225, 29, 72, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition: filter 0.16s ease, transform 0.14s ease;
+}
+
+/* Nút màu: thêm ánh trên của kính (lớp ::after không đè màu nền / màu theo màu chủ đạo) */
+.glass-btn-primary, .glass-btn-update, .glass-btn-danger { position: relative; isolation: isolate; }
+.glass-btn-primary::after, .glass-btn-update::after, .glass-btn-danger::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%);
+  box-shadow: inset 1px 1.5px 0 -0.5px rgba(255, 255, 255, 0.45), inset 0 -10px 20px -14px rgba(0, 0, 0, 0.3);
 }
 
 .glass-btn-primary:hover:not(:disabled),
@@ -549,4 +579,33 @@ html[data-radius="crisp"] .rounded-full:not(.w-2):not(.w-1\.5):not(.keep-round) 
     radial-gradient(ellipse 80% 40% at 15% 0%, var(--orb-1) 0%, transparent 70%),
     radial-gradient(ellipse 70% 40% at 90% 30%, var(--orb-2) 0%, transparent 72%),
     var(--bg-base);
+}
+
+/* Cài đặt → Giao diện → Chất liệu kính: thanh trượt giống Home OS (tên + giá trị, phần đã chọn màu chủ đạo, núm trắng hình viên thuốc) */
+.amp-slider { display: block; }
+.amp-slider + .amp-slider { margin-top: 16px; }
+.amp-slider input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y;
+}
+.amp-slider input[type=range]::-webkit-slider-runnable-track {
+  height: 8px; border-radius: 9999px; border: 1px solid rgba(0, 0, 0, 0.5);
+  background: linear-gradient(90deg, var(--color-sky-400) 0 var(--p, 50%), rgba(255, 255, 255, 0.14) var(--p, 50%) 100%);
+}
+.amp-slider input[type=range]::-moz-range-track { height: 8px; border-radius: 9999px; background: rgba(255, 255, 255, 0.14); }
+.amp-slider input[type=range]::-moz-range-progress { height: 8px; border-radius: 9999px; background: var(--color-sky-400); }
+.amp-slider input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 36px; height: 24px; margin-top: -9px; border-radius: 9999px; background: #fff; border: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+.amp-slider input[type=range]::-moz-range-thumb { width: 36px; height: 24px; border-radius: 9999px; background: #fff; border: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.amp-slider input[type=range]:focus-visible { outline: none; }
+.amp-slider input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-sky-400) 45%, transparent); }
+html.light .amp-slider input[type=range]::-webkit-slider-runnable-track { border-color: rgba(15, 23, 42, 0.12); background: linear-gradient(90deg, var(--color-sky-500) 0 var(--p, 50%), rgba(15, 23, 42, 0.1) var(--p, 50%) 100%); }
+html.light .amp-slider input[type=range]::-moz-range-track { background: rgba(15, 23, 42, 0.1); }
+html.light .amp-slider input[type=range]::-moz-range-progress { background: var(--color-sky-500); }
+/* ô xem trước: tấm kính trên nền nhiều màu (như Home OS) */
+.amp-glass-prev { height: 54px; border-radius: 16px; position: relative; overflow: hidden;
+  background: radial-gradient(circle at 25% 50%, #38bdf8, transparent 45%), radial-gradient(circle at 70% 40%, #a855f7, transparent 45%), radial-gradient(circle at 50% 90%, #f472b6, transparent 50%), #0f172a; }
+.amp-glass-prev i { position: absolute; inset: 9px 16%; border-radius: 12px; background-color: var(--glass-bg); background-image: var(--glass-sheen);
+  box-shadow: var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 }
