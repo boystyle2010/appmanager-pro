@@ -608,4 +608,15 @@ html.light .amp-slider input[type=range]::-moz-range-progress { background: var(
   background: radial-gradient(circle at 25% 50%, #38bdf8, transparent 45%), radial-gradient(circle at 70% 40%, #a855f7, transparent 45%), radial-gradient(circle at 50% 90%, #f472b6, transparent 50%), #0f172a; }
 .amp-glass-prev i { position: absolute; inset: 9px 16%; border-radius: 12px; background-color: var(--glass-bg); background-image: var(--glass-sheen);
   box-shadow: var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
-}
+
+/* Chế độ sáng: chữ màu nhạt (100–400, viết cho nền tối) quá nhạt trên nền kính trắng → dùng sắc đậm hơn cùng màu
+   (sky đi theo màu chủ đạo vì html[data-accent] đặt lại --color-sky-*). Sinh từ các class đang dùng trong
+   index.html + app.js; ngoài @layer để thắng tiện ích Tailwind; có giá trị dự phòng vì Tailwind chỉ sinh biến màu đang dùng. Thêm class text-<màu>-<100–400> mới → thêm vào đây. */
+html.light .text-amber-100, html.light .text-amber-200, html.light .text-amber-200\/90, html.light .text-amber-300, html.light .text-amber-300\/90, html.light .text-amber-300\/95, html.light .text-amber-400 { color: var(--color-amber-700, oklch(55.5% .163 48.998)); }
+html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-300\/80, html.light .text-emerald-300\/90, html.light .text-emerald-300\/95, html.light .text-emerald-400, html.light .text-emerald-400\/90 { color: var(--color-emerald-700, oklch(50.8% .118 165.612)); }
+html.light .text-indigo-300, html.light .text-indigo-400 { color: var(--color-indigo-600, oklch(51.1% .262 276.966)); }
+html.light .text-orange-300 { color: var(--color-orange-700, oklch(55.3% .195 38.402)); }
+html.light .text-rose-200, html.light .text-rose-300, html.light .text-rose-300\/90, html.light .text-rose-400, html.light .text-rose-400\/90 { color: var(--color-rose-600, oklch(58.6% .253 17.585)); }
+html.light .text-sky-100, html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-300\/90, html.light .text-sky-300\/95, html.light .text-sky-400, html.light .text-sky-400\/90 { color: var(--color-sky-600, oklch(58.8% .158 241.966)); }
+html.light .text-teal-200, html.light .text-teal-300, html.light .text-teal-400 { color: var(--color-teal-700, oklch(51.1% .096 186.391)); }
+html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: var(--color-violet-600, oklch(54.1% .281 293.009)); }
