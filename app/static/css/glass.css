@@ -12,10 +12,13 @@
      Độ mờ / độ đục theo Cài đặt → Giao diện → Chất liệu kính (window.AMP_GLASS trong index.html đặt
      --glass-blur-px / --glass-a / --glass-a-light; trong Home OS lấy theo Home OS). */
   --glass-blur-px: 40px; --glass-a: 0.08; --glass-a-light: 0.3;
-  --glass-blur: blur(var(--glass-blur-px)) saturate(200%) brightness(1.05);
-  --glass-bg: rgba(255, 255, 255, var(--glass-a));
+  /* Độ bão hoà 150 % (Home OS 200 %): trên nền quầng màu của AppManager, 200 % nhuộm thẻ xanh / tím, chữ kém rõ */
+  --glass-blur: blur(var(--glass-blur-px)) saturate(150%);
+  /* Tối: lớp trắng (độ đục) đặt TRÊN nền xanh đen trong mờ 50 % như thiết kế cũ → thẻ rõ ràng, quầng màu không xuyên qua.
+     window.AMP_GLASS tính sẵn màu đã trộn (--glass-tint / --glass-tint-hover). */
+  --glass-bg: var(--glass-tint, rgba(51, 57, 74, 0.54));
   --glass-bg-elevated: rgba(14, 21, 38, 0.88);
-  --glass-bg-hover: rgba(255, 255, 255, calc(var(--glass-a) + 0.05));
+  --glass-bg-hover: var(--glass-tint-hover, rgba(71, 76, 91, 0.565));
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 55%), radial-gradient(140% 90% at 0% 0%, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 60%);
   --glass-edge: inset 1px 1.5px 0 -0.5px rgba(255, 255, 255, 0.32), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -12px 24px -16px rgba(0, 0, 0, 0.25);
   --glass-inset: rgba(6, 10, 22, 0.44);

@@ -94,6 +94,14 @@
           // độ đục lớp kính, cùng công thức với Home OS: tối = độ đục - 2 % (≥ 3,5 %), sáng = 20 % + độ đục (≤ 55 %)
           st.setProperty('--glass-a', String(Math.max(0.035, o - 0.02)));
           st.setProperty('--glass-a-light', String(Math.min(0.55, 0.2 + o)));
+          // Tối: trộn sẵn lớp trắng (độ đục) lên nền xanh đen rgba(16, 23, 42, .5) → màu kính rõ ràng như thiết kế cũ
+          const mix = function (a) {
+            const B = 0.5, A = a + B * (1 - a), c = function (v) { return Math.round((255 * a + v * B * (1 - a)) / A); };
+            return 'rgba(' + c(16) + ', ' + c(23) + ', ' + c(42) + ', ' + A.toFixed(3) + ')';
+          };
+          const ad = Math.max(0.035, o - 0.02);
+          st.setProperty('--glass-tint', mix(ad));
+          st.setProperty('--glass-tint-hover', mix(ad + 0.05));
           if (src) h.dataset.glassSrc = src; else delete h.dataset.glassSrc;
         };
         window.AMP_GLASS(u.blur, u.opacity);
