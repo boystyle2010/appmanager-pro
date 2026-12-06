@@ -45,5 +45,5 @@ async def main():
     check("update-all has no progress", "progress" not in jobs._public({"kind": "update-all", "status": "running", "log": "", "id": "1"}))
 
 asyncio.run(main())
-print(f"{sum(R)}/{len(R)} passed")
+print(f"SUMMARY {sum(R)} / {len(R)}")
 sys.exit(0 if all(R) else 1)
