@@ -1,1 +1,3 @@
 # Ghi chú cho bản phát hành kế tiếp — mỗi dòng bắt đầu bằng "- "
+- Update jobs (`GET /api/jobs/{id}`) now report `progress` (`stage`: start / backup / pull / recreate / health / rollback / self / finish / done / failed, `percent` that only grows), so Home OS and scripts can show a progress bar. The update itself is unchanged: backup, pull, recreate, health check and automatic rollback.
+- Inside Home OS, Settings → About → *Update now* updates AppManager in the background through Home OS (Home OS only starts the job and shows the progress); outside Home OS it still opens the update window with the live log.

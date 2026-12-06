@@ -15,6 +15,9 @@
         theme: (window.AMP_EMBED && window.AMP_EMBED.theme) || localStorage.getItem('amp_theme') || 'dark',
         // Đang chạy trong Home OS (app lõi, ?embed=homeos): nút "‹ Home OS", màu / sáng tối theo Home OS
         embedded: !!window.AMP_EMBED,
+        // Cập nhật chính AppManager qua Home OS (nhúng trong Home OS): Home OS gọi API cập nhật
+        // của AppManager rồi gửi lại tiến trình { available, hasUpdate, phase, percent, label, note, error }.
+        hosUpd: null,
         bannerDismissKey: localStorage.getItem('amp_banner_dismissed') || '',
         envMode: 'docker',
         apps: [],
@@ -435,7 +438,16 @@
             if (q.get('filter') === 'updates' || (dl && dl.filter === 'updates')) this.filter = 'updates';
             if (q.has('filter') || q.has('r') || q.has('app') || q.has('embed')) history.replaceState(null, '', location.pathname);
           } catch (e) {}
-          if (this.embedded) this._embedPost('homeos:ready');
+          if (this.embedded) {
+            this._embedPost('homeos:ready');
+            window.addEventListener('message', (e) => {
+              const d = e.data;
+              if (e.source !== window.parent || !d || typeof d !== 'object') return;
+              if (d.type === 'homeos:update-info') this.hosUpd = { ...(this.hosUpd || {}), available: !!d.available, hasUpdate: !!d.hasUpdate };
+              else if (d.type === 'homeos:update-progress') this.hosUpd = { available: true, ...(this.hosUpd || {}), ...d };
+            });
+            this._embedPost('homeos:update-info');
+          }
           await this.loadMe();
           await this.loadApps();
           if (deepApp) {
@@ -815,6 +827,13 @@
           try { window.parent.postMessage({ type, source: 'appmanager-pro' }, '*'); } catch (_) {}
         },
         leaveEmbed() { this._embedPost('homeos:close'); },
+        // Nút Cập nhật ở Giới thiệu khi nhúng trong Home OS: AppManager vẫn tự làm mọi bước
+        // (sao lưu, cập nhật, kiểm tra, tự quay về bản cũ); Home OS chỉ ra lệnh và hiện tiến trình.
+        homeosUpdate() {
+          this.hosUpd = { ...(this.hosUpd || {}), phase: 'running', percent: 2, label: '', error: '' };
+          this._embedPost('homeos:update');
+        },
+        get viaHomeOS() { return this.embedded && !!this.hosUpd?.available; },
 
         setTheme(mode) {
           this.theme = mode; localStorage.setItem('amp_theme', mode);

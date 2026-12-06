@@ -41,6 +41,7 @@ fresh d39; suite "39. Web Push (RFC 8291 / VAPID, fake push service)" env S=$S t
 fresh d43; suite "43. First administrator only on a fresh install (race, RESET_AUTH)" env S=$S timeout 300 python -u $S/t_setup.py
 suite "46. Languages (list, notification languages, broken / partial files, translation tool, API)" timeout 300 python -u tests/docker/t_i18n.py
 fresh d48; suite "48. Sign-in from Home OS (signed ticket)" env S=$S timeout 300 python -u tests/docker/t_homeos_link.py
+suite "50. Update job progress (stages + percent for Home OS)" timeout 120 python -u tests/docker/t_job_progress.py
 fresh d49; suite "49. Compose editor checks (lint, did-you-mean, docker compose error lines, API)" env APP_DATA_DIR=$S/d49 timeout 300 python -u tests/docker/t_compose_lint.py
 fresh d25; suite "25. Release channels" env APP_DATA_DIR=$S/d25 timeout 300 python -u $S/t_channels.py
 echo; echo "Result:"; grep -E "^(===|SUMMARY|FAIL)" "$OUT"
