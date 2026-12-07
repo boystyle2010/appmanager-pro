@@ -1,5 +1,5 @@
 fastapi==0.165.2
-uvicorn[standard]==0.55.0
+uvicorn[standard]==0.56.0
 docker==7.2.0
 ruamel.yaml==0.19.1
 argon2-cffi==25.1.0
