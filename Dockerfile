@@ -12,7 +12,7 @@ COPY app/static ./app/static
 RUN npx @tailwindcss/cli -i app/static/css/tailwind.input.css -o /out/tailwind.css --minify \
     && test -s /out/tailwind.css
 
-FROM python:3.15.2-slim
+FROM python:3.15.3-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
