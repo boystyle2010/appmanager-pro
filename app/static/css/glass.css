@@ -576,6 +576,20 @@ html[data-radius="crisp"] { --radius-lg: .25rem; --radius-xl: .3125rem; --radius
 html[data-radius="crisp"] :is(.rounded-\[28px\], .rounded-\[26px\], .rounded-\[20px\], .rounded-\[18px\], .rounded-\[16px\]) { border-radius: 9px; }
 html[data-radius="crisp"] :is(.rounded-\[12px\], .rounded-\[13px\], .rounded-\[14px\], .rounded-\[10px\]) { border-radius: 5px; }
 html[data-radius="crisp"] .rounded-full:not(.w-2):not(.w-1\.5):not(.keep-round) { border-radius: 6px; }
+
+/* Cửa sổ dạng sheet trên điện thoại: nổi cách mép 8px, bo cả 2 góc dưới. Màn hình iPhone có góc cong
+   (~55px): sheet sát đáy với góc dưới vuông bị màn hình cắt mất 2 góc (chủ repo báo, PWA iPhone).
+   44px ≈ góc màn hình − 8px (đồng tâm) nên giữ nguyên cả khi bo góc "Sắc". Ngoài @layer để thắng w-full. */
+@media (max-width: 639.98px) {
+  .fixed.items-end > .glass-panel.rounded-t-\[28px\] {
+    width: calc(100% - 16px);
+    margin-bottom: 8px;
+    border-bottom-left-radius: 44px;
+    border-bottom-right-radius: 44px;
+  }
+  html[data-radius="round"] .fixed.items-end > .glass-panel.rounded-t-\[28px\] { border-top-left-radius: 32px; border-top-right-radius: 32px; }
+  html[data-radius="crisp"] .fixed.items-end > .glass-panel.rounded-t-\[28px\] { border-top-left-radius: 9px; border-top-right-radius: 9px; }
+}
 /* Cài đặt toàn màn hình: nền giống trang chính (quầng màu Liquid Glass) */
 .settings-screen {
   background:
