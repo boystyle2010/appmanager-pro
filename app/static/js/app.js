@@ -1518,6 +1518,11 @@
         },
 
         // Phiên bản hiển thị của một kênh: số phiên bản, hoặc ngày build nếu tag không ghi phiên bản (vd beszel:dev)
+        // Update window: installed = latest and nothing else picked -> show one version chip, not "X → X"
+        updModalSameVersion() {
+            const a = this.updateModal.app;
+            return !!a && !this.updateModal.preview && !a.raw_has_update && (a.remote_version || a.version) === a.version;
+        },
         channelVersion(ch) {
           if (!ch) return '';
           if (ch.version) return ch.version;
