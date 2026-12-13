@@ -1194,7 +1194,15 @@
   "wpTest": "Testen",
   "wpThis": "(dieses Gerät)",
   "wpTitle": "Web Push — Benachrichtigungen in Browsern & auf Telefonen",
-  "wpUnsupported": "Dieser Browser unterstützt keine Push-Benachrichtigungen."
+  "wpUnsupported": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
+  "composeChecking": "App wird geprüft… {s}/{t} s",
+  "composeCheckingHc": "Warte auf den Healthcheck… {s} s (bis zu {t} s)",
+  "composeWatching": "Gespeichert. Die App wird noch {s} s überwacht: Stürzt sie ab, wird das vorherige Compose automatisch wiederhergestellt.",
+  "composeWatchRestoring": "Die App ist nach der Änderung abgestürzt. Vorheriges Compose wird wiederhergestellt…",
+  "composeWatchOk": "Konfiguration gespeichert & angewendet ✓ Die App lief nach der Änderung 2 Minuten stabil.",
+  "composeWatchRolledBack": "{app} ist nach der Compose-Änderung abgestürzt. Das vorherige Compose wurde wiederhergestellt.",
+  "composeWatchFailed": "{app} ist nach der Compose-Änderung abgestürzt. Siehe Bearbeitungsfenster oder Verlauf.",
+  "composeWatchRolledBackMsg": "Die App ist nach der Änderung abgestürzt ({reason}). Die vorherige docker-compose.yml wurde wiederhergestellt, die App läuft wieder."
  },
  "login": {
   "accountDisabled": "Dieses Konto ist deaktiviert. Bitte einen Admin, es wieder zu aktivieren.",

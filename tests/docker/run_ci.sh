@@ -43,6 +43,7 @@ suite "46. Languages (list, notification languages, broken / partial files, tran
 fresh d48; suite "48. Sign-in from Home OS (signed ticket)" env S=$S timeout 300 python -u tests/docker/t_homeos_link.py
 suite "50. Update job progress (stages + percent for Home OS)" timeout 120 python -u tests/docker/t_job_progress.py
 fresh d49; suite "49. Compose editor checks (lint, did-you-mean, docker compose error lines, API)" env APP_DATA_DIR=$S/d49 timeout 300 python -u tests/docker/t_compose_lint.py
+fresh d51; suite "51. Compose save: quick check + background watch, slow healthcheck, progress" env APP_DATA_DIR=$S/d51 APPDATA_DIR=$S/d51/AppData timeout 600 python -u tests/docker/t_compose_watch.py
 fresh d25; suite "25. Release channels" env APP_DATA_DIR=$S/d25 timeout 300 python -u $S/t_channels.py
 echo; echo "Result:"; grep -E "^(===|SUMMARY|FAIL)" "$OUT"
 exit $FAILED

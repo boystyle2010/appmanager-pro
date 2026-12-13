@@ -1194,7 +1194,15 @@
   "wpTest": "テスト",
   "wpThis": "（この端末）",
   "wpTitle": "Web Push — ブラウザーとスマートフォンへの通知",
-  "wpUnsupported": "このブラウザーはプッシュ通知に対応していません。"
+  "wpUnsupported": "このブラウザーはプッシュ通知に対応していません。",
+  "composeChecking": "アプリを確認中… {s}/{t} 秒",
+  "composeCheckingHc": "ヘルスチェックを待機中… {s} 秒（最大 {t} 秒）",
+  "composeWatching": "保存しました。あと {s} 秒アプリを監視します。クラッシュした場合は以前の compose に自動で戻します。",
+  "composeWatchRestoring": "変更後にアプリがクラッシュしました。以前の compose に戻しています…",
+  "composeWatchOk": "設定を保存して適用しました ✓ 変更後 2 分間アプリは正常に動作しました。",
+  "composeWatchRolledBack": "compose の変更後に {app} がクラッシュしました。以前の compose に戻しました。",
+  "composeWatchFailed": "compose の変更後に {app} がクラッシュしました。編集ウィンドウまたは履歴を確認してください。",
+  "composeWatchRolledBackMsg": "変更後にアプリがクラッシュしました（{reason}）。以前の docker-compose.yml に戻し、アプリは再び動作しています。"
  },
  "login": {
   "accountDisabled": "このアカウントは無効化されています。管理者に再度有効にしてもらってください。",

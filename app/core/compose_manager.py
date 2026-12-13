@@ -2,6 +2,7 @@ import asyncio
 import io
 import re
 import shutil
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
@@ -18,6 +19,7 @@ from app.core.docker_client import (
 )
 from app.core.compose_snapshot import compose_changed_since_created, get_good, rollback_compose_text, save_good
 from app.core.updater import (
+    HEALTH_PROGRESS,
     _container_attrs_sync,
     _diagnostics_sync,
     _probe_container_sync,
@@ -785,11 +787,45 @@ async def _compose_up(compose_path: str, compose_dir: str, extra: Optional[list[
     return proc.returncode or 0, out.decode("utf-8", errors="replace").strip()
 
 
+# Sửa compose: kiểm tra nhanh QUICK_CHECK_SECONDS rồi báo xong, sau đó theo dõi tiếp ở nền tới đủ
+# WATCH_TOTAL_SECONDS kể từ lúc tạo lại (bắt app khởi động chậm rồi mới sập). Hỏng lúc nào cũng trả compose chạy tốt.
+QUICK_CHECK_SECONDS = 10
+WATCH_TOTAL_SECONDS = 120
+# Trạng thái cho giao diện (GET /api/apps/{name}/compose/apply-status): phase apply | check | watch | ok |
+# rolled_back | failed, waited / total (giây), hc (đang chờ healthcheck), remaining, message, logs.
+_APPLY_STATE: dict[str, dict[str, Any]] = {}
+_WATCH_TASKS: dict[str, "asyncio.Task[None]"] = {}
+
+
+def _set_apply_state(name: str, **kw: Any) -> None:
+    st = _APPLY_STATE.setdefault(name, {})
+    st.update(kw)
+    st["at"] = time.time()
+
+
+def apply_status(name: str) -> dict[str, Any]:
+    st = dict(_APPLY_STATE.get(name) or {})
+    if not st:
+        return {"phase": ""}
+    if st.get("phase") == "watch":
+        st["remaining"] = max(0, int(round(st.get("until", 0) - time.time())))
+    st.pop("until", None)
+    return st
+
+
+def _cancel_watch(name: str) -> None:
+    t = _WATCH_TASKS.pop(name, None)
+    if t and not t.done():
+        t.cancel()
+
+
 async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str, Any]:
     """
     Lưu & áp dụng compose, rồi KIỂM TRA app có chạy ổn không. Hỏng (up lỗi, thoát, restart liên tục,
     unhealthy) -> trả docker-compose.yml về bản chạy tốt trước đó và tạo lại app.
     """
+    from app.core.updater import _UPDATE_LOCKS
+
     app_info = await asyncio.to_thread(get_app_by_name, container_name)
     if not app_info:
         return {"ok": False, "error": "Container not found"}
@@ -800,6 +836,28 @@ async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str
     if not compose_path or not Path(compose_path).exists():
         return {"ok": False, "error": "No docker-compose.yml found"}
 
+    lock = _UPDATE_LOCKS.setdefault(container_name, asyncio.Lock())
+    if lock.locked():
+        return {"ok": False, "error": "This app is being updated or changed right now. Please wait for it to finish."}
+    # Lần sửa mới thay cho lần theo dõi cũ (vd. bấm Lưu lại hoặc khôi phục bản sao lưu khi đang theo dõi)
+    _cancel_watch(container_name)
+    _APPLY_STATE.pop(container_name, None)
+    _set_apply_state(container_name, phase="apply", waited=0, total=0, hc=False)
+    try:
+        async with lock:
+            res = await _save_and_apply_locked(container_name, app_info, compose_path, raw_yaml)
+    except BaseException:
+        _APPLY_STATE.pop(container_name, None)
+        raise
+    if not res.get("watching"):
+        _set_apply_state(container_name, phase="ok" if res.get("ok") else "failed",
+                         message=res.get("error") or "")
+    return res
+
+
+async def _save_and_apply_locked(
+    container_name: str, app_info: dict[str, Any], compose_path: str, raw_yaml: str
+) -> dict[str, Any]:
     path = Path(compose_path)
     compose_dir = str(path.parent)
 
@@ -847,7 +905,11 @@ async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str
     except Exception:
         window = 25
 
+    def progress(waited: int, total: int, hc: bool) -> None:
+        _set_apply_state(container_name, phase="check", waited=waited, total=total, hc=hc)
+
     rc, up_logs = await _compose_up(compose_path, compose_dir)
+    started = time.monotonic()
     lines.append(up_logs)
     new_name = _container_name_after_edit(raw_yaml, app_info)
     unchanged = None
@@ -864,20 +926,43 @@ async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str
     if unchanged:
         healthy, reason = True, unchanged
     elif rc == 0:
-        lines.append(f"==> Checking the app for {window}s...")
-        healthy, reason = await _wait_healthy(new_name, collect, window, baseline)
+        quick = min(QUICK_CHECK_SECONDS, window)
+        lines.append(f"==> Checking the app for {quick}s (then watching it in the background)...")
+        token = HEALTH_PROGRESS.set(progress)
+        try:
+            healthy, reason = await _wait_healthy(new_name, collect, quick, baseline)
+        finally:
+            HEALTH_PROGRESS.reset(token)
     else:
         healthy, reason = False, f"docker compose up failed (exit {rc})"
     lines.append(f"==> {reason}")
 
     if healthy:
-        await asyncio.to_thread(save_good, new_name, compose_path, raw_yaml)
-        return {
+        remaining = 0
+        if not unchanged:
+            try:
+                now = await asyncio.to_thread(_probe_container_sync, new_name)
+                if now["status"] == "running":
+                    remaining = int(WATCH_TOTAL_SECONDS - (time.monotonic() - started))
+            except Exception:
+                remaining = 0
+        res: dict[str, Any] = {
             "ok": True,
             "backup": backup_file,
-            "logs": "\n".join(x for x in lines if x) or "Container recreated successfully.",
             "backups": list_backups(container_name),
         }
+        if remaining >= 5:
+            lines.append(f"==> Watching the app for {remaining}s more in the background; if it crashes, "
+                         "the previous docker-compose.yml is restored automatically.")
+            res["watching"] = remaining
+            _set_apply_state(container_name, phase="watch", until=time.time() + remaining, total=remaining,
+                             message="", logs="")
+            _WATCH_TASKS[container_name] = asyncio.create_task(_watch_after_apply(
+                container_name, new_name, app_info, compose_path, raw_yaml, rollback_text, window, remaining))
+        else:
+            await asyncio.to_thread(save_good, new_name, compose_path, raw_yaml)
+        res["logs"] = "\n".join(x for x in lines if x) or "Container recreated successfully."
+        return res
 
     # ---- Hỏng: lưu chẩn đoán, trả compose về bản chạy tốt, tạo lại app ----
     if rc == 0:
@@ -885,15 +970,7 @@ async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str
             lines.append(await asyncio.to_thread(_diagnostics_sync, new_name))
         except Exception:
             pass
-    path.write_text(rollback_text, encoding="utf-8")
-    lines.append("==> The app did not start correctly with the new compose. Restoring the previous docker-compose.yml...")
-    rb_rc, rb_logs = await _compose_up(compose_path, compose_dir, ["--force-recreate"])
-    lines.append(rb_logs)
-    if rb_rc == 0:
-        rb_ok, rb_reason = await _wait_healthy(container_name, collect, window)
-    else:
-        rb_ok, rb_reason = False, f"docker compose up failed (exit {rb_rc})"
-    lines.append(f"==> Previous compose: {rb_reason}")
+    rb_ok, rb_reason = await _restore_previous_compose(container_name, compose_path, rollback_text, window, lines)
     return {
         "ok": False,
         "error": (f"The app did not start with the new compose ({reason}). The previous docker-compose.yml "
@@ -905,6 +982,101 @@ async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str
         "backup": backup_file,
         "backups": list_backups(container_name),
     }
+
+
+async def _restore_previous_compose(
+    container_name: str, compose_path: str, rollback_text: str, window: int, lines: list[str]
+) -> tuple[bool, str]:
+    async def collect(text: str) -> None:
+        lines.append(text.rstrip("\n"))
+
+    compose_dir = str(Path(compose_path).parent)
+    Path(compose_path).write_text(rollback_text, encoding="utf-8")
+    lines.append("==> The app did not start correctly with the new compose. Restoring the previous docker-compose.yml...")
+    rb_rc, rb_logs = await _compose_up(compose_path, compose_dir, ["--force-recreate"])
+    lines.append(rb_logs)
+    if rb_rc == 0:
+        rb_ok, rb_reason = await _wait_healthy(container_name, collect, window)
+    else:
+        rb_ok, rb_reason = False, f"docker compose up failed (exit {rb_rc})"
+    lines.append(f"==> Previous compose: {rb_reason}")
+    return rb_ok, rb_reason
+
+
+async def _watch_after_apply(
+    container_name: str, new_name: str, app_info: dict[str, Any], compose_path: str, raw_yaml: str,
+    rollback_text: str, window: int, seconds: int,
+) -> None:
+    """Theo dõi ở nền sau khi đã báo "Đã lưu". Container bị người khác tạo lại / gỡ -> thôi theo dõi.
+    App sập -> trả docker-compose.yml chạy tốt (nếu file chưa bị sửa tiếp) + ghi Lịch sử + gửi thông báo."""
+    from app.core.database import add_update_history
+    from app.core.updater import _UPDATE_LOCKS, _judge
+
+    try:
+        try:
+            base = await asyncio.to_thread(_probe_container_sync, new_name)
+        except Exception:
+            _APPLY_STATE.pop(container_name, None)
+            return
+        end = time.monotonic() + seconds
+        fail = ""
+        while time.monotonic() < end:
+            await asyncio.sleep(min(3, max(0.2, end - time.monotonic())))
+            try:
+                info = await asyncio.to_thread(_probe_container_sync, new_name)
+            except Exception:
+                _APPLY_STATE.pop(container_name, None)  # container đã bị gỡ
+                return
+            if info["id"] != base["id"]:
+                _APPLY_STATE.pop(container_name, None)  # bị tạo lại bởi việc khác (cập nhật, sửa tiếp...)
+                return
+            verdict = _judge(info, base["restart_count"])
+            if verdict:
+                if not verdict[0]:
+                    fail = verdict[1]
+                break
+        if not fail:
+            await asyncio.to_thread(save_good, new_name, compose_path, raw_yaml)
+            _set_apply_state(container_name, phase="ok", message="")
+            return
+
+        title = app_info.get("title") or container_name
+        version = app_info.get("version") or ""
+        lines = [f"==> The app crashed after the change: {fail}"]
+        try:
+            lines.append(await asyncio.to_thread(_diagnostics_sync, new_name))
+        except Exception:
+            pass
+        lock = _UPDATE_LOCKS.setdefault(container_name, asyncio.Lock())
+        current = Path(compose_path).read_text(encoding="utf-8") if Path(compose_path).exists() else ""
+        if lock.locked() or current != raw_yaml:
+            msg = (f"The app crashed after the compose change ({fail}). docker-compose.yml was changed again "
+                   "or the app is being updated, so it was not restored automatically.")
+            status = "failed"
+        else:
+            _set_apply_state(container_name, phase="restoring", message=fail)
+            async with lock:
+                rb_ok, rb_reason = await _restore_previous_compose(container_name, compose_path, rollback_text,
+                                                                   window, lines)
+            status = "rolled_back" if rb_ok else "failed"
+            msg = (f"The app crashed after the compose change ({fail}). The previous docker-compose.yml was "
+                   "restored and the app is running again." if rb_ok else
+                   f"The app crashed after the compose change ({fail}). The previous docker-compose.yml was "
+                   f"restored, but the app still does not start ({rb_reason}). Check the logs.")
+        try:
+            await asyncio.to_thread(add_update_history, container_name, title, version, version, "config", status,
+                                    msg[:300])
+        except Exception:
+            pass
+        _set_apply_state(container_name, phase=status, message=msg, reason=fail,
+                         logs="\n".join(x for x in lines if x))
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        _set_apply_state(container_name, phase="ok", message=f"Background check stopped: {exc}")
+    finally:
+        if _WATCH_TASKS.get(container_name) is asyncio.current_task():
+            _WATCH_TASKS.pop(container_name, None)
 
 
 async def apply_run_config(app_info: dict[str, Any], raw_yaml: str) -> dict[str, Any]:
@@ -943,8 +1115,19 @@ async def _apply_run_config_locked(app_info: dict[str, Any], raw_yaml: str) -> d
         window = max(10, min(120, int(get_setting("health_wait_seconds", "25"))))
     except Exception:
         window = 25
-    res = await recreate_stream(name, app_info["image"], log, window=window, yaml_text=raw_yaml,
-                                auto_rollback=get_setting("auto_rollback", "true").lower() == "true")
+    _APPLY_STATE.pop(name, None)
+    _set_apply_state(name, phase="apply", waited=0, total=0, hc=False)
+
+    def progress(waited: int, total: int, hc: bool) -> None:
+        _set_apply_state(name, phase="check", waited=waited, total=total, hc=hc)
+
+    token = HEALTH_PROGRESS.set(progress)
+    try:
+        res = await recreate_stream(name, app_info["image"], log, window=window, yaml_text=raw_yaml,
+                                    auto_rollback=get_setting("auto_rollback", "true").lower() == "true")
+    finally:
+        HEALTH_PROGRESS.reset(token)
+        _set_apply_state(name, phase="done")
     logs = "".join(chunks)
     if res.get("ok"):
         add_update_history(name, app_info["title"], app_info.get("version") or "", app_info.get("version") or "",

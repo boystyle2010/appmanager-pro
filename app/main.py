@@ -60,6 +60,7 @@ from app.core.compose_manager import (
     rollback_compose,
     sanitize_app_id,
     save_and_apply_compose,
+    apply_status as compose_apply_status,
     uninstall_app,
     validate_compose_yaml,
 )
@@ -873,6 +874,13 @@ async def api_validate_compose(
     compose_dir = str(Path(app_info["compose_path"]).parent)
     ok, msg = await validate_compose_yaml(payload.raw_yaml, compose_dir)
     return {"ok": ok, "message": msg, "problems": await _problems_for(payload.raw_yaml, ok, msg)}
+
+
+@app.get("/api/apps/{container_name}/compose/apply-status")
+async def api_compose_apply_status(container_name: str, _: str = Depends(require_user)):
+    """Tiến trình "Lưu & Áp dụng": kiểm tra nhanh (waited / total, hc = đang chờ healthcheck), rồi theo dõi nền
+    (phase watch + remaining) -> ok | rolled_back | failed."""
+    return compose_apply_status(container_name)
 
 
 @app.post("/api/apps/{container_name}/compose/apply")

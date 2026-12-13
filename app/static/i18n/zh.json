@@ -1194,7 +1194,15 @@
   "wpTest": "测试",
   "wpThis": "（此设备）",
   "wpTitle": "Web Push——浏览器与手机通知",
-  "wpUnsupported": "此浏览器不支持推送通知。"
+  "wpUnsupported": "此浏览器不支持推送通知。",
+  "composeChecking": "正在检查应用… {s}/{t} 秒",
+  "composeCheckingHc": "正在等待健康检查… {s} 秒（最多 {t} 秒）",
+  "composeWatching": "已保存。仍在监视应用 {s} 秒：如果应用崩溃，将自动恢复之前的 compose。",
+  "composeWatchRestoring": "应用在修改后崩溃。正在恢复之前的 compose…",
+  "composeWatchOk": "配置已保存并应用 ✓ 修改后应用持续运行了 2 分钟。",
+  "composeWatchRolledBack": "{app} 在修改 compose 后崩溃。已恢复之前的 compose。",
+  "composeWatchFailed": "{app} 在修改 compose 后崩溃。请查看编辑窗口或历史记录。",
+  "composeWatchRolledBackMsg": "应用在修改后崩溃（{reason}）。已恢复之前的 docker-compose.yml，应用已重新运行。"
  },
  "login": {
   "accountDisabled": "此账户已被停用。请联系管理员重新启用。",

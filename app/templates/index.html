@@ -1447,6 +1447,14 @@
         </details>
       </div>
 
+      <div x-show="editModal.app && composeWatch[editModal.app.name]" x-cloak data-compose-watch
+           class="mb-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium shrink-0 border bg-sky-500/12 border-sky-400/35 text-sky-300 flex items-start gap-2">
+        <svg class="w-4 h-4 shrink-0 mt-px animate-spin" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 3a9 9 0 1 0 9 9"/></svg>
+        <span x-text="editModal.app && composeWatch[editModal.app.name]
+          ? (composeWatch[editModal.app.name].restoring ? t('composeWatchRestoring') : tf('composeWatching', { s: composeWatch[editModal.app.name].remaining }))
+          : ''"></span>
+      </div>
+
       <div class="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
         <div x-show="editModal.loading" class="py-12 text-center text-xs text-muted" x-text="t('loadingCompose')"></div>
 
@@ -1774,7 +1782,7 @@
                 class="glass-btn py-3 px-4 rounded-2xl text-xs font-semibold shrink-0" x-text="t('validateBtn')"></button>
         <button @click="applyCompose()" :disabled="editModal.saving"
                 class="glass-btn-primary flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold disabled:opacity-60"
-                x-text="editModal.saving ? t('applyingCompose') : t('saveAndApply')"></button>
+                x-text="editModal.saving ? applyProgressText() : t('saveAndApply')"></button>
       </div>
     </div>
   </div>

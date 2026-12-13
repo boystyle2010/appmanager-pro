@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import os
 import threading
 import json
@@ -96,6 +97,9 @@ def _probe_container_sync(name: str) -> dict[str, Any]:
     c.reload()
     st = c.attrs.get("State", {}) or {}
     health = ((st.get("Health") or {}).get("Status")) or ""
+    hc = (c.attrs.get("Config") or {}).get("Healthcheck") or {}
+    test = hc.get("Test") or []
+    has_hc = bool(test) and test[0] != "NONE"
     return {
         "id": c.id,
         "status": st.get("Status", ""),
@@ -103,7 +107,40 @@ def _probe_container_sync(name: str) -> dict[str, Any]:
         "exit_code": st.get("ExitCode", 0),
         "restart_count": c.attrs.get("RestartCount", 0) or 0,
         "health": health,
+        "hc_limit": _healthcheck_limit(hc) if has_hc else 0,
     }
+
+
+HEALTH_MAX_WAIT = 120
+
+
+def _healthcheck_limit(hc: dict[str, Any]) -> int:
+    """Thời gian tối đa (giây) để healthcheck kịp báo healthy: start_period + (retries + 1) lần kiểm tra
+    (mặc định Docker: interval 30 s, retries 3), tối đa HEALTH_MAX_WAIT."""
+    ns = 1_000_000_000
+    interval = (hc.get("Interval") or 30 * ns) / ns
+    start = (hc.get("StartPeriod") or 0) / ns
+    retries = hc.get("Retries") or 3
+    return int(min(HEALTH_MAX_WAIT, max(10, start + interval * (retries + 1) + 5)))
+
+
+# Báo tiến trình kiểm tra cho giao diện: callback(waited, total, waiting_healthcheck) — đặt bằng ContextVar để
+# không phải truyền qua mọi hàm (cập nhật / docker run / sửa compose dùng chung _wait_healthy).
+HEALTH_PROGRESS: "contextvars.ContextVar[Optional[Callable[[int, int, bool], None]]]" = contextvars.ContextVar(
+    "amp_health_progress", default=None)
+
+
+def _judge(info: dict[str, Any], base_count: int) -> Optional[tuple[bool, str]]:
+    """Kết luận ngay từ một lần đo, hoặc None = chưa kết luận được."""
+    if info["health"] == "unhealthy":
+        return False, "Healthcheck reports unhealthy"
+    if info["restarting"] or info["restart_count"] > base_count:
+        return False, f"Container keeps restarting (count={info['restart_count']})"
+    if info["status"] in ("exited", "dead"):
+        if info["exit_code"] == 0:
+            return True, "Container finished with exit code 0"
+        return False, f"Container exited with code {info['exit_code']}"
+    return None
 
 
 async def _wait_healthy(
@@ -112,30 +149,43 @@ async def _wait_healthy(
     """
     Theo dõi container mới trong `window` giây. Coi là hỏng nếu: thoát với mã lỗi, đang restart liên tục,
     RestartCount tăng, hoặc healthcheck báo unhealthy. Có healthcheck 'healthy' thì kết luận ngay.
+    Container có healthcheck mà hết `window` vẫn 'starting' -> đợi tiếp tới khi healthcheck kịp kết luận
+    (start_period + vài lần kiểm tra, tối đa 120 s) thay vì coi "đang chạy" là đạt.
     """
+    progress = HEALTH_PROGRESS.get()
     waited = 0
     last = ""
-    while waited <= window:
+    limit = window
+    while True:
         try:
             info = await asyncio.to_thread(_probe_container_sync, name)
         except Exception as exc:
             return False, f"Container not found after update ({exc})"
         last = info["status"]
-        if info["health"] == "unhealthy":
-            return False, "Healthcheck reports unhealthy"
         # Chỉ tính các lần restart xảy ra SAU khi cập nhật (container cũ có thể đã từng restart từ trước)
         base_count = baseline["restart_count"] if baseline and baseline.get("id") == info["id"] else 0
-        if info["restarting"] or info["restart_count"] > base_count:
-            return False, f"Container keeps restarting (count={info['restart_count']})"
-        if info["status"] in ("exited", "dead"):
-            if info["exit_code"] == 0:
-                return True, "Container finished with exit code 0"
-            return False, f"Container exited with code {info['exit_code']}"
+        verdict = _judge(info, base_count)
+        if verdict:
+            return verdict
         if info["health"] == "healthy":
             return True, "Healthcheck is healthy"
-        await asyncio.sleep(3)
-        waited += 3
-    return (last == "running"), (f"Status after {window}s: {last}")
+        waiting_hc = info["health"] == "starting" and info["hc_limit"] > 0
+        if waiting_hc:
+            limit = max(window, info["hc_limit"])
+        if progress:
+            try:
+                progress(waited, limit, waiting_hc)
+            except Exception:
+                pass
+        if waited >= limit:
+            break
+        step = min(3, limit - waited)
+        await asyncio.sleep(step)
+        waited += step
+    if last == "running" and info["health"] == "starting":
+        # start_period rất dài (> 120 s): không chờ được tới lúc healthcheck kết luận -> đang chạy là đạt
+        return True, f"Running after {waited}s (healthcheck has not reported yet)"
+    return (last == "running"), (f"Status after {waited}s: {last}")
 
 
 def _diagnostics_sync(name: str, tail: int = 60) -> str:

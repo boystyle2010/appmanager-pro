@@ -55,9 +55,11 @@
         editModal: {
           open: false, loading: false, saving: false, tab: 'ui',
           app: null, composePath: '', rawYaml: '', ui: null, otherComposeFiles: [], skippedComposeFiles: [], dupBusy: false,
-          backups: [], feedback: '', feedbackOk: true, feedbackLogs: '',
+          backups: [], feedback: '', feedbackOk: true, feedbackLogs: '', progress: null,
           sec: { container: true, ports: true, volumes: false, env: false, casaos: false }
         },
+        // Theo dõi nền sau "Lưu & Áp dụng" compose: { <tên app>: { remaining, title } } (apply-status phase 'watch')
+        composeWatch: {},
         uninstallModal: {
           open: false, running: false, app: null,
           removeCompose: true, removeImages: false, removeAppdata: false,
@@ -2212,11 +2214,13 @@
           m.feedback = '';
           if (m.tab === 'ui' && !(await this._syncUiToYaml())) return;
           m.saving = true;
+          const stopProgress = this._pollApplyProgress(m.app.name);
           try {
             const { res, data } = await this._postJson(
               `/api/apps/${encodeURIComponent(m.app.name)}/compose/apply`,
               { raw_yaml: m.rawYaml }
             );
+            stopProgress();
             m.feedbackLogs = '';
             if (!res.ok) {
               m.feedbackLogs = data.logs || '';
@@ -2235,11 +2239,75 @@
             await this._loadCompose(m.app.name, m.lastService);
             m.feedbackOk = true;
             m.feedback = this.t('configAppliedToast');
+            if (data.watching) this._startComposeWatch(m.app, data.watching);
           } catch (err) {
             m.feedbackOk = false; m.feedback = err.message;
           } finally {
+            stopProgress();
             m.saving = false;
           }
+        },
+
+        // Tiến trình kiểm tra trong lúc chờ POST /compose/apply (mỗi giây) -> editModal.progress
+        _pollApplyProgress(name) {
+          const m = this.editModal;
+          let stop = false;
+          m.progress = null;
+          const tick = async () => {
+            if (stop) return;
+            try {
+              const r = await fetch(`/api/apps/${encodeURIComponent(name)}/compose/apply-status`);
+              const d = r.ok ? await r.json() : null;
+              if (!stop && d && (d.phase === 'apply' || d.phase === 'check')) m.progress = d;
+            } catch (_) {}
+            if (!stop) setTimeout(tick, 1000);
+          };
+          setTimeout(tick, 400);
+          return () => { stop = true; m.progress = null; };
+        },
+
+        applyProgressText() {
+          const p = this.editModal.progress;
+          if (!p || p.phase !== 'check' || !p.total) return this.t('applyingCompose');
+          return this.tf(p.hc ? 'composeCheckingHc' : 'composeChecking', { s: Math.min(p.waited, p.total), t: p.total });
+        },
+
+        // Sau khi báo "Đã lưu": AppManager còn theo dõi app ở nền. Hỏi trạng thái mỗi 3 s tới khi xong.
+        _startComposeWatch(app, seconds) {
+          const name = app.name;
+          if (this.composeWatch[name]) return;
+          this.composeWatch[name] = { remaining: seconds, title: app.title || name };
+          const tick = async () => {
+            let d = null;
+            try {
+              const r = await fetch(`/api/apps/${encodeURIComponent(name)}/compose/apply-status`);
+              d = r.ok ? await r.json() : null;
+            } catch (_) {}
+            const w = this.composeWatch[name];
+            if (!w) return;
+            if (d && (d.phase === 'watch' || d.phase === 'restoring')) {
+              w.remaining = d.remaining ?? w.remaining;
+              w.restoring = d.phase === 'restoring';
+              setTimeout(tick, 3000);
+              return;
+            }
+            if (!d) { w.fails = (w.fails || 0) + 1; if (w.fails < 20) setTimeout(tick, 3000); else delete this.composeWatch[name]; return; }
+            delete this.composeWatch[name];
+            const m = this.editModal;
+            const here = m.open && m.app && m.app.name === name && !m.saving;
+            if (d.phase === 'rolled_back' || d.phase === 'failed') {
+              this.showToast(this.tf(d.phase === 'rolled_back' ? 'composeWatchRolledBack' : 'composeWatchFailed', { app: w.title }));
+              this.loadApps();
+              if (here) {
+                await this._loadCompose(name, m.lastService);
+                m.feedbackOk = false; m.feedbackLogs = d.logs || '';
+                m.feedback = d.phase === 'rolled_back' ? this.tf('composeWatchRolledBackMsg', { reason: d.reason || '' }) : (d.message || '');
+              }
+            } else if (d.phase === 'ok' && here && m.feedbackOk) {
+              m.feedback = this.t('composeWatchOk');
+            }
+          };
+          setTimeout(tick, 3000);
         },
 
         async rollbackCompose(filename) {
@@ -2259,6 +2327,7 @@
             m.tab = 'ui';
             m.feedbackOk = true;
             m.feedback = this.tf('restoredFromToast', { file: filename });
+            if (data.watching) this._startComposeWatch(m.app, data.watching);
           } catch (err) {
             m.feedbackOk = false; m.feedback = err.message;
           } finally {

@@ -1194,7 +1194,15 @@
   "wpTest": "Probar",
   "wpThis": "(este dispositivo)",
   "wpTitle": "Web Push: notificaciones en navegadores y teléfonos",
-  "wpUnsupported": "Este navegador no admite notificaciones push."
+  "wpUnsupported": "Este navegador no admite notificaciones push.",
+  "composeChecking": "Comprobando la app… {s}/{t} s",
+  "composeCheckingHc": "Esperando el healthcheck… {s} s (hasta {t} s)",
+  "composeWatching": "Guardado. Se sigue vigilando la app {s} s más: si falla, se restaura automáticamente el compose anterior.",
+  "composeWatchRestoring": "La app falló tras el cambio. Restaurando el compose anterior…",
+  "composeWatchOk": "Configuración guardada y aplicada ✓ La app siguió funcionando 2 minutos después del cambio.",
+  "composeWatchRolledBack": "{app} falló tras cambiar el compose. Se restauró el compose anterior.",
+  "composeWatchFailed": "{app} falló tras cambiar el compose. Revisa la ventana de edición o el Historial.",
+  "composeWatchRolledBackMsg": "La app falló tras el cambio ({reason}). Se restauró el docker-compose.yml anterior y la app vuelve a funcionar."
  },
  "login": {
   "accountDisabled": "Esta cuenta está desactivada. Pide a un administrador que la vuelva a activar.",

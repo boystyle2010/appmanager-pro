@@ -1194,7 +1194,15 @@
   "wpTest": "Tester",
   "wpThis": "(cet appareil)",
   "wpTitle": "Web Push — Notifications sur navigateurs et téléphones",
-  "wpUnsupported": "Ce navigateur ne prend pas en charge les notifications push."
+  "wpUnsupported": "Ce navigateur ne prend pas en charge les notifications push.",
+  "composeChecking": "Vérification de l'app… {s}/{t} s",
+  "composeCheckingHc": "Attente du healthcheck… {s} s (jusqu’à {t} s)",
+  "composeWatching": "Enregistré. L'app est encore surveillée pendant {s} s : si elle plante, le compose précédent est restauré automatiquement.",
+  "composeWatchRestoring": "L'app a planté après la modification. Restauration du compose précédent…",
+  "composeWatchOk": "Configuration enregistrée et appliquée ✓ L'app a fonctionné 2 minutes après la modification.",
+  "composeWatchRolledBack": "{app} a planté après la modification du compose. Le compose précédent a été restauré.",
+  "composeWatchFailed": "{app} a planté après la modification du compose. Voir la fenêtre d'édition ou l'Historique.",
+  "composeWatchRolledBackMsg": "L'app a planté après la modification ({reason}). Le docker-compose.yml précédent a été restauré et l'app fonctionne à nouveau."
  },
  "login": {
   "accountDisabled": "Ce compte est désactivé. Demandez à un administrateur de le réactiver.",
