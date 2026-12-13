@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.35.1
+
+*Released: 2026-12-13*
+
+### 📦 Component & Version Matrix
+
+- **App Release:** Bumped from `v0.35.0` ➡️ `v0.35.1`
+- **Supported Architectures:** `linux/amd64` (x86_64), `linux/arm64` (ARM64) & `linux/arm/v7` (ARMv7 32-bit) *(Multi-arch GHCR Image)*
+- **Python Base Image:** `python 3.15.3`
+- **Docker CLI:** `docker 29.10.2`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.34` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
+- **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.1` • `DOMPurify 3.5.1`
+
+### 🚀 What's Changed
+
+- Fixed: the "updating in the background" pill and a notification no longer cover each other on phones; they stack at the bottom of the screen.
+
 ## 0.35.0
 
 *Released: 2026-12-13*
