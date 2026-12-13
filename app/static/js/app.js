@@ -70,7 +70,7 @@
         settingsModal: { open: false, tab: 'home' },
         settingsBase: null,
         // Giao diện theo thiết bị (localStorage amp_ui): xem trước ngay, Lưu / Huỷ ở thanh thay đổi
-        ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10 };
+        ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10, splash: true };
           try { return { ...d, ...JSON.parse(localStorage.getItem('amp_ui') || '{}') }; } catch (_) { return d; } })(),
         uiBase: null,
         settingsForm: {
@@ -452,6 +452,7 @@
           }
           await this.loadMe();
           await this.loadApps();
+          if (window.AMP_BOOT_DONE) window.AMP_BOOT_DONE();  // _splash.html: đóng màn hình mở app
           if (deepApp) {
             const a = this.apps.find(x => x.name === deepApp);
             if (a) this.openUpdateModal(a);

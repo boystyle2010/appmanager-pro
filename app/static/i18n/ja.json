@@ -1202,7 +1202,13 @@
   "composeWatchOk": "設定を保存して適用しました ✓ 変更後 2 分間アプリは正常に動作しました。",
   "composeWatchRolledBack": "compose の変更後に {app} がクラッシュしました。以前の compose に戻しました。",
   "composeWatchFailed": "compose の変更後に {app} がクラッシュしました。編集ウィンドウまたは履歴を確認してください。",
-  "composeWatchRolledBackMsg": "変更後にアプリがクラッシュしました（{reason}）。以前の docker-compose.yml に戻し、アプリは再び動作しています。"
+  "composeWatchRolledBackMsg": "変更後にアプリがクラッシュしました（{reason}）。以前の docker-compose.yml に戻し、アプリは再び動作しています。",
+  "uiAppStart": "アプリの起動",
+  "uiSplash": "スプラッシュ画面",
+  "uiSplashDesc": "アプリを開くときのロゴアニメーション",
+  "uiSplashPreview": "プレビュー",
+  "uiSplashPreviewDesc": "スプラッシュを今すぐ再生",
+  "uiSplashHelp": "このデバイスでアプリを開くたびに 1 回表示されます（再読み込みでは表示されません）。Home OS 内では表示されません（Home OS 独自の起動演出があります）。"
  },
  "login": {
   "accountDisabled": "このアカウントは無効化されています。管理者に再度有効にしてもらってください。",

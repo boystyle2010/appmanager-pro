@@ -1202,7 +1202,13 @@
   "composeWatchOk": "Konfiguration gespeichert & angewendet ✓ Die App lief nach der Änderung 2 Minuten stabil.",
   "composeWatchRolledBack": "{app} ist nach der Compose-Änderung abgestürzt. Das vorherige Compose wurde wiederhergestellt.",
   "composeWatchFailed": "{app} ist nach der Compose-Änderung abgestürzt. Siehe Bearbeitungsfenster oder Verlauf.",
-  "composeWatchRolledBackMsg": "Die App ist nach der Änderung abgestürzt ({reason}). Die vorherige docker-compose.yml wurde wiederhergestellt, die App läuft wieder."
+  "composeWatchRolledBackMsg": "Die App ist nach der Änderung abgestürzt ({reason}). Die vorherige docker-compose.yml wurde wiederhergestellt, die App läuft wieder.",
+  "uiAppStart": "App-Start",
+  "uiSplash": "Startbildschirm",
+  "uiSplashDesc": "Animiertes Logo beim Öffnen der App",
+  "uiSplashPreview": "Vorschau",
+  "uiSplashPreviewDesc": "Startbildschirm jetzt abspielen",
+  "uiSplashHelp": "Wird auf diesem Gerät einmal pro App-Start angezeigt (nicht beim Neuladen) und nie in Home OS, das seine eigene Öffnung hat."
  },
  "login": {
   "accountDisabled": "Dieses Konto ist deaktiviert. Bitte einen Admin, es wieder zu aktivieren.",

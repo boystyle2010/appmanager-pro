@@ -1202,7 +1202,13 @@
   "composeWatchOk": "配置已保存并应用 ✓ 修改后应用持续运行了 2 分钟。",
   "composeWatchRolledBack": "{app} 在修改 compose 后崩溃。已恢复之前的 compose。",
   "composeWatchFailed": "{app} 在修改 compose 后崩溃。请查看编辑窗口或历史记录。",
-  "composeWatchRolledBackMsg": "应用在修改后崩溃（{reason}）。已恢复之前的 docker-compose.yml，应用已重新运行。"
+  "composeWatchRolledBackMsg": "应用在修改后崩溃（{reason}）。已恢复之前的 docker-compose.yml，应用已重新运行。",
+  "uiAppStart": "启动应用",
+  "uiSplash": "启动画面",
+  "uiSplashDesc": "打开应用时的动画标志",
+  "uiSplashPreview": "预览",
+  "uiSplashPreviewDesc": "立即播放启动画面",
+  "uiSplashHelp": "在此设备上每次打开应用时显示一次（刷新页面不显示），在 Home OS 中不显示（Home OS 有自己的打开动画）。"
  },
  "login": {
   "accountDisabled": "此账户已被停用。请联系管理员重新启用。",

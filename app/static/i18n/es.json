@@ -1202,7 +1202,13 @@
   "composeWatchOk": "Configuración guardada y aplicada ✓ La app siguió funcionando 2 minutos después del cambio.",
   "composeWatchRolledBack": "{app} falló tras cambiar el compose. Se restauró el compose anterior.",
   "composeWatchFailed": "{app} falló tras cambiar el compose. Revisa la ventana de edición o el Historial.",
-  "composeWatchRolledBackMsg": "La app falló tras el cambio ({reason}). Se restauró el docker-compose.yml anterior y la app vuelve a funcionar."
+  "composeWatchRolledBackMsg": "La app falló tras el cambio ({reason}). Se restauró el docker-compose.yml anterior y la app vuelve a funcionar.",
+  "uiAppStart": "Inicio de la app",
+  "uiSplash": "Pantalla de bienvenida",
+  "uiSplashDesc": "Logo animado al abrir la app",
+  "uiSplashPreview": "Vista previa",
+  "uiSplashPreviewDesc": "Reproducir la pantalla ahora",
+  "uiSplashHelp": "Se muestra una vez cada vez que abres la app en este dispositivo (no al recargar) y nunca dentro de Home OS, que tiene su propia apertura."
  },
  "login": {
   "accountDisabled": "Esta cuenta está desactivada. Pide a un administrador que la vuelva a activar.",

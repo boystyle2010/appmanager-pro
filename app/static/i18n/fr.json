@@ -1202,7 +1202,13 @@
   "composeWatchOk": "Configuration enregistrée et appliquée ✓ L'app a fonctionné 2 minutes après la modification.",
   "composeWatchRolledBack": "{app} a planté après la modification du compose. Le compose précédent a été restauré.",
   "composeWatchFailed": "{app} a planté après la modification du compose. Voir la fenêtre d'édition ou l'Historique.",
-  "composeWatchRolledBackMsg": "L'app a planté après la modification ({reason}). Le docker-compose.yml précédent a été restauré et l'app fonctionne à nouveau."
+  "composeWatchRolledBackMsg": "L'app a planté après la modification ({reason}). Le docker-compose.yml précédent a été restauré et l'app fonctionne à nouveau.",
+  "uiAppStart": "Ouverture de l'app",
+  "uiSplash": "Écran d'accueil",
+  "uiSplashDesc": "Logo animé à l'ouverture de l'app",
+  "uiSplashPreview": "Aperçu",
+  "uiSplashPreviewDesc": "Lire l'écran d'accueil maintenant",
+  "uiSplashHelp": "Affiché une fois à chaque ouverture de l'app sur cet appareil (pas au rechargement), et jamais dans Home OS, qui a sa propre ouverture."
  },
  "login": {
   "accountDisabled": "Ce compte est désactivé. Demandez à un administrateur de le réactiver.",
