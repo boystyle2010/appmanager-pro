@@ -156,7 +156,7 @@
 
         <div class="hidden md:block flex-1 max-w-md mx-3">
           <div class="relative">
-            <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <svg class="w-[18px] h-[18px] text-muted absolute z-10 left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
             </svg>
             <input x-ref="searchInput" type="text" x-model="search" :placeholder="t('searchPlaceholder')"
@@ -239,7 +239,7 @@
               </button>
             </div>
             <div class="relative">
-              <svg class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+              <svg class="w-4 h-4 absolute z-10 left-2.5 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
               <input type="search" x-model="remote.q" :placeholder="t('svAllSearch')" autocapitalize="off" autocorrect="off" spellcheck="false"
                      class="glass-input w-full rounded-xl py-2 pl-8 pr-3 text-xs" />
             </div>
@@ -400,7 +400,7 @@
       <!-- Mobile: Search + Check + Deploy -->
       <div class="md:hidden mb-3 flex items-center gap-2">
         <div class="relative flex-1 min-w-0">
-          <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="w-[18px] h-[18px] text-muted absolute z-10 left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
           </svg>
           <input type="text" x-model="search" :placeholder="t('searchPlaceholder')"
@@ -4291,7 +4291,7 @@
           <button x-show="logModal.mode === 'live'" @click="logModal.lines = ''" class="glass-btn h-8 px-2.5 rounded-xl text-[11px] shrink-0" x-text="t('clear')"></button>
         </div>
         <div class="relative">
-          <svg class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+          <svg class="w-4 h-4 absolute z-10 left-2.5 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
           <input type="search" x-model="logModal.q" @input="onLogQuery()" :placeholder="t('logSearch')" :title="t('logSearchHelp')" autocapitalize="off" autocorrect="off" spellcheck="false"
                  class="glass-input w-full rounded-xl py-1.5 pl-8 pr-8 text-xs" />
           <button x-show="logModal.q" @click="logModal.q = ''; onLogQuery()" aria-label="Clear"
