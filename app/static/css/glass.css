@@ -659,6 +659,8 @@ html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webki
 @keyframes upd-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .upd-shimmer { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: upd-shine 1.3s ease-in-out infinite; }
 .upd-ring-track { stroke: rgba(255, 255, 255, .1); }
+.upd-disc { background: rgba(255, 255, 255, .06); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 0 1px rgba(255, 255, 255, .06), 0 8px 24px rgba(0, 0, 0, .35); }
+html.light .upd-disc { background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08), 0 8px 20px rgba(15, 23, 42, .12); }
 .upd-orbit-arc { stroke: rgba(255, 255, 255, .4); }
 .upd-bar-track { background: rgba(255, 255, 255, .08); }
 html.light .upd-ring-track { stroke: rgba(15, 23, 42, .1); }

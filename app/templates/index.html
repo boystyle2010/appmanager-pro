@@ -1354,14 +1354,13 @@
                 <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" stroke-linecap="round" class="upd-orbit-arc"
                         stroke-dasharray="14 363"></circle>
               </svg>
-              <div class="absolute inset-[30px] rounded-[26px] overflow-hidden flex items-center justify-center shadow-lg">
+              <!-- đĩa tròn ở giữa (cùng hình với vòng tiến trình); icon giữ nguyên hình của nó, không bị cắt -->
+              <div class="absolute inset-[24px] rounded-full upd-disc flex items-center justify-center">
                 <template x-if="updateModal.app && updateModal.app.icon">
-                  <div class="w-full h-full flex items-center justify-center" :class="updateModal.app.is_self ? 'brand-squircle' : 'glass-icon-box p-2'">
-                    <img :src="updateModal.app.icon" class="w-full h-full object-contain rounded-xl" alt="" />
-                  </div>
+                  <img :src="updateModal.app.icon" class="w-[62%] h-[62%] object-contain rounded-[22%] drop-shadow-md" alt="" />
                 </template>
                 <template x-if="updateModal.app && !updateModal.app.icon">
-                  <div class="w-full h-full flex items-center justify-center text-white font-bold text-xl uppercase"
+                  <div class="w-[62%] h-[62%] rounded-[30%] flex items-center justify-center text-white font-bold text-xl uppercase shadow-md"
                        :class="avatarGradient(updateModal.app.title)" x-text="updateModal.app.title.slice(0, 2)"></div>
                 </template>
               </div>
@@ -1395,7 +1394,7 @@
             </div>
             <!-- thanh tiến trình mảnh + ánh chạy -->
             <div x-show="!updProg().outcome" class="w-full h-1.5 rounded-full upd-bar-track overflow-hidden">
-              <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-cyan-300 relative overflow-hidden upd-bar" :style="`width: ${updProg().pct}%`">
+              <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300 relative overflow-hidden upd-bar" :style="`width: ${updProg().pct}%`">
                 <span class="absolute inset-0 upd-shimmer"></span>
               </div>
             </div>
