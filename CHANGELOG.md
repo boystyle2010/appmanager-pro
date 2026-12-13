@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.33.0
+
+*Released: 2026-12-13*
+
+### 📦 Component & Version Matrix
+
+- **App Release:** Bumped from `v0.32.0` ➡️ `v0.33.0`
+- **Supported Architectures:** `linux/amd64` (x86_64), `linux/arm64` (ARM64) & `linux/arm/v7` (ARMv7 32-bit) *(Multi-arch GHCR Image)*
+- **Python Base Image:** `python 3.15.3`
+- **Docker CLI:** `docker 29.10.2`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.34` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
+- **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.1` • `DOMPurify 3.5.1`
+
+### 🚀 What's Changed
+
+- Phone layout: bottom-sheet windows (update, deploy, logs, ...) now float 8 px from the screen edges with rounded bottom corners, so the iPhone's curved screen corners no longer cut them off.
+- Update window: the "installed → new" versions sit on their own line, so long versions (e.g. `1.1.23-beta.19 → 1.1.23-beta.21`) no longer wrap on a phone; when the app is already on the newest version only one version is shown.
+- Compose editor: saving a compose file that does not change the app (comments, other services, saving it unchanged) now finishes in about a second instead of waiting the full health-check time, because the running container was not recreated.
+- Compose editor: "Save & Apply" now reports success after a 10-second check instead of the full health-check time, then keeps watching the app in the background for 2 minutes; if it crashes later (slow-starting apps, failed database connections), the last working docker-compose.yml is restored automatically, the History gets a "rolled back" entry and a notification is sent. The "last good compose" is only recorded after the 2 minutes pass.
+- Health checks (updates, docker run and compose edits): apps with a Docker healthcheck are now waited on until the healthcheck reports healthy (start period + a few checks, up to 120 s) instead of passing as soon as the time runs out while still "starting".
+- Compose editor: the Save button shows progress ("Checking the app… 6/10s", "Waiting for the healthcheck…") and a banner shows the remaining background watch time.
+- Splash screen when the app starts (once per app start, at least 2 seconds, closes when the app list has loaded; icon zoom + circular reveal of the page). Settings → Appearance → App start has a switch to turn it off and a Preview button. Not shown inside Home OS; respects "reduce motion".
+
 ## 0.32.0
 
 *Released: 2026-12-06*
