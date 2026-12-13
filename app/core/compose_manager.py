@@ -850,7 +850,20 @@ async def save_and_apply_compose(container_name: str, raw_yaml: str) -> dict[str
     rc, up_logs = await _compose_up(compose_path, compose_dir)
     lines.append(up_logs)
     new_name = _container_name_after_edit(raw_yaml, app_info)
-    if rc == 0:
+    unchanged = None
+    if rc == 0 and baseline and new_name == container_name:
+        # Compose đổi nhưng container KHÔNG bị tạo lại (chỉ sửa chú thích / service khác / lưu lại y nguyên)
+        # -> app vẫn là container cũ đang chạy, không cần chờ cả khoảng kiểm tra.
+        try:
+            now = await asyncio.to_thread(_probe_container_sync, container_name)
+            if (now["id"] == baseline.get("id") and now["status"] == "running" and not now["restarting"]
+                    and now["health"] != "unhealthy"):
+                unchanged = "Container was not recreated (no change for this app); it is still running"
+        except Exception:
+            unchanged = None
+    if unchanged:
+        healthy, reason = True, unchanged
+    elif rc == 0:
         lines.append(f"==> Checking the app for {window}s...")
         healthy, reason = await _wait_healthy(new_name, collect, window, baseline)
     else:
