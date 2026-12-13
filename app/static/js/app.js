@@ -964,6 +964,7 @@
           this.updateModal.open = true; this.updateModal.loading = true;
           this.updateModal.updating = false; this.updateModal.showRepoInput = false;
           this.updateModal.updateLogs = ''; this.updateModal.app = app; this.updateModal.preview = null;
+          this.updateModal.showLog = false; this.updateModal.closed = false;
           await this._fetchAppDetails(app.name, false);
         },
 
@@ -1642,7 +1643,11 @@
           if (!app || this.updateModal.updating) return;
           this.updateModal.updating = true;
           this.updateModal.updateLogs = '';
+          this.updateModal.showLog = false;   // mặc định: giao diện tiến trình mới; log chi tiết khi bấm "Xem chi tiết"
+          this.updateModal.closed = false;
+          this.updateModal.run = Date.now();
           let selfUpdate = false;
+          const ticker = setInterval(() => { this.updateModal.tick++; }, 500);  // bước kiểm tra sức khoẻ tăng theo thời gian
 
           const q = forceTag ? `?tag=${encodeURIComponent(forceTag)}` : '';
           const ws = new WebSocket(this.wsUrl(`/ws/update/${encodeURIComponent(app.name)}${q}`));
@@ -1659,7 +1664,9 @@
           };
 
           ws.onclose = async (event) => {
+            clearInterval(ticker);
             this.updateModal.updating = false;
+            this.updateModal.closed = true;
             this.updateModal.ws = null;
             if (event.code === 4401) { window.location.href = '/login'; return; }
             if (selfUpdate) { this._waitAndReload(); return; }
@@ -1676,6 +1683,84 @@
           ws.onerror = () => {
             this.updateModal.updateLogs += '\n[ERROR] WebSocket connection failed.\n';
           };
+        },
+
+        // Tiến trình cập nhật 1 app, đọc từ log (giống jobs._progress ở máy chủ — Home OS dùng bản đó):
+        // sao lưu → tải image → tạo lại → kiểm tra sức khoẻ (theo thời gian) → xong; kèm kết quả khi kết thúc.
+        updProg() {
+          const m = this.updateModal;
+          const tick = m.tick;  // phụ thuộc reactive để bước kiểm tra sức khoẻ tăng dần
+          const log = m.updateLogs || '';
+          const st = window.__ampUpd && window.__ampUpd.run === m.run ? window.__ampUpd : (window.__ampUpd = { run: m.run, pct: 0, healthAt: 0, memo: null });
+          const key = log.length + '|' + tick + '|' + m.updating + '|' + m.closed;
+          if (st.memo && st.memo.key === key) return st.memo.v;
+          let stage = 'start', pct = 4;
+          const b = log.lastIndexOf('Backing up');
+          if (b >= 0) { stage = 'backup'; pct = log.indexOf('archive', b) >= 0 ? 18 : 10; }
+          const pull = Math.max(...['$ docker compose pull', '$ docker pull', 'Pulling '].map(k => log.lastIndexOf(k)));
+          let layers = 0;
+          if (pull >= 0) {
+            for (const k of ['Pull complete', 'Pulled', 'Already exists', 'Download complete']) {
+              let i = pull; while ((i = log.indexOf(k, i)) >= 0) { layers++; i += k.length; }
+            }
+            stage = 'pull'; pct = 22 + Math.min(33, layers * 3);
+          }
+          if (Math.max(...['$ docker compose up', '==> Creating ', '==> Stopping '].map(k => log.lastIndexOf(k))) > pull) { stage = 'recreate'; pct = 60; }
+          const h = log.lastIndexOf('Checking the new container');
+          if (h >= 0) {
+            const mm = /Checking the new container[^\n]*? for (\d+)s/.exec(log.slice(h));
+            const win = mm ? +mm[1] : 30;
+            if (!st.healthAt) st.healthAt = Date.now();
+            stage = 'health'; pct = 70 + Math.floor(Math.min(1, (Date.now() - st.healthAt) / 1000 / Math.max(1, win)) * 24);
+          }
+          const self = log.includes('Helper launched');
+          if (self) { stage = 'self'; pct = Math.max(pct, 55); }
+          const rolling = log.includes('Rolling back') || log.includes('Rolled back');
+          if (rolling) { stage = 'rollback'; pct = Math.max(pct, 85); }
+          else if (log.includes('Refreshing update status')) { stage = 'finish'; pct = 97; }
+          // kết quả (chỉ khi kết nối đã đóng)
+          let outcome = '', from = '', to = '', err = '', cs = null;
+          const ok = /updated successfully \((.*?) -> (.*?)\)!/.exec(log);
+          const errs = log.split('\n').filter(l => l.startsWith('[ERROR]')).map(l => l.replace(/^\[ERROR\]\s*/, ''));
+          err = errs.length ? errs[errs.length - 1] : '';
+          if (m.closed && !self) {
+            if (ok) { outcome = 'success'; from = ok[1]; to = ok[2]; }
+            else if (log.includes('Rolled back:')) outcome = 'rolledback';
+            else if ((cs = /Container status after update: ([^.\n]+)/.exec(log))) { outcome = 'warn'; err = cs[1]; }
+            else if (log.includes('nothing to do')) outcome = 'same';
+            else outcome = 'failed';
+            if (outcome === 'success' || outcome === 'same') { stage = 'done'; pct = 100; }
+            else if (outcome === 'warn') { stage = 'done'; pct = 100; }
+            else pct = 100;   // vòng tròn đầy, màu theo kết quả
+          }
+          pct = Math.max(pct, st.pct); st.pct = pct;
+          const order = ['backup', 'pull', 'recreate', 'health', 'done'];
+          const idx = { start: 0, backup: 0, pull: 1, recreate: 2, health: 3, rollback: 3, finish: 3, self: 2, done: 4 }[stage] ?? 0;
+          // dòng log mới nhất có nghĩa (hiện mờ dưới tên bước)
+          const lines = log.split('\n').map(l => l.trim()).filter(l => l && !/^[-=\s]*$/.test(l));
+          let detail = (lines[lines.length - 1] || '').replace(/^==>\s*/, '').replace(/^\$\s*/, '$ ');
+          if (detail.length > 140) detail = detail.slice(0, 137) + '…';
+          const v = { stage, pct, idx, order, layers, outcome, from, to, err, detail, self,
+                      failedAt: outcome === 'failed' || outcome === 'rolledback' ? idx : -1 };
+          st.memo = { key, v };
+          return v;
+        },
+        updSucceeded() {
+          const m = this.updateModal;
+          return !m.updating && !!m.updateLogs && ['success', 'same', 'warn'].includes(this.updProg().outcome);
+        },
+        updStepState(i) {
+          const p = this.updProg();
+          if (p.outcome === 'success' || p.outcome === 'same' || p.outcome === 'warn') return 'done';
+          if (p.failedAt === i) return p.outcome === 'rolledback' ? 'rolled' : 'failed';
+          if (i < p.idx) return 'done';
+          if (i === p.idx) return p.outcome ? 'pending' : 'active';
+          return 'pending';
+        },
+        updStageText() {
+          const p = this.updProg();
+          if (p.outcome) return this.t('upr_out_' + p.outcome);
+          return this.t('upr_st_' + p.stage);
         },
 
         // ---------------- Update All (Batch) ----------------

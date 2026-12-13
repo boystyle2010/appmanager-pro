@@ -642,3 +642,29 @@ html.light .text-violet-200, html.light .text-violet-300, html.light .text-viole
    Home OS cũng ẩn thanh cuộn của chính nó (no-scrollbar). Mở riêng thì giữ thanh cuộn như cũ. */
 html[data-embed="homeos"], html[data-embed="homeos"] * { scrollbar-width: none; }
 html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Tiến trình cập nhật 1 app (vòng tròn + các bước) */
+.upd-ring-prog { transition: stroke-dashoffset .7s cubic-bezier(.2, .8, .2, 1), stroke .4s ease; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+.upd-orbit { transform-origin: 50% 50%; animation: upd-spin 1.8s linear infinite; }
+@keyframes upd-pulse { 0%, 100% { transform: scale(.9); opacity: .5; } 50% { transform: scale(1.12); opacity: 1; } }
+.upd-glow { animation: upd-pulse 2.4s ease-in-out infinite; }
+@keyframes upd-pop { 0% { transform: scale(0); } 70% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.upd-pop { animation: upd-pop .45s cubic-bezier(.2, .9, .3, 1.3) both; }
+@keyframes upd-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.upd-draw { stroke-dasharray: 24; animation: upd-draw .4s .2s ease-out both; }
+@keyframes upd-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.upd-fade { animation: upd-in .35s ease-out both; }
+.upd-bar { transition: width .7s cubic-bezier(.2, .8, .2, 1); }
+@keyframes upd-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.upd-shimmer { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: upd-shine 1.3s ease-in-out infinite; }
+.upd-ring-track { stroke: rgba(255, 255, 255, .1); }
+.upd-orbit-arc { stroke: rgba(255, 255, 255, .4); }
+.upd-bar-track { background: rgba(255, 255, 255, .08); }
+html.light .upd-ring-track { stroke: rgba(15, 23, 42, .1); }
+html.light .upd-orbit-arc { stroke: rgba(14, 116, 144, .35); }
+html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
+@media (prefers-reduced-motion: reduce) {
+  .upd-orbit, .upd-glow, .upd-pop, .upd-draw, .upd-fade, .upd-shimmer { animation: none; }
+  .upd-ring-prog, .upd-bar { transition: none; }
+}
