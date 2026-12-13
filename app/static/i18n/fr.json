@@ -1236,7 +1236,18 @@
   "upr_warn_sub": "État du conteneur après la mise à jour : {status}. Voir les logs en direct.",
   "upr_rolledback_sub": "La nouvelle version ne fonctionnait pas, la version précédente tourne de nouveau. Les données de l’app sont conservées.",
   "upr_failed_sub": "Touchez Voir les détails pour le log complet.",
-  "upr_done_btn": "Terminé"
+  "upr_done_btn": "Terminé",
+  "upd_run_bg": "Exécuter en arrière-plan",
+  "upd_run_bg_note": "Vous pouvez fermer cette fenêtre — le serveur continue la mise à jour.",
+  "upd_bg_toast": "{app} continue sa mise à jour en arrière-plan",
+  "upd_bg_busy": "{app} est en cours de mise à jour en arrière-plan. Attendez la fin.",
+  "upd_bg_pill": "Mise à jour de {app}",
+  "upd_bg_pill_done": "{app}",
+  "upd_bg_done_success": "{app} a été mis à jour",
+  "upd_bg_done_same": "{app} est déjà à jour",
+  "upd_bg_done_warn": "{app} a été mis à jour, mais à vérifier",
+  "upd_bg_done_rolledback": "{app} : échec de la mise à jour, retour à la version précédente",
+  "upd_bg_done_failed": "{app} : échec de la mise à jour"
  },
  "login": {
   "accountDisabled": "Ce compte est désactivé. Demandez à un administrateur de le réactiver.",

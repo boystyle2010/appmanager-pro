@@ -50,7 +50,8 @@
         updateModal: {
           open: false, loading: false, updating: false, checking: false, app: null,
           changelogHtml: '', changelogError: '', releaseTag: '', releaseUrl: '',
-          autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false, updateLogs: '', ws: null, preview: null
+          autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false, updateLogs: '', ws: null, preview: null,
+          bg: false, bgResult: ''
         },
         editModal: {
           open: false, loading: false, saving: false, tab: 'ui',
@@ -961,6 +962,12 @@
         closeActionSheet() { this.actionSheet.open = false; },
 
         async openUpdateModal(app) {
+          // Một bản cập nhật đang chạy nền: mở lại đúng cửa sổ đó, không bắt đầu cái mới
+          if (this.updateModal.updating || this.updateModal.bgResult) {
+            if (this.updateModal.app && app && this.updateModal.app.name === app.name) { this.reopenBgUpdate(); return; }
+            if (this.updateModal.updating) { this.showToast(this.tf('upd_bg_busy', { app: this.updateModal.app?.title || this.updateModal.app?.name || '' })); return; }
+          }
+          this.updateModal.bg = false; this.updateModal.bgResult = '';
           this.updateModal.open = true; this.updateModal.loading = true;
           this.updateModal.updating = false; this.updateModal.showRepoInput = false;
           this.updateModal.updateLogs = ''; this.updateModal.app = app; this.updateModal.preview = null;
@@ -1233,11 +1240,32 @@
         },
 
         closeUpdateModal() {
-          if (this.updateModal.updating) {
-            this.showToast(this.t('updatingWait'));
-            return;
-          }
+          // Đóng khi đang cập nhật = chạy nền (máy chủ vẫn làm tiếp, kết quả báo bằng toast)
+          if (this.updateModal.updating) { this.runUpdateInBackground(); return; }
           this.updateModal.open = false;
+          this.updateModal.bg = false; this.updateModal.bgResult = '';
+        },
+
+        runUpdateInBackground() {
+          if (!this.updateModal.updating) return;
+          this.updateModal.bg = true;
+          this.updateModal.open = false;
+          this.showToast(this.tf('upd_bg_toast', { app: this.updateModal.app?.title || this.updateModal.app?.name || '' }));
+        },
+
+        reopenBgUpdate() {
+          this.updateModal.bg = false;
+          this.updateModal.bgResult = '';
+          this.updateModal.open = true;
+        },
+
+        // Kết thúc khi đang chạy nền: toast kết quả; lỗi / quay về bản cũ thì giữ nút nổi để xem lại
+        _bgUpdateFinished() {
+          const out = this.updProg().outcome || 'failed';
+          const name = this.updateModal.app?.title || this.updateModal.app?.name || '';
+          this.showToast(this.tf('upd_bg_done_' + (['success', 'same', 'warn', 'rolledback'].includes(out) ? out : 'failed'), { app: name }));
+          this.updateModal.bg = false;
+          this.updateModal.bgResult = ['success', 'same'].includes(out) ? '' : out;
         },
 
         // ---------------- Helpers ----------------
@@ -1670,6 +1698,7 @@
             this.updateModal.ws = null;
             if (event.code === 4401) { window.location.href = '/login'; return; }
             if (selfUpdate) { this._waitAndReload(); return; }
+            if (this.updateModal.bg && !this.updateModal.open) this._bgUpdateFinished();
             this.updateModal.preview = null;  // đã chuyển xong -> bỏ trạng thái "xem trước", không hiện lại nút chuyển
             await this.loadApps();
             if (this.updateModal.open && this.updateModal.app) {

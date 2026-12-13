@@ -1236,7 +1236,18 @@
   "upr_warn_sub": "更新后的容器状态：{status}。请查看实时日志。",
   "upr_rolledback_sub": "新版本无法运行，已重新运行旧版本。应用数据保持不变。",
   "upr_failed_sub": "点击“显示详情”查看完整日志。",
-  "upr_done_btn": "完成"
+  "upr_done_btn": "完成",
+  "upd_run_bg": "后台运行",
+  "upd_run_bg_note": "可以关闭此窗口——服务器会继续更新。",
+  "upd_bg_toast": "{app} 在后台继续更新",
+  "upd_bg_busy": "{app} 正在后台更新，请等待完成。",
+  "upd_bg_pill": "正在更新 {app}",
+  "upd_bg_pill_done": "{app}",
+  "upd_bg_done_success": "{app} 更新成功",
+  "upd_bg_done_same": "{app} 已是最新版本",
+  "upd_bg_done_warn": "{app} 已更新，但需要检查",
+  "upd_bg_done_rolledback": "{app}：更新失败，已回滚到旧版本",
+  "upd_bg_done_failed": "{app}：更新失败"
  },
  "login": {
   "accountDisabled": "此账户已被停用。请联系管理员重新启用。",

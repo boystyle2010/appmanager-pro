@@ -1480,10 +1480,13 @@
 
         <div x-show="!updateModal.app?.can_update" class="text-xs text-amber-400" x-text="t('noComposeWarning')"></div>
 
-        <button x-show="updateModal.updating" disabled
-                class="glass-btn flex-1 py-3 px-4 rounded-2xl text-xs font-semibold opacity-75"
-                x-text="t('updatingWait')"></button>
+        <button x-show="updateModal.updating" @click="runUpdateInBackground()" data-upd-bg
+                class="glass-btn flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h11M4 12h7M4 17h5"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 10v8m0 0-3-3m3 3 3-3"/></svg>
+          <span x-text="t('upd_run_bg')"></span>
+        </button>
       </div>
+      <p x-show="updateModal.updating" class="pt-2 text-center text-[11px] text-muted" x-text="t('upd_run_bg_note')"></p>
     </div>
   </div>
 
@@ -5168,6 +5171,26 @@
       </div>
     </div>
   </div>
+
+  <!-- Cập nhật đang chạy nền: nút nổi mở lại cửa sổ tiến trình -->
+  <button x-show="(updateModal.bg && updateModal.updating) || (updateModal.bgResult && !updateModal.open)" x-cloak x-transition
+          @click="reopenBgUpdate()" data-upd-bg-pill
+          class="fixed left-1/2 -translate-x-1/2 z-40 glass-panel pl-2 pr-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2.5 shadow-xl max-w-[92vw]"
+          style="bottom: calc(4.25rem + env(safe-area-inset-bottom));">
+    <span class="relative w-8 h-8 shrink-0">
+      <svg class="absolute inset-0 w-8 h-8 -rotate-90" viewBox="0 0 36 36">
+        <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="3"/>
+        <circle cx="18" cy="18" r="15.5" fill="none" stroke-width="3" stroke-linecap="round" pathLength="100"
+                :stroke="updateModal.bgResult ? (updateModal.bgResult === 'warn' ? '#f59e0b' : '#f43f5e') : 'var(--color-sky-400)'"
+                :stroke-dasharray="(updateModal.bgResult ? 100 : updProg().pct) + ' 100'" style="transition: stroke-dasharray .4s"/>
+      </svg>
+      <img x-show="updateModal.app?.icon" :src="updateModal.app?.icon" class="absolute inset-[6px] w-5 h-5 rounded-md object-contain" alt="">
+    </span>
+    <span class="min-w-0 truncate" x-text="updateModal.bgResult
+      ? tf('upd_bg_pill_done', { app: updateModal.app?.title || updateModal.app?.name || '' }) + ' · ' + t('upr_out_' + updateModal.bgResult)
+      : tf('upd_bg_pill', { app: updateModal.app?.title || updateModal.app?.name || '' }) + ' · ' + updProg().pct + '%'"></span>
+    <svg class="w-3.5 h-3.5 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
+  </button>
 
   <!-- Floating Toast -->
   <div x-show="toast.show" x-cloak x-transition

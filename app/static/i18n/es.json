@@ -1236,7 +1236,18 @@
   "upr_warn_sub": "Estado del contenedor tras actualizar: {status}. Revisa los registros en vivo.",
   "upr_rolledback_sub": "La nueva versión no funcionó, así que la anterior vuelve a ejecutarse. Los datos de la app se conservan.",
   "upr_failed_sub": "Pulsa Ver detalles para ver el registro completo.",
-  "upr_done_btn": "Listo"
+  "upr_done_btn": "Listo",
+  "upd_run_bg": "Ejecutar en segundo plano",
+  "upd_run_bg_note": "Puedes cerrar esta ventana: el servidor sigue actualizando.",
+  "upd_bg_toast": "{app} sigue actualizándose en segundo plano",
+  "upd_bg_busy": "{app} se está actualizando en segundo plano. Espera a que termine.",
+  "upd_bg_pill": "Actualizando {app}",
+  "upd_bg_pill_done": "{app}",
+  "upd_bg_done_success": "{app} se actualizó correctamente",
+  "upd_bg_done_same": "{app} ya está actualizado",
+  "upd_bg_done_warn": "{app} se actualizó, pero conviene revisarlo",
+  "upd_bg_done_rolledback": "{app}: la actualización falló, se volvió a la versión anterior",
+  "upd_bg_done_failed": "{app}: la actualización falló"
  },
  "login": {
   "accountDisabled": "Esta cuenta está desactivada. Pide a un administrador que la vuelva a activar.",

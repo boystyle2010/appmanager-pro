@@ -1236,7 +1236,18 @@
   "upr_warn_sub": "Container-Status nach dem Update: {status}. Siehe Live-Logs.",
   "upr_rolledback_sub": "Die neue Version lief nicht, daher läuft wieder die vorherige. App-Daten bleiben erhalten.",
   "upr_failed_sub": "Tippe auf Details anzeigen für das vollständige Log.",
-  "upr_done_btn": "Fertig"
+  "upr_done_btn": "Fertig",
+  "upd_run_bg": "Im Hintergrund ausführen",
+  "upd_run_bg_note": "Du kannst dieses Fenster schließen – der Server aktualisiert weiter.",
+  "upd_bg_toast": "{app} wird im Hintergrund weiter aktualisiert",
+  "upd_bg_busy": "{app} wird im Hintergrund aktualisiert. Warte, bis es fertig ist.",
+  "upd_bg_pill": "{app} wird aktualisiert",
+  "upd_bg_pill_done": "{app}",
+  "upd_bg_done_success": "{app} wurde erfolgreich aktualisiert",
+  "upd_bg_done_same": "{app} ist bereits aktuell",
+  "upd_bg_done_warn": "{app} wurde aktualisiert, sollte aber geprüft werden",
+  "upd_bg_done_rolledback": "{app}: Update fehlgeschlagen, auf die vorherige Version zurückgesetzt",
+  "upd_bg_done_failed": "{app}: Update fehlgeschlagen"
  },
  "login": {
   "accountDisabled": "Dieses Konto ist deaktiviert. Bitte einen Admin, es wieder zu aktivieren.",

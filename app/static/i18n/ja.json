@@ -1236,7 +1236,18 @@
   "upr_warn_sub": "更新後のコンテナの状態：{status}。ライブログを確認してください。",
   "upr_rolledback_sub": "新しいバージョンが動かなかったため、以前のバージョンを再び実行しています。アプリのデータはそのままです。",
   "upr_failed_sub": "「詳細を表示」で完全なログを確認できます。",
-  "upr_done_btn": "完了"
+  "upr_done_btn": "完了",
+  "upd_run_bg": "バックグラウンドで実行",
+  "upd_run_bg_note": "このウィンドウを閉じても、サーバーで更新は続きます。",
+  "upd_bg_toast": "{app} はバックグラウンドで更新を続けます",
+  "upd_bg_busy": "{app} はバックグラウンドで更新中です。完了までお待ちください。",
+  "upd_bg_pill": "{app} を更新中",
+  "upd_bg_pill_done": "{app}",
+  "upd_bg_done_success": "{app} を更新しました",
+  "upd_bg_done_same": "{app} は最新です",
+  "upd_bg_done_warn": "{app} を更新しましたが、確認が必要です",
+  "upd_bg_done_rolledback": "{app}：更新に失敗し、以前のバージョンに戻しました",
+  "upd_bg_done_failed": "{app}：更新に失敗しました"
  },
  "login": {
   "accountDisabled": "このアカウントは無効化されています。管理者に再度有効にしてもらってください。",
