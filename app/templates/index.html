@@ -5172,11 +5172,13 @@
     </div>
   </div>
 
+  <!-- Đáy màn hình: nút nổi "đang chạy nền" + thông báo xếp chồng (thông báo nhiều dòng đẩy nút lên, không đè nhau) -->
+  <div class="fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-3 pointer-events-none" data-bottom-stack
+       style="bottom: calc(1.25rem + env(safe-area-inset-bottom));">
   <!-- Cập nhật đang chạy nền: nút nổi mở lại cửa sổ tiến trình -->
   <button x-show="(updateModal.bg && updateModal.updating) || (updateModal.bgResult && !updateModal.open)" x-cloak x-transition
           @click="reopenBgUpdate()" data-upd-bg-pill
-          class="fixed left-1/2 -translate-x-1/2 z-40 glass-panel pl-2 pr-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2.5 shadow-xl max-w-[92vw]"
-          style="bottom: calc(4.25rem + env(safe-area-inset-bottom));">
+          class="pointer-events-auto glass-panel pl-2 pr-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2.5 shadow-xl max-w-full">
     <span class="relative w-8 h-8 shrink-0">
       <svg class="absolute inset-0 w-8 h-8 -rotate-90" viewBox="0 0 36 36">
         <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="3"/>
@@ -5193,11 +5195,11 @@
   </button>
 
   <!-- Floating Toast -->
-  <div x-show="toast.show" x-cloak x-transition
-       class="fixed left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2.5 rounded-2xl text-xs font-semibold border-sky-400/40 flex items-center gap-2 shadow-xl"
-       style="bottom: calc(1.25rem + env(safe-area-inset-bottom));">
-    <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+  <div x-show="toast.show" x-cloak x-transition data-toast
+       class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl text-xs font-semibold border-sky-400/40 flex items-center gap-2 shadow-xl max-w-full">
+    <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
     <span x-text="toast.message"></span>
+  </div>
   </div>
 
   <script>window.AMP_LANGS = {{ languages()|tojson }};</script>
