@@ -1101,32 +1101,38 @@
           <template x-for="item in batchModal.items" :key="item.name">
             <div class="glass-inset rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3 text-xs transition-shadow"
                  :class="item.status === 'running' ? 'ring-1 ring-sky-400/40' : ''" data-batch-item>
-              <div class="flex items-center gap-3 min-w-0">
-                <div class="relative w-11 h-11 shrink-0">
-                  <svg class="absolute inset-0 w-11 h-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-                    <circle cx="22" cy="22" r="20" fill="none" stroke-width="2.5" class="upd-ring-track"></circle>
-                    <circle x-show="item.status !== 'pending'" cx="22" cy="22" r="20" fill="none" stroke-width="2.5" stroke-linecap="round" pathLength="100"
-                            :class="{running: 'stroke-sky-400', success: 'stroke-emerald-400', failed: 'stroke-rose-500'}[item.status]"
-                            :stroke-dasharray="`${(item.shown || 0).toFixed(1)} 100`"></circle>
-                  </svg>
-                  <template x-if="item.icon"><img :src="item.icon" class="absolute inset-[7px] w-[30px] h-[30px] rounded-lg object-contain" alt="" /></template>
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <!-- icon app + huy hiệu trạng thái ở góc (không vòng quanh icon) -->
+                <div class="relative w-10 h-10 shrink-0">
+                  <template x-if="item.icon"><img :src="item.icon" class="w-10 h-10 rounded-xl object-contain" alt="" /></template>
                   <template x-if="!item.icon">
-                    <div class="absolute inset-[7px] rounded-lg flex items-center justify-center text-white font-bold text-[11px] uppercase"
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-[12px] uppercase"
                          :class="avatarGradient(item.title || item.name)" x-text="(item.title || item.name).slice(0, 2)"></div>
                   </template>
+                  <span x-show="item.status !== 'pending'" class="absolute -bottom-1 -right-1 w-[18px] h-[18px] rounded-full flex items-center justify-center text-white batch-badge upd-pop"
+                        :class="{running: 'bg-sky-500', success: 'bg-emerald-500', failed: 'bg-rose-500'}[item.status]">
+                    <svg x-show="item.status === 'running'" class="w-2.5 h-2.5 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 11-9-9" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+                    <svg x-show="item.status === 'success'" class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    <svg x-show="item.status === 'failed'" class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="4" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
+                  </span>
                 </div>
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <p class="font-semibold text-[13px] truncate" x-text="item.title"></p>
                   <p class="font-mono-code text-[10.5px] text-muted truncate" x-text="`${item.from_version} → ${item.to_version}`"></p>
-                  <p x-show="item.status === 'running'" class="font-mono-code text-[10px] text-subtle truncate" x-text="batchItemProg(item).detail || t('upr_connecting')"></p>
+                  <template x-if="item.status === 'running'">
+                    <div class="mt-1.5 space-y-1">
+                      <div class="w-full h-1 rounded-full upd-bar-track overflow-hidden">
+                        <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300" :style="`width: ${(item.shown || 0).toFixed(2)}%`"></div>
+                      </div>
+                      <p class="font-mono-code text-[10px] text-subtle truncate" x-text="batchItemProg(item).detail || t('upr_connecting')"></p>
+                    </div>
+                  </template>
                 </div>
               </div>
               <span class="text-[11.5px] font-semibold shrink-0 inline-flex items-center gap-1"
                     :class="{pending: 'text-subtle', running: 'text-sky-400 tabular-nums', success: 'text-emerald-400', failed: 'text-rose-400'}[item.status]">
                 <span x-show="item.status === 'pending'" x-text="t('statusPending')"></span>
                 <span x-show="item.status === 'running'" x-text="Math.floor(item.shown || 0) + '%'"></span>
-                <svg x-show="item.status === 'success'" class="w-4 h-4 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-                <svg x-show="item.status === 'failed'" class="w-4 h-4 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
                 <span x-show="item.status === 'success'" x-text="t('batch_ok')"></span>
                 <span x-show="item.status === 'failed'" x-text="t('batch_fail')"></span>
               </span>
