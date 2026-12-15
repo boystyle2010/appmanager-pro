@@ -1096,7 +1096,26 @@
           </div>
         </div>
       </div>
-      <div class="flex-1 overflow-y-auto py-4 space-y-3 min-h-0">
+      <div class="flex-1 overflow-y-auto py-4 -mx-1.5 px-1.5 space-y-3 min-h-0">
+        <!-- các bước của app đang cập nhật (giống cửa sổ cập nhật 1 app) -->
+        <ol x-show="!batchModal.showLog && batchCurrent() && batchItemProg(batchCurrent()).stage !== 'self'" x-transition.opacity
+            class="glass-inset rounded-2xl px-3.5 py-2" data-batch-steps>
+          <template x-for="(s, i) in ['backup', 'pull', 'recreate', 'health', 'done']" :key="s">
+            <li class="flex items-center gap-3 py-1.5">
+              <span class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300"
+                    :class="{done: 'bg-emerald-500/20 text-emerald-400', active: 'bg-sky-500/20 text-sky-300', pending: 'bg-white/5 text-subtle'}[batchStepState(i)]">
+                <svg x-show="batchStepState(i) === 'done'" class="w-3.5 h-3.5 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                <svg x-show="batchStepState(i) === 'active'" class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M21 12a9 9 0 00-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                <span x-show="batchStepState(i) === 'pending'" class="w-1.5 h-1.5 rounded-full bg-current"></span>
+              </span>
+              <span class="text-[12.5px] flex-1 min-w-0 truncate"
+                    :class="batchStepState(i) === 'pending' ? 'text-subtle' : batchStepState(i) === 'active' ? 'font-semibold' : ''"
+                    x-text="t('upr_step_' + s)"></span>
+              <span x-show="s === 'pull' && batchStepState(i) === 'active' && batchItemProg(batchCurrent()).layers" class="text-[10.5px] text-muted tabular-nums"
+                    x-text="tf('upr_layers', { n: batchItemProg(batchCurrent()).layers })"></span>
+            </li>
+          </template>
+        </ol>
         <div x-show="!batchModal.showLog" class="space-y-2">
           <template x-for="item in batchModal.items" :key="item.name">
             <div class="glass-inset rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3 text-xs transition-shadow"

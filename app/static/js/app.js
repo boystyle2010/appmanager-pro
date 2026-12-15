@@ -1889,14 +1889,21 @@
           void this.batchModal.tick;   // phụ thuộc reactive: bước kiểm tra sức khoẻ tăng theo thời gian
           const log = this.batchModal.logs.slice(item.logStart || 0);
           const bs = window.__ampBatch && window.__ampBatch.run === this.batchModal.run ? window.__ampBatch : (window.__ampBatch = { run: this.batchModal.run });
-          let { stage, pct } = this._logStage(log, bs[item.name] || (bs[item.name] = { healthAt: 0 }));
+          let { stage, pct, layers } = this._logStage(log, bs[item.name] || (bs[item.name] = { healthAt: 0 }));
           if (log.includes('Helper launched')) { stage = 'self'; pct = Math.max(pct, 55); }
           if (log.includes('Rolling back') || log.includes('Rolled back')) { stage = 'rollback'; pct = Math.max(pct, 85); }
           else if (log.includes('Refreshing update status')) { stage = 'finish'; pct = 97; }
           const lines = log.split('\n').map(l => l.trim()).filter(l => l && !/^[-=\s]*$/.test(l));
           let detail = (lines[lines.length - 1] || '').replace(/^==>\s*/, '').replace(/^\$\s*/, '$ ');
           if (detail.length > 140) detail = detail.slice(0, 137) + '…';
-          return { stage, pct, detail };
+          return { stage, pct, detail, layers };
+        },
+        // Trạng thái từng bước (sao lưu → tải → tạo lại → kiểm tra → xong) của app đang chạy trong lượt hàng loạt
+        batchStepState(i) {
+          const cur = this.batchCurrent();
+          if (!cur) return 'pending';
+          const idx = { start: 0, backup: 0, pull: 1, recreate: 2, health: 3, rollback: 3, finish: 3, self: 2, done: 4 }[this.batchItemProg(cur).stage] ?? 0;
+          return i < idx ? 'done' : i === idx ? 'active' : 'pending';
         },
         batchCurrent() {
           return this.batchModal.items.find(i => i.status === 'running') || null;
