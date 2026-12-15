@@ -684,8 +684,10 @@ html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webki
 .upd-draw { stroke-dasharray: 24; animation: upd-draw .4s .2s ease-out both; }
 @keyframes upd-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .upd-fade { animation: upd-in .35s ease-out both; }
-@keyframes upd-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-.upd-shimmer { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: upd-shine 1.3s ease-in-out infinite; }
+/* ánh sáng chạy tới liên tục, tốc độ đều (không phụ thuộc độ dài thanh, không dừng ở 2 đầu) */
+@keyframes upd-shine { from { background-position: 0 0; } to { background-position: 140px 0; } }
+.upd-shimmer { background-image: linear-gradient(90deg, transparent 25%, rgba(255, 255, 255, .6) 50%, transparent 75%);
+  background-size: 140px 100%; background-repeat: repeat-x; animation: upd-shine 1s linear infinite; }
 .upd-ring-track { stroke: rgba(255, 255, 255, .1); }
 .upd-disc { background: rgba(255, 255, 255, .06); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 0 1px rgba(255, 255, 255, .06), 0 8px 24px rgba(0, 0, 0, .35); }
 html.light .upd-disc { background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08), 0 8px 20px rgba(15, 23, 42, .12); }

@@ -1141,7 +1141,9 @@
                   <template x-if="item.status === 'running'">
                     <div class="mt-1.5 space-y-1">
                       <div class="w-full h-1 rounded-full upd-bar-track overflow-hidden">
-                        <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300" :style="`width: ${(item.shown || 0).toFixed(2)}%`"></div>
+                        <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300 relative overflow-hidden" :style="`width: ${(item.shown || 0).toFixed(2)}%`">
+                          <span class="absolute inset-0 upd-shimmer"></span>
+                        </div>
                       </div>
                       <p class="font-mono-code text-[10px] text-subtle truncate" x-text="batchItemProg(item).detail || t('upr_connecting')"></p>
                     </div>
