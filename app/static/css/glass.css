@@ -609,7 +609,21 @@ html[data-radius="crisp"] .rounded-full:not(.w-2):not(.w-1\.5):not(.keep-round) 
 html.light .settings-screen .glass-inset:not(.glass-inset .glass-inset) {
   background-color: rgba(255, 255, 255, min(0.85, calc(var(--glass-a-light) + 0.32)));
 }
-html.light .settings-screen .glass-inset.divide-y > * { border-color: rgba(15, 23, 42, 0.07); }
+html.light .settings-screen :is(.glass-inset.divide-y, .ios-group) > * { border-color: rgba(15, 23, 42, 0.07); }
+.settings-screen .ios-group {
+  background-color: var(--glass-bg);
+  background-image: var(--glass-sheen);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  border-radius: 20px;
+}
+html.light .settings-screen .ios-group { background-color: rgba(255, 255, 255, min(0.85, calc(var(--glass-a-light) + 0.32))); }
+/* Không giữ màu "đang chạm" trên iPhone: hover chỉ cho chuột */
+@media (hover: none) { .ios-row:hover { background: transparent; } }
+/* Header trang chính: 3 nút phải trong 1 viên thuốc kính trắng nổi (giống Backup Manager / Home OS) */
+.hdr-pill .hdr-sep { width: 1px; height: 20px; background: var(--glass-border); flex-shrink: 0; }
+html.light .hdr-pill .hdr-sep { background: rgba(15, 23, 42, 0.1); }
+html.light .hdr-pill { background-color: rgba(255, 255, 255, min(0.85, calc(var(--glass-a-light) + 0.32))); }
 
 /* Cài đặt → Giao diện → Chất liệu kính: thanh trượt giống Home OS (tên + giá trị, phần đã chọn màu chủ đạo, núm trắng hình viên thuốc) */
 .amp-slider { display: block; }
@@ -649,6 +663,8 @@ html.light .text-orange-300 { color: var(--color-orange-700, oklch(55.3% .195 38
 html.light .text-rose-200, html.light .text-rose-300, html.light .text-rose-300\/90, html.light .text-rose-400, html.light .text-rose-400\/90 { color: var(--color-rose-600, oklch(58.6% .253 17.585)); }
 html.light .text-sky-100, html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-300\/90, html.light .text-sky-300\/95, html.light .text-sky-400, html.light .text-sky-400\/90 { color: var(--color-sky-600, oklch(58.8% .158 241.966)); }
 html.light .text-teal-200, html.light .text-teal-300, html.light .text-teal-400 { color: var(--color-teal-700, oklch(51.1% .096 186.391)); }
+/* icon xám (Giới thiệu) trong ô màu: slate-300 gần như mất trên nền sáng */
+html.light .ic-slate { color: var(--color-slate-600, oklch(44.6% .043 257.281)); }
 html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: var(--color-violet-600, oklch(54.1% .281 293.009)); }
 
 /* Trong Home OS (khung nhúng): không hiện thanh cuộn — iOS vẽ thanh cuộn của trang trong khung cố định ở mép phải.

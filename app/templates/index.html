@@ -131,22 +131,22 @@
   <div class="page-layer safe-bottom">
     <!-- Slim Sticky Glass Header -->
     <header class="glass-header sticky top-0 z-40">
-      <div class="max-w-7xl mx-auto px-3.5 sm:px-4 h-[60px] flex items-center justify-between gap-3">
+      <div class="max-w-7xl mx-auto px-3.5 sm:px-4 h-[68px] flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <button x-show="embedded" x-cloak type="button" @click="leaveEmbed()" data-embed-back
                   class="glass-btn w-9 h-9 -ml-0.5 rounded-full flex items-center justify-center text-sky-400 shrink-0"
                   aria-label="Home OS" title="Home OS">
             <svg class="w-[18px] h-[18px] -ml-0.5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
           </button>
-          <div class="brand-squircle w-9 h-9 shrink-0">
+          <div class="brand-squircle w-[42px] h-[42px] shrink-0">
             <img src="/assets/icon.png?v=2" :src="appIconSrc()" alt="App Manager Pro" />
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
-              <h1 class="font-bold text-[15px] leading-5 tracking-tight whitespace-nowrap">App Manager</h1>
+              <h1 class="font-bold text-[17px] leading-6 tracking-tight whitespace-nowrap">App Manager</h1>
               <span class="pro-badge relative top-[1px]">PRO</span>
             </div>
-            <p class="text-[11px] text-muted flex items-center gap-1.5 h-4 leading-4">
+            <p class="text-[12px] text-muted flex items-center gap-1.5 h-[18px] leading-[18px]">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399] shrink-0 relative top-[1px]"></span>
               <span class="leading-none whitespace-nowrap" x-text="`${summary.running}/${summary.total} ${t('running')}`"></span>
               <span x-show="lastChecked" class="hidden sm:inline text-subtle leading-4" x-text="`• ${formatRelativeTime(lastChecked)}`"></span>
@@ -177,20 +177,22 @@
             <svg class="w-4 h-4" :class="checkingUpdates ? 'animate-spin' : ''" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M20.49 9A9 9 0 005.64 5.64L4 9m16 6l-1.64 3.36A9 9 0 013.51 15"/></svg>
           </button>
 
-          <div class="glass-dock h-9 rounded-xl flex items-center overflow-hidden divide-x divide-[var(--glass-border)]">
-            <button @click="openTaskManager()" :title="t('taskManager')" class="w-9 h-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] hover:bg-[var(--glass-surface-hover)] transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5h3.75l2.25-7.5 4.5 12 2.25-4.5H21"/></svg>
+          <div class="glass-btn hdr-pill h-[42px] rounded-full flex items-center px-1">
+            <button @click="openTaskManager()" :title="t('taskManager')" class="w-10 h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition">
+              <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5h3.75l2.25-7.5 4.5 12 2.25-4.5H21"/></svg>
             </button>
+            <span class="hdr-sep"></span>
             <button @click="openSettings()" :title="t('settings')"
-                    class="w-9 h-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] hover:bg-[var(--glass-surface-hover)] transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                    class="w-10 h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition">
+              <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M10.343 3.94c.09-.542.56-.94 1.11-.94h1.093c.55 0 1.02.398 1.11.94l.149.894c.07.424.384.764.78.93.398.164.855.142 1.205-.108l.737-.527a1.125 1.125 0 011.45.12l.773.774c.39.389.44 1.002.12 1.45l-.527.737c-.25.35-.272.806-.107 1.204.165.397.505.71.93.78l.893.15c.543.09.94.56.94 1.109v1.094c0 .55-.397 1.02-.94 1.11l-.893.149c-.425.07-.765.383-.93.78-.165.398-.143.854.107 1.204l.527.738c.32.447.269 1.06-.12 1.45l-.774.773a1.125 1.125 0 01-1.449.12l-.738-.527c-.35-.25-.806-.272-1.203-.107-.397.165-.71.505-.781.929l-.149.894c-.09.542-.56.94-1.11.94h-1.094c-.55 0-1.019-.398-1.11-.94l-.148-.894c-.071-.424-.384-.764-.781-.93-.398-.164-.854-.142-1.204.108l-.738.527c-.447.32-1.06.269-1.45-.12l-.773-.774a1.125 1.125 0 01-.12-1.45l.527-.737c.25-.35.273-.806.108-1.204-.165-.397-.505-.71-.93-.78l-.894-.15c-.542-.09-.94-.56-.94-1.109v-1.094c0-.55.398-1.02.94-1.11l.894-.149c.424-.07.765-.383.93-.78.165-.398.143-.854-.107-1.204l-.527-.738a1.125 1.125 0 01.12-1.45l.773-.773a1.125 1.125 0 011.45-.12l.737.527c.35.25.807.272 1.204.107.397-.165.71-.505.78-.929l.15-.894z"/>
                 <circle cx="12" cy="12" r="3"/>
               </svg>
             </button>
+            <span class="hdr-sep"></span>
             <button @click="logout()" :title="t('logout')"
-                    class="w-9 h-full flex items-center justify-center text-rose-400/90 hover:text-rose-400 hover:bg-rose-500/10 transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                    class="w-10 h-full flex items-center justify-center text-rose-400/90 hover:text-rose-400 transition">
+              <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/>
               </svg>
             </button>
@@ -2017,23 +2019,23 @@
        @keydown.escape.window="if (!confirmModal.open) settingsModal.open = false">
     <div class="w-full h-full flex flex-col" style="padding-top: var(--sat); padding-bottom: var(--sab);">
       <!-- Thanh trên -->
-      <div class="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 pb-2.5 shrink-0" :class="settingsModal.tab !== 'home' && 'border-b border-[var(--glass-border)]'">
+      <div class="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 pb-3 shrink-0" :class="settingsModal.tab !== 'home' && 'border-b border-[var(--glass-border)]'">
         <div x-show="settingsModal.tab === 'home'" class="flex items-center justify-between gap-3">
-          <h2 class="text-[30px] font-bold leading-tight tracking-tight" x-text="t('settingsTitle')"></h2>
+          <h2 class="text-[36px] font-extrabold leading-tight tracking-tight" x-text="t('settingsTitle')"></h2>
           <button @click="settingsModal.open = false" :aria-label="t('close')"
-                  class="glass-btn w-9 h-9 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                  class="glass-btn w-11 h-11 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
-        <div x-show="settingsModal.tab !== 'home'" class="grid grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2">
+        <div x-show="settingsModal.tab !== 'home'" class="grid grid-cols-[2.75rem_1fr_2.75rem] items-center gap-2">
           <button @click="settingsBack()" :aria-label="t('back')"
-                  class="glass-btn w-9 h-9 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+                  class="glass-btn w-11 h-11 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)]">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
           </button>
-          <h3 class="font-bold text-[16px] text-center truncate" x-text="settingsSectionTitle()"></h3>
+          <h3 class="font-bold text-[18px] text-center truncate" x-text="settingsSectionTitle()"></h3>
           <button @click="settingsModal.open = false" :aria-label="t('close')"
-                  class="glass-btn w-9 h-9 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                  class="glass-btn w-11 h-11 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)]">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
       </div>
