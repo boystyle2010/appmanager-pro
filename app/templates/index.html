@@ -1350,7 +1350,7 @@
                 <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" stroke-linecap="round"
                         class="upd-ring-prog"
                         :class="{success: 'stroke-emerald-400', same: 'stroke-emerald-400', warn: 'stroke-amber-400', rolledback: 'stroke-amber-400', failed: 'stroke-rose-500'}[updProg().outcome] || 'stroke-sky-400'"
-                        stroke-dasharray="376.99" :stroke-dashoffset="(376.99 * (1 - updProg().pct / 100)).toFixed(2)"></circle>
+                        stroke-dasharray="376.99" :stroke-dashoffset="(376.99 * (1 - updateModal.shown / 100)).toFixed(2)"></circle>
               </svg>
               <svg x-show="!updProg().outcome" class="absolute inset-0 w-full h-full upd-orbit" viewBox="0 0 136 136" aria-hidden="true">
                 <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" stroke-linecap="round" class="upd-orbit-arc"
@@ -1381,7 +1381,7 @@
             <div class="min-w-0 w-full space-y-1.5">
               <div class="flex items-center justify-center gap-2">
                 <p class="font-bold text-[15px]" x-text="updStageText()"></p>
-                <span x-show="!updProg().outcome" class="font-mono-code text-[11px] px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 tabular-nums" x-text="updProg().pct + '%'"></span>
+                <span x-show="!updProg().outcome" class="font-mono-code text-[11px] px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 tabular-nums" x-text="Math.floor(updateModal.shown) + '%'"></span>
               </div>
               <!-- thành công: phiên bản cũ → mới -->
               <div x-show="updProg().outcome === 'success' && updProg().from" class="flex items-center justify-center gap-1.5 flex-wrap upd-fade">
@@ -1396,7 +1396,7 @@
             </div>
             <!-- thanh tiến trình mảnh + ánh chạy -->
             <div x-show="!updProg().outcome" class="w-full h-1.5 rounded-full upd-bar-track overflow-hidden">
-              <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300 relative overflow-hidden upd-bar" :style="`width: ${updProg().pct}%`">
+              <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300 relative overflow-hidden upd-bar" :style="`width: ${updateModal.shown.toFixed(2)}%`">
                 <span class="absolute inset-0 upd-shimmer"></span>
               </div>
             </div>
@@ -5186,13 +5186,13 @@
         <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="3"/>
         <circle cx="18" cy="18" r="15.5" fill="none" stroke-width="3" stroke-linecap="round" pathLength="100"
                 :stroke="updateModal.bgResult ? (updateModal.bgResult === 'warn' ? '#f59e0b' : '#f43f5e') : 'var(--color-sky-400)'"
-                :stroke-dasharray="(updateModal.bgResult ? 100 : updProg().pct) + ' 100'" style="transition: stroke-dasharray .4s"/>
+                :stroke-dasharray="(updateModal.bgResult ? 100 : updateModal.shown.toFixed(1)) + ' 100'"/>
       </svg>
       <img x-show="updateModal.app?.icon" :src="updateModal.app?.icon" class="absolute inset-[6px] w-5 h-5 rounded-md object-contain" alt="">
     </span>
     <span class="min-w-0 truncate" x-text="updateModal.bgResult
       ? tf('upd_bg_pill_done', { app: updateModal.app?.title || updateModal.app?.name || '' }) + ' · ' + t('upr_out_' + updateModal.bgResult)
-      : tf('upd_bg_pill', { app: updateModal.app?.title || updateModal.app?.name || '' }) + ' · ' + updProg().pct + '%'"></span>
+      : tf('upd_bg_pill', { app: updateModal.app?.title || updateModal.app?.name || '' }) + ' · ' + Math.floor(updateModal.shown) + '%'"></span>
     <svg class="w-3.5 h-3.5 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
   </button>
 

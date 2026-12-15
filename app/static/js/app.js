@@ -51,7 +51,7 @@
           open: false, loading: false, updating: false, checking: false, app: null,
           changelogHtml: '', changelogError: '', releaseTag: '', releaseUrl: '',
           autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false, updateLogs: '', ws: null, preview: null,
-          bg: false, bgResult: ''
+          bg: false, bgResult: '', shown: 0
         },
         editModal: {
           open: false, loading: false, saving: false, tab: 'ui',
@@ -1676,6 +1676,7 @@
           this.updateModal.run = Date.now();
           let selfUpdate = false;
           const ticker = setInterval(() => { this.updateModal.tick++; }, 500);  // bước kiểm tra sức khoẻ tăng theo thời gian
+          this._updAnimate();
 
           const q = forceTag ? `?tag=${encodeURIComponent(forceTag)}` : '';
           const ws = new WebSocket(this.wsUrl(`/ws/update/${encodeURIComponent(app.name)}${q}`));
@@ -1773,6 +1774,34 @@
                       failedAt: outcome === 'failed' || outcome === 'rolledback' ? idx : -1 };
           st.memo = { key, v };
           return v;
+        },
+        // Số % hiển thị chạy mượt theo từng khung hình: đuổi theo mốc thật của updProg() (nhanh khi còn xa,
+        // chậm dần khi gần), giữa hai bước vẫn nhích dần về phía mốc kế tiếp nên thanh không đứng rồi giật.
+        // Không bao giờ lùi; chỉ chạm 100% khi đã có kết quả.
+        _updAnimate() {
+          const m = this.updateModal;
+          const run = m.run;
+          m.shown = 0;
+          let last = performance.now();
+          const frame = (now) => {
+            if (m.run !== run) return;   // đã bắt đầu lần cập nhật khác
+            const dt = Math.min(0.1, (now - last) / 1000); last = now;
+            const p = this.updProg();
+            const target = p.outcome ? 100 : p.pct;
+            let v = m.shown;
+            if (v < target) {
+              // đuổi theo mốc: tốc độ tỉ lệ khoảng cách, tối thiểu 6%/s, tối đa 60%/s
+              v += Math.min(target - v, Math.max(6, Math.min(60, (target - v) * 3)) * dt);
+            } else if (!p.outcome) {
+              // giữa hai bước: nhích dần (chậm dần) tới mốc tạm, không vượt 96%
+              const soft = Math.min(96, target + (p.stage === 'pull' ? 14 : 9));
+              if (v < soft) v += (soft - v) * 0.12 * dt;
+            }
+            if (v !== m.shown) m.shown = v;
+            if (p.outcome && v >= 100) return;
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
         },
         updSucceeded() {
           const m = this.updateModal;

@@ -673,7 +673,7 @@ html[data-embed="homeos"], html[data-embed="homeos"] * { scrollbar-width: none; 
 html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* Tiến trình cập nhật 1 app (vòng tròn + các bước) */
-.upd-ring-prog { transition: stroke-dashoffset .7s cubic-bezier(.2, .8, .2, 1), stroke .4s ease; }
+.upd-ring-prog { transition: stroke .4s ease; }  /* độ dài do _updAnimate() chạy theo khung hình */
 @keyframes upd-spin { to { transform: rotate(360deg); } }
 .upd-orbit { transform-origin: 50% 50%; animation: upd-spin 1.8s linear infinite; }
 @keyframes upd-pulse { 0%, 100% { transform: scale(.9); opacity: .5; } 50% { transform: scale(1.12); opacity: 1; } }
@@ -684,7 +684,6 @@ html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webki
 .upd-draw { stroke-dasharray: 24; animation: upd-draw .4s .2s ease-out both; }
 @keyframes upd-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .upd-fade { animation: upd-in .35s ease-out both; }
-.upd-bar { transition: width .7s cubic-bezier(.2, .8, .2, 1); }
 @keyframes upd-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .upd-shimmer { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: upd-shine 1.3s ease-in-out infinite; }
 .upd-ring-track { stroke: rgba(255, 255, 255, .1); }
@@ -697,5 +696,4 @@ html.light .upd-orbit-arc { stroke: rgba(14, 116, 144, .35); }
 html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
 @media (prefers-reduced-motion: reduce) {
   .upd-orbit, .upd-glow, .upd-pop, .upd-draw, .upd-fade, .upd-shimmer { animation: none; }
-  .upd-ring-prog, .upd-bar { transition: none; }
 }
