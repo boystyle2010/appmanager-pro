@@ -597,6 +597,19 @@ html[data-radius="crisp"] .rounded-full:not(.w-2):not(.w-1\.5):not(.keep-round) 
     radial-gradient(ellipse 70% 40% at 90% 30%, var(--orb-2) 0%, transparent 72%),
     var(--bg-base);
 }
+/* Khung trong Cài đặt: thẻ kính nổi giống OmniDrive / Backup Manager (lớp sáng + ánh + viền sáng + bóng đổ) thay vì
+   khung chìm phẳng. Chỉ khung ngoài cùng; khung lồng bên trong vẫn là ô chìm. Không dùng backdrop-filter: nền Cài đặt
+   là dải màu mịn nên làm mờ không đổi gì mà chỉ tốn sức khi cuộn trên iPhone. */
+.settings-screen .glass-inset:not(.glass-inset .glass-inset) {
+  background-color: var(--glass-bg);
+  background-image: var(--glass-sheen);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+html.light .settings-screen .glass-inset:not(.glass-inset .glass-inset) {
+  background-color: rgba(255, 255, 255, min(0.85, calc(var(--glass-a-light) + 0.32)));
+}
+html.light .settings-screen .glass-inset.divide-y > * { border-color: rgba(15, 23, 42, 0.07); }
 
 /* Cài đặt → Giao diện → Chất liệu kính: thanh trượt giống Home OS (tên + giá trị, phần đã chọn màu chủ đạo, núm trắng hình viên thuốc) */
 .amp-slider { display: block; }
