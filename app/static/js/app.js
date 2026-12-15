@@ -41,7 +41,7 @@
         // Compose editor: problems found while typing (/api/compose/lint) per modal; lintState = checked at least once
         yamlLint: { editModal: [], deployModal: [] },
         lintState: { editModal: false, deployModal: false },
-        batchModal: { open: false, running: false, items: [], doneCount: 0, succeeded: 0, failed: 0, logs: '', ws: null },
+        batchModal: { open: false, running: false, items: [], doneCount: 0, succeeded: 0, failed: 0, logs: '', ws: null, showLog: false, shown: 0, tick: 0, run: 0 },
         deployModal: {
           open: false, tab: 'yaml', appName: '', rawYaml: '',
           quick: { app_name: '', title: '', image: '', icon: '', ports: [{host:'', container:'', protocol:'tcp'}], volumes: [], environment: [{key:'TZ', value:'America/Denver'}] },
@@ -1715,15 +1715,8 @@
           };
         },
 
-        // Tiến trình cập nhật 1 app, đọc từ log (giống jobs._progress ở máy chủ — Home OS dùng bản đó):
-        // sao lưu → tải image → tạo lại → kiểm tra sức khoẻ (theo thời gian) → xong; kèm kết quả khi kết thúc.
-        updProg() {
-          const m = this.updateModal;
-          const tick = m.tick;  // phụ thuộc reactive để bước kiểm tra sức khoẻ tăng dần
-          const log = m.updateLogs || '';
-          const st = window.__ampUpd && window.__ampUpd.run === m.run ? window.__ampUpd : (window.__ampUpd = { run: m.run, pct: 0, healthAt: 0, memo: null });
-          const key = log.length + '|' + tick + '|' + m.updating + '|' + m.closed;
-          if (st.memo && st.memo.key === key) return st.memo.v;
+        // Bước + % đang chạy của 1 lần cập nhật, đọc từ log (st giữ healthAt: lúc bắt đầu kiểm tra sức khoẻ)
+        _logStage(log, st) {
           let stage = 'start', pct = 4;
           const b = log.lastIndexOf('Backing up');
           if (b >= 0) { stage = 'backup'; pct = log.indexOf('archive', b) >= 0 ? 18 : 10; }
@@ -1743,6 +1736,18 @@
             if (!st.healthAt) st.healthAt = Date.now();
             stage = 'health'; pct = 70 + Math.floor(Math.min(1, (Date.now() - st.healthAt) / 1000 / Math.max(1, win)) * 24);
           }
+          return { stage, pct, layers };
+        },
+        // Tiến trình cập nhật 1 app, đọc từ log (giống jobs._progress ở máy chủ — Home OS dùng bản đó):
+        // sao lưu → tải image → tạo lại → kiểm tra sức khoẻ (theo thời gian) → xong; kèm kết quả khi kết thúc.
+        updProg() {
+          const m = this.updateModal;
+          const tick = m.tick;  // phụ thuộc reactive để bước kiểm tra sức khoẻ tăng dần
+          const log = m.updateLogs || '';
+          const st = window.__ampUpd && window.__ampUpd.run === m.run ? window.__ampUpd : (window.__ampUpd = { run: m.run, pct: 0, healthAt: 0, memo: null });
+          const key = log.length + '|' + tick + '|' + m.updating + '|' + m.closed;
+          if (st.memo && st.memo.key === key) return st.memo.v;
+          let { stage, pct, layers } = this._logStage(log, st);
           const self = log.includes('Helper launched');
           if (self) { stage = 'self'; pct = Math.max(pct, 55); }
           const rolling = log.includes('Rolling back') || log.includes('Rolled back');
@@ -1824,8 +1829,11 @@
         // ---------------- Update All (Batch) ----------------
         startBatchUpdate() {
           if (this.batchModal.running) return;
-          this.batchModal = { open: true, running: true, items: [], doneCount: 0, succeeded: 0, failed: 0, logs: '', ws: null };
+          this.batchModal = { open: true, running: true, items: [], doneCount: 0, succeeded: 0, failed: 0, logs: '', ws: null,
+                              showLog: false, shown: 0, tick: 0, run: Date.now() };
           let selfUpdate = false;
+          const ticker = setInterval(() => { this.batchModal.tick++; }, 500);
+          this._batchAnimate();
 
           const ws = new WebSocket(this.wsUrl('/ws/update-all'));
           this.batchModal.ws = ws;
@@ -1836,9 +1844,10 @@
             const m = this.batchModal;
 
             if (msg.type === 'init') {
-              m.items = (msg.apps || []).map(a => ({ ...a, status: 'pending' }));
+              m.items = (msg.apps || []).map(a => ({ ...a, status: 'pending', logStart: 0, shown: 0 }));
             } else if (msg.type === 'app_start') {
-              if (m.items[msg.index]) m.items[msg.index].status = 'running';
+              const it = m.items[msg.index];
+              if (it) { it.status = 'running'; it.logStart = m.logs.length; }
             } else if (msg.type === 'log') {
               let text = msg.text || '';
               if (text.includes('__SELF_UPDATE_RELOAD__')) {
@@ -1863,12 +1872,67 @@
           };
 
           ws.onclose = async (event) => {
+            clearInterval(ticker);
             this.batchModal.running = false;
             this.batchModal.ws = null;
             if (event.code === 4401) { window.location.href = '/login'; return; }
             if (selfUpdate) { this._waitAndReload(); return; }
             await this.loadApps();
           };
+        },
+
+        // Tiến trình của 1 app trong lượt cập nhật hàng loạt (phần log của riêng app đó)
+        batchItemProg(item) {
+          if (!item) return { stage: 'start', pct: 0, detail: '' };
+          if (item.status === 'success' || item.status === 'failed') return { stage: 'done', pct: 100, detail: '' };
+          if (item.status !== 'running') return { stage: 'start', pct: 0, detail: '' };
+          void this.batchModal.tick;   // phụ thuộc reactive: bước kiểm tra sức khoẻ tăng theo thời gian
+          const log = this.batchModal.logs.slice(item.logStart || 0);
+          const bs = window.__ampBatch && window.__ampBatch.run === this.batchModal.run ? window.__ampBatch : (window.__ampBatch = { run: this.batchModal.run });
+          let { stage, pct } = this._logStage(log, bs[item.name] || (bs[item.name] = { healthAt: 0 }));
+          if (log.includes('Helper launched')) { stage = 'self'; pct = Math.max(pct, 55); }
+          if (log.includes('Rolling back') || log.includes('Rolled back')) { stage = 'rollback'; pct = Math.max(pct, 85); }
+          else if (log.includes('Refreshing update status')) { stage = 'finish'; pct = 97; }
+          const lines = log.split('\n').map(l => l.trim()).filter(l => l && !/^[-=\s]*$/.test(l));
+          let detail = (lines[lines.length - 1] || '').replace(/^==>\s*/, '').replace(/^\$\s*/, '$ ');
+          if (detail.length > 140) detail = detail.slice(0, 137) + '…';
+          return { stage, pct, detail };
+        },
+        batchCurrent() {
+          return this.batchModal.items.find(i => i.status === 'running') || null;
+        },
+        // Giống _updAnimate(): % tổng và % từng app chạy mượt theo khung hình, không lùi, không giật theo bước.
+        _batchAnimate() {
+          const m = this.batchModal;
+          const run = m.run;
+          let last = performance.now();
+          const ease = (v, target, cap, dt) => {
+            if (v < target) return v + Math.min(target - v, Math.max(6, Math.min(60, (target - v) * 3)) * dt);
+            if (v < cap) return v + (cap - v) * 0.12 * dt;
+            return v;
+          };
+          const frame = (now) => {
+            if (m.run !== run || !m.open) return;
+            const dt = Math.min(0.1, (now - last) / 1000); last = now;
+            const n = m.items.length;
+            let sum = 0, allDone = !m.running && n > 0;
+            for (const it of m.items) {
+              const p = this.batchItemProg(it);
+              const fin = it.status === 'success' || it.status === 'failed';
+              const cap = fin ? 100 : it.status === 'running' ? Math.min(96, p.pct + (p.stage === 'pull' ? 14 : 9)) : 0;
+              const v = ease(it.shown || 0, p.pct, cap, fin ? dt * 2 : dt);
+              if (v !== it.shown) it.shown = v;
+              sum += v;
+              if (v < 100) allDone = false;
+            }
+            const target = !m.running ? 100 : n ? sum / n : 0;
+            const v = !m.running ? ease(m.shown, 100, 100, dt * 2) : Math.max(m.shown, target);
+            if (v !== m.shown) m.shown = v;
+            if (allDone && m.shown >= 100) return;
+            if (!m.running && !n) return;
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
         },
 
         closeBatchModal() {

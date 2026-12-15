@@ -1075,34 +1075,78 @@
           </svg>
         </button>
       </div>
-      <div class="mt-4 h-2 rounded-full bg-[var(--glass-surface)] overflow-hidden">
-        <div class="h-full rounded-full bg-linear-to-r from-sky-400 to-indigo-500 transition-all duration-300"
-             :style="`width: ${batchModal.items.length ? Math.round((batchModal.doneCount / batchModal.items.length) * 100) : 0}%`"></div>
+      <!-- tiến trình chung (mặc định); "Xem chi tiết" = log đầy đủ như cũ -->
+      <div x-show="!batchModal.showLog" class="mt-4 glass-inset rounded-3xl px-4 pt-4 pb-3.5 space-y-3 upd-fade shrink-0" data-batch-progress>
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="font-bold text-[15px] truncate"
+               x-text="batchModal.running ? (batchCurrent() ? tf('batch_now', { app: batchCurrent().title }) : t('upr_connecting')) : (batchModal.failed ? t('batch_end_fail') : t('batch_end_ok'))"></p>
+            <p class="text-[12px] text-muted truncate mt-0.5"
+               x-text="batchModal.running ? (batchCurrent() ? t('upr_st_' + batchItemProg(batchCurrent()).stage) : '') : batchModal.items.filter(i => i.status === 'failed').map(i => i.title || i.name).join(', ')"></p>
+          </div>
+          <span class="text-[26px] leading-none font-extrabold tabular-nums shrink-0"
+                :class="batchModal.running ? 'text-sky-400' : batchModal.failed ? 'text-amber-400' : 'text-emerald-400'"
+                x-text="Math.floor(batchModal.shown) + '%'"></span>
+        </div>
+        <div class="w-full h-1.5 rounded-full upd-bar-track overflow-hidden">
+          <div class="h-full rounded-full bg-linear-to-r relative overflow-hidden" data-batch-bar
+               :class="batchModal.running ? 'from-sky-500 to-sky-300' : batchModal.failed ? 'from-amber-500 to-amber-300' : 'from-emerald-500 to-emerald-300'"
+               :style="`width: ${batchModal.shown.toFixed(2)}%`">
+            <span x-show="batchModal.running" class="absolute inset-0 upd-shimmer"></span>
+          </div>
+        </div>
       </div>
-      <div class="flex-1 overflow-y-auto py-4 space-y-3">
-        <div class="space-y-2">
+      <div class="flex-1 overflow-y-auto py-4 space-y-3 min-h-0">
+        <div x-show="!batchModal.showLog" class="space-y-2">
           <template x-for="item in batchModal.items" :key="item.name">
-            <div class="glass-inset rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <template x-if="item.icon"><img :src="item.icon" class="w-7 h-7 rounded-lg object-contain shrink-0" /></template>
+            <div class="glass-inset rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3 text-xs transition-shadow"
+                 :class="item.status === 'running' ? 'ring-1 ring-sky-400/40' : ''" data-batch-item>
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="relative w-11 h-11 shrink-0">
+                  <svg class="absolute inset-0 w-11 h-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+                    <circle cx="22" cy="22" r="20" fill="none" stroke-width="2.5" class="upd-ring-track"></circle>
+                    <circle x-show="item.status !== 'pending'" cx="22" cy="22" r="20" fill="none" stroke-width="2.5" stroke-linecap="round" pathLength="100"
+                            :class="{running: 'stroke-sky-400', success: 'stroke-emerald-400', failed: 'stroke-rose-500'}[item.status]"
+                            :stroke-dasharray="`${(item.shown || 0).toFixed(1)} 100`"></circle>
+                  </svg>
+                  <template x-if="item.icon"><img :src="item.icon" class="absolute inset-[7px] w-[30px] h-[30px] rounded-lg object-contain" alt="" /></template>
+                  <template x-if="!item.icon">
+                    <div class="absolute inset-[7px] rounded-lg flex items-center justify-center text-white font-bold text-[11px] uppercase"
+                         :class="avatarGradient(item.title || item.name)" x-text="(item.title || item.name).slice(0, 2)"></div>
+                  </template>
+                </div>
                 <div class="min-w-0">
-                  <p class="font-semibold truncate" x-text="item.title"></p>
+                  <p class="font-semibold text-[13px] truncate" x-text="item.title"></p>
                   <p class="font-mono-code text-[10.5px] text-muted truncate" x-text="`${item.from_version} → ${item.to_version}`"></p>
+                  <p x-show="item.status === 'running'" class="font-mono-code text-[10px] text-subtle truncate" x-text="batchItemProg(item).detail || t('upr_connecting')"></p>
                 </div>
               </div>
-              <span class="text-[11px] font-semibold shrink-0"
-                    :class="{'text-subtle': item.status === 'pending', 'text-sky-400': item.status === 'running', 'text-emerald-400': item.status === 'success', 'text-rose-400': item.status === 'failed'}">
+              <span class="text-[11.5px] font-semibold shrink-0 inline-flex items-center gap-1"
+                    :class="{pending: 'text-subtle', running: 'text-sky-400 tabular-nums', success: 'text-emerald-400', failed: 'text-rose-400'}[item.status]">
                 <span x-show="item.status === 'pending'" x-text="t('statusPending')"></span>
-                <span x-show="item.status === 'running'" x-text="t('statusUpdating')"></span>
-                <span x-show="item.status === 'success'">✓ OK</span>
-                <span x-show="item.status === 'failed'">✕ Error</span>
+                <span x-show="item.status === 'running'" x-text="Math.floor(item.shown || 0) + '%'"></span>
+                <svg x-show="item.status === 'success'" class="w-4 h-4 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                <svg x-show="item.status === 'failed'" class="w-4 h-4 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
+                <span x-show="item.status === 'success'" x-text="t('batch_ok')"></span>
+                <span x-show="item.status === 'failed'" x-text="t('batch_fail')"></span>
               </span>
             </div>
           </template>
         </div>
-        <pre x-ref="batchLogBox"
-             class="glass-terminal font-mono-code rounded-2xl p-3.5 h-52 overflow-auto text-[11px] text-emerald-300/95 leading-relaxed whitespace-pre-wrap break-all"
+        <pre x-show="batchModal.showLog" x-ref="batchLogBox"
+             class="glass-terminal font-mono-code rounded-2xl p-3.5 h-72 overflow-auto text-[11px] text-emerald-300/95 leading-relaxed whitespace-pre-wrap break-all"
              x-text="batchModal.logs || t('connectingLogs')"></pre>
+        <div class="flex justify-center">
+          <button type="button" data-batch-toggle
+                  @click="batchModal.showLog = !batchModal.showLog; if (batchModal.showLog) _scrollRef('batchLogBox')"
+                  class="glass-btn rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5 text-muted hover:text-[var(--text-primary)]">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+              <path x-show="!batchModal.showLog" stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3M5.25 20.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/>
+              <path x-show="batchModal.showLog" stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm0 5.25h.007v.008H3.75V12zm0 5.25h.007v.008H3.75v-.008z"/>
+            </svg>
+            <span x-text="batchModal.showLog ? t('upr_hide_log') : t('upr_show_log')"></span>
+          </button>
+        </div>
       </div>
       <div class="pt-3 border-t border-[var(--glass-border)]">
         <button @click="closeBatchModal()" :disabled="batchModal.running"
