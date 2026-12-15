@@ -676,19 +676,16 @@ html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webki
 .upd-ring-prog { transition: stroke .4s ease; }  /* độ dài do _updAnimate() chạy theo khung hình */
 @keyframes upd-spin { to { transform: rotate(360deg); } }
 .upd-orbit { transform-origin: 50% 50%; animation: upd-spin 1.8s linear infinite; }
-/* vòng cập nhật: 2 vệt sáng (đầu sáng, đuôi mờ dần) rượt đuổi nhau, chỉ trong dải của vòng (r 60, nét 7 trên khung 136px) */
-.upd-chase {
-  --chase: 125, 211, 252; --head: 240, 249, 255;
-  border-radius: 50%;
-  background: conic-gradient(from 0deg,
-    rgba(var(--chase), 0) 0deg 85deg, rgba(var(--chase), .85) 172deg, rgba(var(--head), 1) 177deg, rgba(var(--chase), 0) 180deg 265deg,
-    rgba(var(--chase), .85) 352deg, rgba(var(--head), 1) 357deg, rgba(var(--chase), 0) 360deg);
-  -webkit-mask: radial-gradient(circle closest-side, transparent 82.4%, #000 83.1%, #000 92.9%, transparent 93.6%);
-          mask: radial-gradient(circle closest-side, transparent 82.4%, #000 83.1%, #000 92.9%, transparent 93.6%);
-  filter: drop-shadow(0 0 4px rgba(var(--chase), .8));
-  animation: upd-spin 1.6s linear infinite;
-}
-html.light .upd-chase { --chase: 56, 189, 248; --head: 2, 132, 199; }
+/* vòng cập nhật: 5 chấm chạy trên vòng (r 60) với tốc độ thay đổi, lệch pha nhau -> lúc dãn ra, lúc dồn lại
+   đuổi kịp nhau rồi tiếp tục; cả nhóm xoay chậm nên chỗ gặp nhau đổi dần mỗi vòng */
+.upd-dots { transform-origin: 50% 50%; animation: upd-spin 9s linear infinite; overflow: visible; }
+.upd-dot { transform-origin: 68px 68px; transform-box: view-box;
+  animation: upd-dot-run 2.2s cubic-bezier(.55, .1, .35, .95) infinite; animation-delay: calc(var(--i) * .11s); }
+.upd-dot circle { fill: #e0f2fe; filter: drop-shadow(0 0 3px rgba(125, 211, 252, .95)); }
+.upd-dot:nth-child(n+2) circle { opacity: .9; }
+.upd-dot:nth-child(n+4) circle { opacity: .75; }
+html.light .upd-dot circle { fill: #fff; stroke: #0284c7; stroke-width: 1.2; filter: drop-shadow(0 0 3px rgba(14, 165, 233, .7)); }
+@keyframes upd-dot-run { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes upd-pulse { 0%, 100% { transform: scale(.9); opacity: .5; } 50% { transform: scale(1.12); opacity: 1; } }
 .upd-glow { animation: upd-pulse 2.4s ease-in-out infinite; }
 @keyframes upd-pop { 0% { transform: scale(0); } 70% { transform: scale(1.18); } 100% { transform: scale(1); } }
@@ -712,5 +709,5 @@ html.light .upd-ring-track { stroke: rgba(15, 23, 42, .1); }
 html.light .upd-orbit-arc { stroke: rgba(14, 116, 144, .35); }
 html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
 @media (prefers-reduced-motion: reduce) {
-  .upd-orbit, .upd-chase, .upd-glow, .upd-pop, .upd-draw, .upd-fade, .upd-shimmer { animation: none; }
+  .upd-orbit, .upd-dots, .upd-dot, .upd-glow, .upd-pop, .upd-draw, .upd-fade, .upd-shimmer { animation: none; }
 }
