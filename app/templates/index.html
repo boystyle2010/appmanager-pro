@@ -1423,10 +1423,8 @@
                         :class="{success: 'stroke-emerald-400', same: 'stroke-emerald-400', warn: 'stroke-amber-400', rolledback: 'stroke-amber-400', failed: 'stroke-rose-500'}[updProg().outcome] || 'stroke-sky-400'"
                         stroke-dasharray="376.99" :stroke-dashoffset="(376.99 * (1 - updateModal.shown / 100)).toFixed(2)"></circle>
               </svg>
-              <svg x-show="!updProg().outcome" class="absolute inset-0 w-full h-full upd-orbit" viewBox="0 0 136 136" aria-hidden="true">
-                <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" stroke-linecap="round" class="upd-orbit-arc"
-                        stroke-dasharray="14 363"></circle>
-              </svg>
+              <!-- 2 vệt sáng có đuôi rượt đuổi nhau trên vòng (khi đang cập nhật) -->
+              <div x-show="!updProg().outcome" x-transition.opacity.duration.400ms class="absolute inset-0 upd-chase" aria-hidden="true"></div>
               <!-- đĩa tròn ở giữa (cùng hình với vòng tiến trình); icon giữ nguyên hình của nó, không bị cắt -->
               <div class="absolute inset-[24px] rounded-full upd-disc flex items-center justify-center">
                 <template x-if="updateModal.app && updateModal.app.icon">
