@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <script>/* PWA (thêm vào MH chính): chữ trạng thái iPhone đè lên trang -> chừa thêm chỗ */try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("pwa")}catch(e){}</script>
+  <script>/* Home-screen app: no pinch / double-tap / focus zoom unless Settings → Appearance → Allow zoom (amp_ui.zoom) */(function(){var d=document.documentElement,vp=document.querySelector('meta[name="viewport"]');if(!vp)return;var orig=vp.content,base=orig.replace(/,\s*(maximum-scale|user-scalable)=[^,]*/g,''),pwa=false,on=null,st=function(e){e.preventDefault()},sp=function(e){if(e.scale!==undefined&&e.scale!==1)e.preventDefault()};try{pwa=!!(navigator.standalone||matchMedia('(display-mode: standalone)').matches)}catch(e){}window.HOS_ZOOM=function(allow){var b=pwa&&!allow;vp.setAttribute('content',b?base+', maximum-scale=1, user-scalable=no':(allow?base:orig));d.style.touchAction=b?'manipulation':'';if(b===on)return;on=b;var f=b?'addEventListener':'removeEventListener';document[f]('gesturestart',st,{passive:false});document[f]('gesturechange',st,{passive:false});document[f]('touchmove',sp,{passive:false})};var a=false;try{a=JSON.parse(localStorage.getItem('amp_ui')||'{}').zoom===true}catch(e){}window.HOS_ZOOM(a)})();</script>
   <link rel="manifest" href="/manifest.json" />
   <title>AppManager Pro — Sign In</title>
   <link rel="icon" type="image/png" href="/assets/icon.png" />

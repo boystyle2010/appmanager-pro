@@ -71,7 +71,7 @@
         settingsModal: { open: false, tab: 'home' },
         settingsBase: null,
         // Giao diện theo thiết bị (localStorage amp_ui): xem trước ngay, Lưu / Huỷ ở thanh thay đổi
-        ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10, splash: true };
+        ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10, splash: true, zoom: false };
           try { return { ...d, ...JSON.parse(localStorage.getItem('amp_ui') || '{}') }; } catch (_) { return d; } })(),
         uiBase: null,
         settingsForm: {
@@ -801,6 +801,7 @@
         appIconSrc(v = this.ui.appIcon) { return v && v !== 'default' ? `/assets/icon-${v}.png` : '/assets/icon.png?v=2'; },
         applyUi() {
           const h = document.documentElement, u = this.ui;
+          if (window.HOS_ZOOM) window.HOS_ZOOM(u.zoom === true);  // máy chủ màn hình chính: cho phép phóng to
           h.dataset.accent = (this.embedded && window.AMP_EMBED.accent) || u.accent || 'sky';
           if (u.text && u.text !== 'm') h.dataset.text = u.text; else delete h.dataset.text;
           if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius; else delete h.dataset.radius;
