@@ -1,0 +1,134 @@
+# Chuyển AppManager Pro sang Go — kế hoạch (bắt đầu ở phiên mới)
+
+Chủ repo chốt 2026-12-18: OmniDrive và Home OS gần như xong → AppManager là app cuối cùng còn Python, chuyển sang Go
+như OmniDrive (song song trên nhánh riêng, bản Python vẫn chạy trên `main` tới khi bản Go qua HẾT test).
+Đọc kèm: `docs/go/TESTS.md` (kịch bản test mọi trường hợp), `CLAUDE.md` (kiến trúc hiện tại), `tests/docker/README.md`.
+
+## 0. Bắt đầu phiên mới (đọc trước)
+1. `git pull`, tạo / dùng nhánh **`go`** (image thử `:go`, KHÔNG đụng `latest`, không Release). Không push code Go vào `main`
+   tới đợt 5.
+2. Mỗi phiên làm **1–2 bước** trong mục 4, theo đúng thứ tự. Bước xong → đánh dấu `[x]` ở đây + ghi 1 dòng "Tiến độ" (mục 7).
+3. Trước khi viết code một bước: viết / chạy test của bước đó trên **bản Python** trước (phải PASS) → rồi mới viết Go cho tới khi PASS.
+   Test nào Python không qua = sai test, sửa test chứ không "sửa" hành vi.
+4. Chủ repo muốn **gài lỗi thử (mutation)** cho phần quan trọng (quyền, phiên, rollback, mã hoá): sửa sai 1 dòng Go → test phải ĐỎ,
+   rồi trả lại. Ghi lại lỗi đã gài trong "Tiến độ".
+5. Báo cáo tiếng Việt: đã test thật gì / chưa; ảnh Playwright 390×844 @2x khi đụng giao diện.
+
+## 1. Mục tiêu và giới hạn
+- 1 binary Go tĩnh (`CGO_ENABLED=0`) `amp` cho amd64 / arm64 / **armv7** (bắt buộc, Raspberry Pi cũ).
+- Image: `alpine` (hoặc distroless) + binary `amp` + Docker CLI + plugin compose (vẫn cần `docker compose` — xem 3.4) + Trivy cài khi bấm như cũ.
+- **Không đổi gì người dùng thấy**: cùng giao diện (Alpine.js + Tailwind + glass.css), cùng URL, cùng API, cùng file dữ liệu.
+  Người dùng kéo image mới là chạy, không đăng nhập lại, không mất cài đặt / lịch sử / Token / 2FA / SSO / kênh thông báo.
+- Không thêm tính năng trong lúc chuyển. Sửa lỗi phát hiện được → sửa ở bản Python trước (hoặc ghi lại), giữ hai bản giống nhau.
+
+## 2. Hợp đồng tương thích (KHÔNG được phá)
+| Thứ | Yêu cầu |
+|---|---|
+| Thư mục `<data>` (`APP_DATA_DIR`, mặc định `/app/data`) | Đọc / ghi đúng các file hiện có: `appmanager.db`, `compose-good/`, `app-backups/`, `config-backups/`, `docker-config/`, `trivy/`, `self-update-job.json`, `self-update-result.json`, `self-update-progress.json`, `self-update-db.bak`, … (liệt kê đủ ở bước 0.2) |
+| SQLite | Cùng file, cùng bảng / cột (`users settings update_cache app_prefs update_history login_attempts audit_log resource_samples` + `vuln_scans`). Migration chỉ THÊM cột, giữ đọc được bằng bản Python (để quay về bản Python được) |
+| Setting (bảng `settings`, giá trị JSON / chuỗi) | Cùng khoá, cùng định dạng (danh sách đầy đủ: `grep -ohE "(get_setting\|set_setting)\(['\"][a-z_]+" -r app`) |
+| Mật khẩu | Băm Argon2 PHC (`$argon2id$v=19$m=…,t=…,p=…$…`) của argon2-cffi: Go xác minh được mã băm cũ, băm mới cùng tham số |
+| Cookie phiên `amp_session` | Định dạng itsdangerous `URLSafeTimedSerializer(session_secret, salt="appmanager-pro-auth")` (payload `{"u","r","v"}`, HMAC-SHA1, khoá dẫn xuất django-concat). Cookie do bản Python cấp phải dùng được ở bản Go và ngược lại |
+| Cookie `amp_oidc`, `amp_theme`; localStorage / sessionStorage của giao diện | Giữ nguyên |
+| 2FA | TOTP (30 s, 6 số, chống dùng lại `totp_last_step`), mã dự phòng đã băm như cũ |
+| API Token `amp_…` | Chỉ lưu SHA-256 trong setting `api_tokens`; quyền read / update / full + `_NEVER` / `_UPDATE_POST` y hệt |
+| API HTTP / WebSocket | Cùng đường dẫn, phương thức, mã trạng thái, tên trường JSON, thông báo lỗi (`detail`). Đặc biệt các API Home OS dùng: `/api/apps` (`name, title, status, version, remote_version, has_update, can_update, is_self, auto_hold.code`), `/api/apps/{name}/start|stop|restart|update|check`, `/api/jobs/{id}` (`status`, `progress {stage, percent}`, `result.message` / `error`), `/api/health`, `/api/auth/homeos` |
+| Máy chủ phụ | Máy chính Go ↔ máy phụ Python (≥ 0.17) và ngược lại phải chạy được |
+| File `.ampbak` | Bản Go mở được file do Python tạo và ngược lại (scrypt N=2^15 r=8 p=1, AES-256-GCM, AAD = phần đầu, zlib) |
+| Web Push | Khoá VAPID cũ (`webpush_vapid`) dùng tiếp → thiết bị không phải đăng ký lại |
+| Nhãn / tên do AppManager tạo | `<tên>-amp-old`, nhãn RUN / compose, tag image dự phòng, … như cũ |
+| Tự cập nhật | Bản Python tự cập nhật sang bản Go qua `self_update_helper` cũ phải thành công; bản Go lỗi → trả về bản Python (rollback) |
+
+## 3. Kiến trúc Go đề xuất (chốt với chủ repo ở bước 0.1)
+### 3.1 Thư mục
+```
+go/                         # module riêng như OmniDrive server/
+  cmd/amp/                  # main: `amp` (web), `amp self-update-helper`, `amp healthcheck`, `amp reset-auth`
+  internal/
+    httpapi/                # router + middleware (Origin, quyền, audit) + handler chia theo nhóm (xem 3.3)
+    auth/ users/ tokens/ oidc/ homeoslink/
+    db/                     # SQLite + migration (modernc.org/sqlite — pure Go, chạy armv7, Home OS đã dùng)
+    docker/                 # client Engine API qua /var/run/docker.sock (net/http thuần, KHÔNG kéo SDK docker/docker)
+    registry/ updater/ compose/ runmgr/ backup/ snapshot/ selfupdate/
+    notify/ (+ notify/channels/*.go mỗi kênh 1 file) webpush/
+    scheduler/ jobs/ logs/ policy/ prune/ monitor/ vuln/ servers/ net/ cfgbackup/ i18n/ datasetup/
+  web/                      # embed: templates (html/template), static (dùng chung file với app/ tới đợt 5)
+```
+### 3.2 Thư viện (ít phụ thuộc → ít lỗ hổng)
+- Chuẩn Go: `net/http` (router 1.22+ pattern), `crypto/*` (AES-GCM, ECDH / ECDSA P-256, RSA, HMAC), `html/template`, `log/slog`.
+- `golang.org/x/crypto` (argon2, scrypt), `golang.org/x/net/websocket` hoặc `github.com/coder/websocket` (chọn 1),
+  `modernc.org/sqlite`, `gopkg.in/yaml.v3` (Node API giữ chú thích / thứ tự khi sửa compose — thay ruamel round-trip; kiểm kỹ bằng test C-yaml-*),
+  `github.com/robfig/cron/v3` (Backup Manager đã dùng) hoặc tự viết lịch (chỉ có interval + giờ cố định).
+- Bỏ được: `aes.py`, `ec256.py`, RSA thuần Python trong `oidc.py` → dùng `crypto/*` chuẩn (vẫn giữ test véc-tơ RFC để chắc kết quả giống).
+- `segno` (QR 2FA): dùng thư viện QR nhỏ (vd `rsc.io/qr`) hoặc sinh SVG như cũ.
+### 3.3 Tách file quá dài (quy tắc: **file Go ≤ ~600 dòng**, mỗi bước ≤ 1 phiên)
+| File Python (dòng) | Tách thành |
+|---|---|
+| `app/main.py` (2520, 131 route) | `httpapi/` theo nhóm: `pages.go` (/, /login, /docs, /sw.js, /manifest.json), `auth_*.go` (login / 2FA / password / setup / me), `apps.go` (danh sách, details, versions, prefs, start/stop/restart), `compose_*.go` (compose, to-yaml / to-ui, validate, lint, apply, apply-status, rollback, duplicates, convert, run-command), `update.go` (update, update-all, jobs, ws update), `setup_data.go`, `users.go`, `sso.go`, `homeos.go`, `config_backup.go`, `tokens.go`, `servers_*.go` (quản lý + proxy), `notify.go`, `system.go` (storage, prune, caches, api-status, registry-logins, history, settings), `vulns.go`, `logs.go` (+ ws logs), `backups.go`, `ws.go` (task-manager, deploy), `openapi.go` |
+| `registry_checker.py` (1448) | `registry/client.go` (token, HEAD/GET manifest, 429), `digest.go` (so digest, đa kiến trúc), `tags.go` (liệt kê / lọc tag, semver), `channels.go` (kênh / biến thể `latest` ↔ `latest-full`, beta/dev), `changelog.go` (GitHub release, lọc checksum), `cache.go` |
+| `compose_manager.py` (1319) | `compose/file.go` (đọc / sửa YAML), `deploy.go`, `apply.go` (lưu + kiểm tra 10 s), `watch.go` (theo dõi nền 120 s, `_APPLY_STATE`), `uninstall.go`, `validate.go` (`docker compose config` + `locate_compose_error`) |
+| `updater.go` ← `updater.py` (1075) | `updater/update.go` (pull → recreate), `health.go` (`_wait_healthy`, `_judge`, `hc_limit`), `rollback.go`, `locks.go` (`_UPDATE_LOCKS`), `progress.go` (`HEALTH_PROGRESS`, log stage cho `jobs._progress` và `updProg()` của app.js — CHỮ LOG PHẢI GIỮ NGUYÊN) |
+| `run_manager.py` (813) | `runmgr/inspect.go` (inspect → cấu hình), `recreate.go`, `yaml.go` (`body_from_yaml`), `command.go` (lệnh docker run tương đương), `recover.go` |
+| `notify.py` (716) | `notify/notify.go` (sự kiện, giờ im lặng, deferred, private, native style), `text.go` (`T` đa ngôn ngữ), `channels/<kênh>.go` × 17 |
+| `database.py` (716) | `db/db.go`, `migrate.go`, `settings.go`, `history.go`, `audit.go`, `cache.go`, `samples.go` |
+| `app_backup.py` (714) | `backup/scan.go` (chọn file cài đặt, loại thư mục media…), `archive.go`, `restore.go` |
+| `self_update_helper.py` (523) | `selfupdate/helper.go` (lệnh `amp self-update-helper`), `job.go` (định dạng job / result / progress JSON giữ nguyên) |
+| Giao diện `index.html` (5309) / `app.js` (3795) | KHÔNG bắt buộc tách trong đợt chuyển. Nếu tách: `index.html` → partial `{{template}}` theo cửa sổ (cập nhật, log, compose, cài đặt từng mục); `app.js` → 3–4 file như OmniDrive (danh sách + cửa sổ / cài đặt / compose + log) qua `window.AMP`. Làm ở đợt riêng sau khi Go xong, có e2e bảo vệ |
+### 3.4 Phần vẫn gọi lệnh ngoài
+- `docker compose` (up / down / config / pull) — giữ CLI như bản Python (tự viết lại compose là quá rủi ro). `docker pull` khi tải lại theo digest có thể thay bằng Engine API.
+- Trivy như cũ.
+### 3.5 Template
+Jinja dùng rất ít (`if/for/include/macro/set`, ~90 chỗ) → `html/template`. Thuộc tính Alpine (`x-data`, `@click`, `x-html`) là chữ tĩnh nên không bị escape;
+chỗ nào chèn biến vào JS / thuộc tính phải dùng đúng ngữ cảnh. So HTML Go với HTML Jinja (bỏ khoảng trắng) bằng test P-html-*.
+
+## 4. Các đợt và bước (mỗi bước ≈ 1 phiên; `[ ]` → `[x]` khi xong)
+### Đợt 0 — Chuẩn bị (không viết code app)
+- [ ] 0.1 Chốt với chủ repo: thư viện WebSocket / cron, alpine hay distroless, tên nhánh `go`, image `:go`.
+- [ ] 0.2 Đo bản Python hiện tại: cỡ image 3 kiến trúc, RAM lúc rảnh / lúc cập nhật, thời gian khởi động, Trivy (số lỗi theo mức). Liệt kê ĐỦ file trong `<data>`, mọi khoá setting, mọi cột DB (`docs/go/INVENTORY.md`).
+- [ ] 0.3 **Bộ test hộp đen** `tests/parity/` (Python + httpx, chạy qua HTTP với `AMP_URL`, không import `app.core`): khung chạy, tạo dữ liệu mẫu, so 2 máy chủ (Python ↔ Go) cùng dữ liệu. Chạy toàn bộ trên bản Python → PASS. Chi tiết `docs/go/TESTS.md` mục 1.
+- [ ] 0.4 Ghi lại "ảnh chụp" câu trả lời API của bản Python (golden JSON, đã bỏ trường thay đổi theo thời gian) cho mọi route GET trong 3 trạng thái dữ liệu mẫu.
+### Đợt 1 — Nền (chưa đụng Docker)
+- [ ] 1.1 Module `go/`, `amp` chạy, cấu hình env (`APP_DATA_DIR`, `TRUSTED_PROXIES`, `EMBED_ORIGINS`, `RESET_AUTH`, `TZ`, …), log, phục vụ static + template (`/`, `/login`, `/sw.js`, `/manifest.json?icon=`, `BUILD_ID`, `Cache-Control`).
+- [ ] 1.2 DB: mở file cũ, migration, settings, audit, lịch sử (đọc).
+- [ ] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
+- [ ] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
+- [ ] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
+- [ ] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (sinh từ bảng route Go; so trường với bản Python).
+### Đợt 2 — Đọc Docker + registry
+- [ ] 2.1 Client Docker (socket): list / inspect / images / logs / events / stats; `manage_kind()`; danh sách app `/api/apps` + details.
+- [ ] 2.2 Registry: token, HEAD digest (quota Docker Hub), GHCR / private / `DOCKER_CONFIG`, `net.client()` (cache SQLite, tạm dừng khi 429).
+- [ ] 2.3 Tag / kênh / biến thể / semver, `/versions`, `/channel-preview`, `/image-tags`, changelog GitHub, lọc checksum.
+- [ ] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
+### Đợt 3 — Tính năng phụ
+- [ ] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
+- [ ] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat).
+- [ ] 3.3 9 kênh còn lại (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Email SMTP, Apprise, Web Push) + VAPID / RFC 8291.
+- [ ] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
+- [ ] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
+- [ ] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs.
+- [ ] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
+- [ ] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
+### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
+- [ ] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
+- [ ] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
+- [ ] 4.3 Cập nhật app docker run (`run_manager`): tạo lại từ inspect, `<tên>-amp-old`, mạng / IP tĩnh / alias / sidecar / `--link`, `--rm`, phục hồi sau sự cố.
+- [ ] 4.4 Update-all, auto-update, jobs HTTP, WebSocket `/ws/update*`, thông báo kết quả.
+- [ ] 4.5 Sửa / lưu compose (apply + theo dõi nền + tự trả compose cũ), deploy (`/ws/deploy`), gỡ app, docker run → compose.
+- [ ] 4.6 Tự cập nhật AppManager (`amp self-update-helper`): compose + docker run, mất điện giữa chừng, rollback; **Python → Go** và **Go → Python**.
+### Đợt 5 — Thay bản Python
+- [ ] 5.1 Image Go (alpine/distroless + docker CLI + compose), healthcheck, `release.yml` / `auto_update.py` / `tests.yml` chuyển sang Go (`go vet`, `go test`, govulncheck, build armv7).
+- [ ] 5.2 Chạy TOÀN BỘ `docs/go/TESTS.md` + 43 bộ `tests/docker/` (bản Go) + so cỡ image / RAM / Trivy với số đo 0.2.
+- [ ] 5.3 Beta: chủ repo cài `:go` trên CasaOS thật (tự cập nhật từ bản Python), dùng ≥ 1 tuần.
+- [ ] 5.4 Merge vào `main`, xoá `app/**/*.py`, `requirements.txt`; sửa `CLAUDE.md`, README, CONTRIBUTING. Phát hành bản 1.0.0 hoặc 0.40.0 (chủ repo chọn).
+
+## 5. Rủi ro đã biết
+- ruamel giữ định dạng YAML tốt hơn yaml.v3 (dấu ngoặc kép, dòng trống, chú thích cuối dòng). Nếu không giữ được 100 % → chỉ ghi đúng phần sửa (vá theo dòng) thay vì dump lại cả file. Test C-yaml-*.
+- `docker` SDK Python tự xử lý nhiều chi tiết (`HostConfig`, networking lúc create). Tạo lại container docker run phải so `docker inspect` trước / sau từng trường (test R-*).
+- Hành vi thời gian (lịch, giờ im lặng, `first_seen`, TZ) → test có đồng hồ giả (`AMP_FAKE_NOW` chỉ khi `AMP_TEST=1`).
+- Chữ log của updater được giao diện (`updProg()`) và `jobs._progress` đọc → giữ nguyên từng chữ.
+
+## 6. Đo lường cần đạt (so với số đo 0.2)
+Image nhỏ hơn ≥ 50 %, RAM rảnh nhỏ hơn ≥ 50 %, khởi động < 1 s (chưa tính Docker), Trivy: 0 lỗi HIGH/CRITICAL từ phần của AppManager, govulncheck sạch.
+
+## 7. Tiến độ
+- 2026-12-18: viết kế hoạch + kịch bản test (phiên này). Chưa có code Go.
