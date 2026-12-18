@@ -1,9 +1,13 @@
 """H — máy chủ, trang, file tĩnh, header bảo mật (docs/go/TESTS.md nhóm H). Chạy trên máy CHƯA có tài khoản."""
 import re
 
-from lib import HOST, check, client, summary
+import httpx
 
-c = client()
+from lib import Server, check, summary
+
+srv = Server()  # máy mới (chưa có tài khoản), bản AMP_IMPL
+HOST = srv.host
+c = httpx.Client(base_url=srv.url, timeout=20, follow_redirects=False)
 
 # H-page-01: / chưa đăng nhập → /login, giữ nguyên query
 r = c.get("/")
@@ -74,4 +78,5 @@ check("H-err-03", "POST /login → 405", r.status_code == 405 and r.json() == {"
 r = c.head("/login")
 check("H-err-03b", "HEAD /login → 200", r.status_code == 200, str(r.status_code), py_bug="FIX-02")
 
+srv.destroy()
 summary()

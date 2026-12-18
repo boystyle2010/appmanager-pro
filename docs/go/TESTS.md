@@ -64,7 +64,7 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 |---|---|---|---|
 | A-setup-01 | máy mới: `POST /api/auth/setup` tạo Quản trị | 200, có cookie, vai trò admin | 43 |
 | A-setup-02 | 12 yêu cầu setup cùng lúc | đúng 1 thành công | 43 |
-| A-setup-03 | setup khi đã có tài khoản (kể cả đã đăng nhập) | 403 | 43 |
+| A-setup-03 | setup khi đã có tài khoản (kể cả đã đăng nhập) | 400 `Admin already configured` (bản Python trả 400, không phải 403) | 43 |
 | A-setup-04 | `RESET_AUTH=true` → mở lại setup đúng 1 lần, dữ liệu khác giữ | | 43 |
 | A-setup-05 | tên / mật khẩu không hợp lệ ở setup | 400 cùng thông báo | MỚI |
 | A-login-01 | đúng mật khẩu, `remember` false / true | cookie `max_age` ngắn / dài, `httponly`, `samesite=lax`, `secure` khi `X-Forwarded-Proto: https` từ proxy tin cậy | 17 |

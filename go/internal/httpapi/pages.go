@@ -40,7 +40,7 @@ func (s *Server) hasAdmin() bool {
 
 // GET / — chưa có tài khoản / chưa đăng nhập → /login (giữ ?embed=homeos / ?app= qua trang đăng nhập).
 func (s *Server) dashboardPage(w http.ResponseWriter, r *http.Request) {
-	if !s.hasAdmin() || s.CurrentUser(r) == "" {
+	if !s.hasAdmin() || s.auth.CurrentUser(r) == "" {
 		u := "/login"
 		if r.URL.RawQuery != "" {
 			u += "?" + r.URL.RawQuery
@@ -59,7 +59,7 @@ func (s *Server) dashboardPage(w http.ResponseWriter, r *http.Request) {
 // GET /login
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	isSetup := !s.hasAdmin()
-	if !isSetup && s.CurrentUser(r) != "" {
+	if !isSetup && s.auth.CurrentUser(r) != "" {
 		redirect(w, "/")
 		return
 	}

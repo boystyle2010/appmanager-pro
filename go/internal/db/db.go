@@ -19,6 +19,8 @@ import (
 type DB struct {
 	*sql.DB
 	Path string
+	// ResetApplied: lần khởi động này đã xoá tài khoản theo RESET_AUTH (để ghi log cảnh báo).
+	ResetApplied bool
 }
 
 // DefaultSettings = DEFAULT_SETTINGS của bản Python (chỉ thêm khi chưa có).
@@ -199,13 +201,26 @@ func (d *DB) Init(resetAuth bool) error {
 			return err
 		}
 	}
+	// FIX-05: bản Python xoá MỌI tài khoản ở MỖI lần khởi động khi RESET_AUTH=true còn để trong compose → quên xoá biến là
+	// mất tài khoản (kể cả Quản trị vừa tạo lại) sau mỗi lần khởi động lại / cập nhật. Bản Go chỉ xoá 1 lần cho mỗi lần bật:
+	// đánh dấu setting reset_auth_applied; khởi động KHÔNG có RESET_AUTH thì bỏ dấu (lần bật sau lại có tác dụng).
 	if resetAuth {
-		if _, err := tx.Exec("DELETE FROM users"); err != nil {
-			return err
+		var applied int
+		tx.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'reset_auth_applied'").Scan(&applied)
+		if applied == 0 {
+			if _, err := tx.Exec("DELETE FROM users"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE settings SET value = ? WHERE key = 'session_secret'", RandomHex(32)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO settings (key, value) VALUES ('reset_auth_applied', datetime('now'))"); err != nil {
+				return err
+			}
+			d.ResetApplied = true
 		}
-		if _, err := tx.Exec("UPDATE settings SET value = ? WHERE key = 'session_secret'", RandomHex(32)); err != nil {
-			return err
-		}
+	} else if _, err := tx.Exec("DELETE FROM settings WHERE key = 'reset_auth_applied'"); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

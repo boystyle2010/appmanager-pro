@@ -75,6 +75,11 @@ func serve(args []string) error {
 	if err := d.Init(cfg.ResetAuth); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
+	if d.ResetApplied {
+		slog.Warn("RESET_AUTH=true: all accounts were removed and every session signed out — create a new administrator on the login page, then remove RESET_AUTH")
+	} else if cfg.ResetAuth {
+		slog.Warn("RESET_AUTH=true is still set but was already applied once; accounts were NOT removed again (remove the variable)")
+	}
 	srv, err := httpapi.New(cfg, d)
 	if err != nil {
 		return err

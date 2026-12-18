@@ -6,3 +6,8 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 |---|---|---|---|
 | FIX-01 | `Cache-Control` của `/static/*`, `/assets/*` | không gửi (trình duyệt tự đoán) | `?v=<mã build hiện tại>` → `public, max-age=31536000, immutable`; còn lại `no-cache` (hỏi lại bằng ETag → 304) |
 | FIX-02 | `HEAD` trên route GET (`/login`, `/api/health`…) | 405 | như GET (không có thân) |
+| FIX-03 | `POST /api/auth/login` với tên không tồn tại | trả lời ngay (~18 ms) | cùng thời gian như sai mật khẩu (băm giả) |
+| FIX-04 | `POST /api/auth/setup` với tên sai quy tắc (`a b`, `<x>`, `token:x`) | 200, tạo tài khoản | 400 + câu lỗi của `validate_username` |
+| FIX-05 | khởi động lại khi `RESET_AUTH=true` vẫn còn | xoá tài khoản lần nữa | chỉ xoá lần đầu (setting `reset_auth_applied`) |
+| FIX-06 | nhiều lần băm Argon2 cùng lúc | không giới hạn | tối đa 2, còn lại chờ |
+| — | 422 `json_invalid`: `loc[1]` (vị trí) và `ctx.error` | câu của `json` Python | câu của `encoding/json` Go (cùng `type` / `msg`) |

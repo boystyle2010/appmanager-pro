@@ -1,5 +1,10 @@
 package db
 
+import (
+	"context"
+	"strings"
+)
+
 // UserCols = _USER_COLS của bản Python.
 const UserCols = "id, username, password_hash, totp_secret, totp_enabled, totp_last_step, backup_codes, totp_pending, " +
 	"role, disabled, session_ver, last_login, last_ip, created_by, created_at, auth_source, oidc_sub, email"
@@ -27,4 +32,73 @@ func (d *DB) UserByOIDCSub(sub string) (Row, error) {
 // ListUsers = list_users().
 func (d *DB) ListUsers() ([]Row, error) {
 	return d.QueryRows("SELECT " + UserCols + " FROM users ORDER BY id")
+}
+
+// CreateUser = create_user().
+func (d *DB) CreateUser(username, passwordHash, role, createdBy string) error {
+	_, err := d.Exec("INSERT INTO users (username, password_hash, role, created_by) VALUES (?, ?, ?, ?)", username, passwordHash, role, createdBy)
+	return err
+}
+
+// CreateFirstAdmin = create_first_admin(): chỉ khi bảng users còn trống. Kiểm tra + thêm trong MỘT giao dịch ghi
+// (BEGIN IMMEDIATE) → hai yêu cầu cùng lúc không thể cùng tạo. false = đã có tài khoản.
+func (d *DB) CreateFirstAdmin(username, passwordHash string) (bool, error) {
+	ctx := context.Background()
+	conn, err := d.Conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return false, err
+	}
+	done := false
+	defer func() {
+		if !done {
+			conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+	var n int
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&n); err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return false, nil
+	}
+	if _, err := conn.ExecContext(ctx, "INSERT INTO users (username, password_hash, role, created_by) VALUES (?, ?, 'admin', '')", username, passwordHash); err != nil {
+		return false, err
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return false, err
+	}
+	done = true
+	return true, nil
+}
+
+var userFieldAllowed = map[string]bool{"password_hash": true, "totp_secret": true, "totp_enabled": true, "totp_last_step": true,
+	"backup_codes": true, "totp_pending": true, "role": true, "disabled": true, "session_ver": true, "last_login": true,
+	"last_ip": true, "auth_source": true, "oidc_sub": true, "email": true}
+
+// UpdateUserFields = update_user_fields(): chỉ các cột cho phép (thứ tự cột theo slice để câu SQL ổn định).
+func (d *DB) UpdateUserFields(username string, fields ...Field) error {
+	var sets []string
+	var args []any
+	for _, f := range fields {
+		if !userFieldAllowed[f.Col] {
+			continue
+		}
+		sets = append(sets, f.Col+" = ?")
+		args = append(args, f.Val)
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	_, err := d.Exec("UPDATE users SET "+strings.Join(sets, ", ")+" WHERE username = ?", append(args, username)...)
+	return err
+}
+
+// Field là một cặp cột / giá trị cho UpdateUserFields.
+type Field struct {
+	Col string
+	Val any
 }

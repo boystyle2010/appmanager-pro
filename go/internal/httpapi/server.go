@@ -27,8 +27,9 @@ type Server struct {
 	BuildID string
 	mux     *http.ServeMux
 	csp     string
-	// CurrentUser trả tên người dùng của phiên (cookie / Token) hoặc "" — bước 1.3 gắn hàm thật.
-	CurrentUser func(r *http.Request) string
+	auth    *auth.Service
+	// OnSecurity: sự kiện bảo mật (IP bị khoá…) cho thông báo — gắn ở đợt 3 (notify).
+	OnSecurity func(key string, data map[string]any)
 }
 
 // New dựng máy chủ HTTP.
@@ -48,7 +49,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	}
 	s.static = newStaticFiles(cfg.WebDir+"/static", cfg.AssetsDir, s.BuildID)
 	s.csp = buildCSP(cfg.EmbedOrigins)
-	s.CurrentUser = func(*http.Request) string { return "" }
+	s.auth = auth.New(d, s.proxies)
 	s.routes()
 	return s, nil
 }
@@ -62,6 +63,10 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /manifest.json", s.manifest)
 	m.Handle("GET /static/", s.static.handler("/static/", s.static.staticDir))
 	m.Handle("GET /assets/", s.static.handler("/assets/", s.static.assetsDir))
+	// Đăng nhập (auth_login.go)
+	m.HandleFunc("POST /api/auth/setup", s.apiSetup)
+	m.HandleFunc("POST /api/auth/login", s.apiLogin)
+	m.HandleFunc("POST /api/auth/logout", s.apiLogout)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

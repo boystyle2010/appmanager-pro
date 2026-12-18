@@ -106,7 +106,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 ### Đợt 1 — Nền (chưa đụng Docker)
 - [x] 1.1 Module `go/`, `amp` chạy, cấu hình env (`APP_DATA_DIR`, `TRUSTED_PROXIES`, `EMBED_ORIGINS`, `RESET_AUTH`, `TZ`, …), log, phục vụ static + template (`/`, `/login`, `/sw.js`, `/manifest.json?icon=`, `BUILD_ID`, `Cache-Control`).
 - [x] 1.2 DB: mở file cũ, migration, settings, audit, lịch sử (đọc).
-- [ ] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
+- [x] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
 - [ ] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
 - [ ] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
 - [ ] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (sinh từ bảng route Go; so trường với bản Python).
@@ -162,6 +162,10 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | Mã | Python (file:dòng) | Vấn đề | Sửa trong Go | Ảnh hưởng |
 |---|---|---|---|---|
 | FIX-01 | `app/main.py:145` (StaticFiles) | File tĩnh không có `Cache-Control` → trình duyệt tự đoán thời gian lưu đệm (iPhone có lúc giữ file cũ / tải lại thừa) | `?v=<mã build hiện tại>` → `public, max-age=31536000, immutable`; không `?v` / `?v` cũ → `no-cache` (ETag → 304) | Mở app nhanh hơn, không bao giờ dùng JS/CSS cũ. Home OS không ảnh hưởng |
+| FIX-03 | `app/main.py:419` (`api_login`) | Tên không tồn tại → trả lời ngay (không băm Argon2) → đo thời gian là biết tên đăng nhập có thật (đo: 18 ms so với 68 ms) | Luôn băm (băm giả khi không có tài khoản) | Không thấy khác, chỉ chặn dò tên |
+| FIX-04 | `app/core/auth.py:365` (`setup_first_admin`) | Quản trị đầu tiên nhận MỌI tên ≥ 3 ký tự (khoảng trắng, `<`, `token:…` — trùng cách ghi người dùng của API Token trong nhật ký) trong khi tài khoản khác phải theo `USERNAME_RE` | Dùng cùng `validate_username` (câu lỗi như khi thêm tài khoản) | Máy mới cài: tên lạ bị từ chối với câu hướng dẫn. Tài khoản cũ không ảnh hưởng |
+| FIX-05 | `app/core/database.py:178` (`RESET_AUTH`) | Quên xoá `RESET_AUTH=true` → MỖI lần khởi động lại / cập nhật xoá hết tài khoản (kể cả Quản trị vừa tạo lại) | Chỉ xoá 1 lần cho mỗi lần bật: setting `reset_auth_applied`; khởi động không có biến thì bỏ dấu; log cảnh báo nhắc xoá biến | Không mất tài khoản bất ngờ. Bản Python bỏ qua khoá mới này |
+| FIX-06 | `app/core/auth.py` (`ph.hash/verify`) | Mỗi lần băm Argon2 dùng 64 MB RAM, không giới hạn số lần cùng lúc → nhiều yêu cầu đăng nhập song song có thể làm máy nhỏ hết RAM | Tối đa 2 lần băm cùng lúc, còn lại xếp hàng | Không thấy khác |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -179,3 +183,13 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   M4 bỏ cột `session_ver` trong migration.
   Chưa làm: `/` khi đã đăng nhập (cần phiên — bước 1.3; HTML đã kiểm bằng so Jinja2), bước 0.1 / 0.2 / 0.4 (chủ repo xem mục 3.6),
   CI cho Go (đợt 5.1 — sửa `.github/workflows` cần quyền workflow). Tiếp theo: **1.3** (Argon2, cookie itsdangerous, khoá IP, setup).
+- 2026-12-18 (phiên 3): **bước 1.3 xong**. `internal/auth` (Argon2id tham số argon2-cffi, cookie itsdangerous `URLSafeTimedSerializer`
+  — chuỗi ký GIỐNG itsdangerous từng byte cùng thời điểm, đọc được cả payload nén `.`; TOTP + mã dự phòng khi đăng nhập; khoá IP
+  bền vững; `SessionUser` (session_ver, disabled, đúng chữ hoa thường); Quản trị đầu tiên trong BEGIN IMMEDIATE), `internal/users`
+  (`ValidateUsername`), `httpapi/body.go` (đọc thân JSON + lỗi 422 cùng dạng Pydantic v2), `httpapi/auth_login.go`
+  (`/api/auth/setup|login|logout`), trang `/` mở khi có phiên. Sửa luôn: FIX-03, FIX-04, FIX-05, FIX-06.
+  Đã test thật: `t_a_auth.py` 60/60 cả 2 bản (Python 3 ô xfail = FIX-03/04/05), `cross/x_auth.py` 10/10 (mật khẩu, cookie,
+  khoá IP chéo Python ↔ Go cả 2 chiều), `go test` đối chiếu argon2-cffi / itsdangerous / `totp_now` / `totp_uri` / `_hash_code`
+  của Python + véc-tơ RFC 6238. Gài lỗi thử (đều bị bắt, đã trả lại): M5 bỏ kiểm `session_ver`; M6 TOTP cho dùng lại mã;
+  M7 khoá sau 6 lần; M8 bỏ kiểm bảng users trống trong giao dịch (12 yêu cầu song song → 12 Quản trị); M9 bỏ kiểm chữ ký cookie.
+  Chưa làm: thông báo "IP bị khoá" (hook `Server.OnSecurity`, gắn ở đợt 3); Token Bearer trong đăng nhập (1.6). Tiếp theo: **1.4**.
