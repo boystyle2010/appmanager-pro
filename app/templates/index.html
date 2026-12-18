@@ -10,6 +10,7 @@
   <!-- thanh trạng thái đặc: iOS giữ riêng dải giờ / pin, trang bắt đầu ngay bên dưới (không bị lẹm, không chừa trống) -->
   <meta name="apple-mobile-web-app-status-bar-style" content="{{ status_bar or 'black' }}" />
   <script>/* PWA (thêm vào MH chính): chữ trạng thái iPhone đè lên trang -> chừa thêm chỗ */try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("pwa")}catch(e){}</script>
+  <script>/* Home-screen app: no pinch / double-tap / focus zoom unless Settings → Appearance → Allow zoom (amp_ui.zoom) */(function(){var d=document.documentElement,vp=document.querySelector('meta[name="viewport"]');if(!vp)return;var orig=vp.content,base=orig.replace(/,\s*(maximum-scale|user-scalable)=[^,]*/g,''),pwa=false,on=null,st=function(e){e.preventDefault()},sp=function(e){if(e.scale!==undefined&&e.scale!==1)e.preventDefault()};try{pwa=!!(navigator.standalone||matchMedia('(display-mode: standalone)').matches)}catch(e){}window.HOS_ZOOM=function(allow){var b=pwa&&!allow;vp.setAttribute('content',b?base+', maximum-scale=1, user-scalable=no':(allow?base:orig));d.style.touchAction=b?'manipulation':'';if(b===on)return;on=b;var f=b?'addEventListener':'removeEventListener';document[f]('gesturestart',st,{passive:false});document[f]('gesturechange',st,{passive:false});document[f]('touchmove',sp,{passive:false})};var a=false;try{a=JSON.parse(localStorage.getItem('amp_ui')||'{}').zoom===true}catch(e){}window.HOS_ZOOM(a)})();</script>
   <link rel="manifest" href="/manifest.json" />
   <title>App Manager Pro</title>
   <link rel="icon" type="image/png" href="/assets/icon.png?v=2" />
@@ -2274,6 +2275,23 @@
                 </button>
               </div>
               <p class="px-1 mt-2 text-[11.5px] text-muted leading-relaxed" x-text="t('uiSplashHelp')"></p>
+            </section>
+            <!-- app trên màn hình chính (PWA): cho phép phóng to, mặc định tắt (giống Home OS) -->
+            <section>
+              <p class="px-1 mb-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-subtle" x-text="t('uiPwa')"></p>
+              <div class="glass-inset rounded-[20px] overflow-hidden">
+                <div class="flex items-center gap-3 px-3.5 py-3">
+                  <span class="w-8 h-8 rounded-[10px] flex items-center justify-center border shrink-0" :class="iconCls('bg-teal-500/15 border-teal-400/35 text-teal-400')">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607zM10.5 7.5v6m3-3h-6"/></svg>
+                  </span>
+                  <div class="min-w-0 flex-1"><p class="text-[13.5px] font-semibold" x-text="t('uiZoom')"></p><p class="text-[11.5px] text-muted leading-snug mt-0.5" x-text="t('uiZoomDesc')"></p></div>
+                  <button type="button" role="switch" data-zoom-toggle :aria-checked="ui.zoom === true" :aria-label="t('uiZoom')" @click="setUi('zoom', ui.zoom !== true)"
+                          class="w-11 h-6 rounded-full relative shrink-0 transition" :class="ui.zoom === true ? 'bg-emerald-500' : 'bg-slate-500/50'">
+                    <span class="keep-round absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" :class="ui.zoom === true && 'translate-x-5'"></span>
+                  </button>
+                </div>
+              </div>
+              <p class="px-1 mt-2 text-[11.5px] text-muted leading-relaxed" x-text="t('uiZoomHelp')"></p>
             </section>
             <!-- kiểu icon -->
             <section>
