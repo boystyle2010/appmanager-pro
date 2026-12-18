@@ -7,9 +7,10 @@ như OmniDrive (song song trên nhánh riêng, bản Python vẫn chạy trên `
 ## 0. Bắt đầu phiên mới (đọc trước)
 1. `git pull`, tạo / dùng nhánh **`go`** (image thử `:go`, KHÔNG đụng `latest`, không Release). Không push code Go vào `main`
    tới đợt 5.
-2. Mỗi phiên làm **1–2 bước** trong mục 4, theo đúng thứ tự. Bước xong → đánh dấu `[x]` ở đây + ghi 1 dòng "Tiến độ" (mục 7).
+2. Mỗi phiên làm **1–2 bước** trong mục 4, theo đúng thứ tự. Bước xong → đánh dấu `[x]` ở đây + ghi 1 dòng "Tiến độ" (mục 8).
 3. Trước khi viết code một bước: viết / chạy test của bước đó trên **bản Python** trước (phải PASS) → rồi mới viết Go cho tới khi PASS.
-   Test nào Python không qua = sai test, sửa test chứ không "sửa" hành vi.
+   Test nào Python không qua: nếu là lỗi THẬT của bản Python → ghi vào mục 7 (Lỗi sửa khi chuyển), test viết theo hành vi ĐÚNG
+   (đánh dấu `py_bug=<mã>` để bộ test bỏ qua ô đó khi chạy bản Python); còn lại = sai test, sửa test.
 4. Chủ repo muốn **gài lỗi thử (mutation)** cho phần quan trọng (quyền, phiên, rollback, mã hoá): sửa sai 1 dòng Go → test phải ĐỎ,
    rồi trả lại. Ghi lại lỗi đã gài trong "Tiến độ".
 5. Báo cáo tiếng Việt: đã test thật gì / chưa; ảnh Playwright 390×844 @2x khi đụng giao diện.
@@ -19,7 +20,8 @@ như OmniDrive (song song trên nhánh riêng, bản Python vẫn chạy trên `
 - Image: `alpine` (hoặc distroless) + binary `amp` + Docker CLI + plugin compose (vẫn cần `docker compose` — xem 3.4) + Trivy cài khi bấm như cũ.
 - **Không đổi gì người dùng thấy**: cùng giao diện (Alpine.js + Tailwind + glass.css), cùng URL, cùng API, cùng file dữ liệu.
   Người dùng kéo image mới là chạy, không đăng nhập lại, không mất cài đặt / lịch sử / Token / 2FA / SSO / kênh thông báo.
-- Không thêm tính năng trong lúc chuyển. Sửa lỗi phát hiện được → sửa ở bản Python trước (hoặc ghi lại), giữ hai bản giống nhau.
+- Không thêm tính năng trong lúc chuyển. **Code có vấn đề phát hiện được trong lúc chuyển thì SỬA LUÔN trong bản Go** (chủ repo chốt
+  2026-12-18) — không chép lại lỗi cũ sang Go. Quy trình ở mục 7.
 
 ## 2. Hợp đồng tương thích (KHÔNG được phá)
 | Thứ | Yêu cầu |
@@ -130,5 +132,23 @@ chỗ nào chèn biến vào JS / thuộc tính phải dùng đúng ngữ cảnh
 ## 6. Đo lường cần đạt (so với số đo 0.2)
 Image nhỏ hơn ≥ 50 %, RAM rảnh nhỏ hơn ≥ 50 %, khởi động < 1 s (chưa tính Docker), Trivy: 0 lỗi HIGH/CRITICAL từ phần của AppManager, govulncheck sạch.
 
-## 7. Tiến độ
+## 7. Lỗi sửa khi chuyển (chủ repo chốt 2026-12-18)
+Trong lúc đọc / chuyển code, gặp chỗ có vấn đề (lỗi logic, race, lỗ hổng bảo mật, rò tài nguyên, xử lý lỗi thiếu, giới hạn sai,
+thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) → **sửa luôn ở bản Go**, không giữ "giống bản Python" cho chỗ đó.
+1. Ghi 1 dòng vào bảng dưới: mã `FIX-nn`, file Python + dòng, vấn đề, cách sửa trong Go, ảnh hưởng tới người dùng / Home OS.
+2. Viết test theo hành vi ĐÚNG (bản Go phải qua). Test đó chạy trên bản Python thì đánh dấu `py_bug=FIX-nn` (bỏ qua / mong đợi đỏ),
+   và thêm vào `tests/parity/ALLOWED_DIFF.md` để test so sánh Python ↔ Go không báo sai khác.
+3. **Không được phá hợp đồng tương thích (mục 2)** khi sửa: đổi tên trường / mã trạng thái / định dạng file mà Home OS, máy phụ
+   bản cũ hoặc dữ liệu cũ đang dùng → chỉ làm khi có cách tương thích (vd thêm trường mới, giữ trường cũ) và hỏi chủ repo trước.
+4. Lỗi **bảo mật nghiêm trọng** đang ảnh hưởng người dùng bản hiện tại → báo chủ repo ngay, sửa cả bản Python trên `main`
+   (phát hành bản vá), không chờ bản Go.
+5. Lỗi lớn cần đổi thiết kế (không phải sửa vài dòng) → ghi lại, hỏi chủ repo, làm sau khi chuyển xong nếu không gấp.
+6. Báo cáo mỗi phiên: liệt kê `FIX-nn` mới; khi phát hành bản Go, gom các FIX người dùng thấy được vào `RELEASE_NOTES_NEXT.md` (tiếng Anh).
+
+| Mã | Python (file:dòng) | Vấn đề | Sửa trong Go | Ảnh hưởng |
+|---|---|---|---|---|
+| — | | (chưa có) | | |
+
+## 8. Tiến độ
 - 2026-12-18: viết kế hoạch + kịch bản test (phiên này). Chưa có code Go.
+- 2026-12-18: chủ repo chốt: lỗi phát hiện khi chuyển thì sửa luôn trong bản Go (mục 7).

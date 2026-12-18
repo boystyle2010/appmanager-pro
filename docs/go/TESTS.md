@@ -28,7 +28,8 @@ trong `tests/docker/README.md` đã kiểm tra hành vi này trên bản Python 
 
 ### 1.3 Định nghĩa "qua"
 Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / file / container / audit / thông báo), cùng nội dung WebSocket
-(trừ thời gian). Sai khác có chủ đích → ghi vào `tests/parity/ALLOWED_DIFF.md` kèm lý do, chủ repo duyệt.
+(trừ thời gian). Sai khác có chủ đích → ghi vào `tests/parity/ALLOWED_DIFF.md` kèm lý do, chủ repo duyệt. **Lỗi của bản Python sửa luôn khi chuyển**
+(`PLAN.md` mục 7): test viết theo hành vi ĐÚNG, ô đó gắn `py_bug=FIX-nn` (bản Python được phép đỏ ở ô đó), sai khác ghi vào ALLOWED_DIFF với mã FIX.
 
 ---
 
