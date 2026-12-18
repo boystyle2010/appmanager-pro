@@ -13,6 +13,13 @@
 - **Core Python Stack:** `FastAPI 0.168.3` • `Uvicorn 0.58.0` • `Docker SDK 7.2.0` • `ruamel.yaml 0.19.1` • `Argon2 25.1.0` • `itsdangerous 2.2.0` • `Jinja2 3.1.6` • `python-multipart 0.0.37` • `HTTPX 0.29.0` • `APScheduler 3.11.3` • `segno 1.6.6`
 - **Frontend Libraries:** `Alpine.js 3.17.6` • `Tailwind CSS 4.3.5` • `marked 18.4.2` • `DOMPurify 3.5.1`
 
+### 🔐 Package Integrity (GHCR Multi-Arch)
+
+- **Image:** `boystyle2010/appmanager-pro:0.35.13`
+- **Digest:** `sha256:92138acb89c2…`
+- **Provenance:** ✅ Signed by GitHub · [View attestation](https://github.com/boystyle2010/appmanager-pro/attestations)
+- **Vulnerability Scan (Trivy):** 0 critical • 10 high (fixable only) — stdlib in docker-compose ×6, golang.org/x/net in docker-compose ×2, login.defs ×1, passwd ×1
+
 ### 🚀 What's Changed
 
 - Settings → Appearance → Home-screen app → Allow zoom (off by default, like Home OS): the home-screen app no longer zooms on pinch, double tap or when a field is focused unless you turn it on. Saved on each device.
