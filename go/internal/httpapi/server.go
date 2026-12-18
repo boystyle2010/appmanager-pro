@@ -1,0 +1,218 @@
+// Package httpapi = các route HTTP của app/main.py (chia theo nhóm, mỗi file ≤ ~600 dòng — PLAN.md mục 3.3).
+// Mọi đường dẫn, mã trạng thái, tên trường JSON và câu lỗi (`detail`) phải giống bản Python.
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
+	"github.com/boystyle2010/appmanager-pro/go/internal/config"
+	"github.com/boystyle2010/appmanager-pro/go/internal/db"
+	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
+	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
+)
+
+// Server giữ mọi thứ các handler cần.
+type Server struct {
+	cfg     *config.Config
+	db      *db.DB
+	tpl     *jinja.Env
+	langs   *i18n.Store
+	proxies *auth.Proxies
+	static  *staticFiles
+	BuildID string
+	mux     *http.ServeMux
+	csp     string
+	// CurrentUser trả tên người dùng của phiên (cookie / Token) hoặc "" — bước 1.3 gắn hàm thật.
+	CurrentUser func(r *http.Request) string
+}
+
+// New dựng máy chủ HTTP.
+func New(cfg *config.Config, d *db.DB) (*Server, error) {
+	s := &Server{cfg: cfg, db: d, mux: http.NewServeMux()}
+	s.proxies = auth.NewProxies(cfg.TrustedProxies, cfg.TrustCFIP, cfg.AllowedOrigins)
+	s.langs = i18n.New(cfg.WebDir + "/static/i18n")
+	s.BuildID = computeBuildID(cfg.Version, cfg.WebDir)
+	s.tpl = jinja.NewEnv(cfg.WebDir + "/templates")
+	s.tpl.Globals["build"] = s.BuildID
+	s.tpl.Globals["languages"] = jinja.Func(func([]any, map[string]any) (any, error) { return s.langs.LanguagesValue(), nil })
+	// Nạp sẵn template: lỗi cú pháp lộ ra lúc khởi động chứ không phải lúc người dùng mở trang
+	for _, name := range []string{"index.html", "auth.html"} {
+		if _, err := s.tpl.Get(name); err != nil {
+			return nil, err
+		}
+	}
+	s.static = newStaticFiles(cfg.WebDir+"/static", cfg.AssetsDir, s.BuildID)
+	s.csp = buildCSP(cfg.EmbedOrigins)
+	s.CurrentUser = func(*http.Request) string { return "" }
+	s.routes()
+	return s, nil
+}
+
+func (s *Server) routes() {
+	m := s.mux
+	// Trang + file tĩnh (pages.go, static.go)
+	m.HandleFunc("GET /{$}", s.dashboardPage)
+	m.HandleFunc("GET /login", s.loginPage)
+	m.HandleFunc("GET /sw.js", s.serviceWorker)
+	m.HandleFunc("GET /manifest.json", s.manifest)
+	m.Handle("GET /static/", s.static.handler("/static/", s.static.staticDir))
+	m.Handle("GET /assets/", s.static.handler("/assets/", s.static.assetsDir))
+	m.HandleFunc("/", s.notFoundOrMethod)
+}
+
+// ServeHTTP = middleware security_headers của bản Python + định tuyến.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("panic in handler", "path", r.URL.Path, "err", rec)
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		}
+	}()
+	hw := &headerWriter{ResponseWriter: w, s: s, api: strings.HasPrefix(r.URL.Path, "/api/")}
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		if hw.api && !s.proxies.OriginAllowed(r) {
+			writeJSON(hw, http.StatusForbidden, map[string]any{"detail": "Cross-site request blocked"})
+			return
+		}
+	}
+	s.mux.ServeHTTP(hw, r)
+}
+
+// headerWriter thêm header bảo mật lúc ghi mã trạng thái, KHÔNG ghi đè header handler đã đặt (setdefault như Python).
+type headerWriter struct {
+	http.ResponseWriter
+	s           *Server
+	api         bool
+	wroteHeader bool
+}
+
+func setDefault(h http.Header, k, v string) {
+	if h.Get(k) == "" {
+		h.Set(k, v)
+	}
+}
+
+func (w *headerWriter) WriteHeader(code int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	h := w.Header()
+	setDefault(h, "X-Content-Type-Options", "nosniff")
+	if len(w.s.cfg.EmbedOrigins) == 0 { // X-Frame-Options không có danh sách nguồn → khi cho nhúng chỉ dùng CSP frame-ancestors
+		setDefault(h, "X-Frame-Options", "SAMEORIGIN")
+	}
+	setDefault(h, "Referrer-Policy", "same-origin")
+	setDefault(h, "Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	if strings.HasPrefix(h.Get("Content-Type"), "text/html") {
+		setDefault(h, "Content-Security-Policy", w.s.csp)
+		setDefault(h, "Cache-Control", "no-cache") // Safari không giữ giao diện cũ sau khi AppManager cập nhật
+	}
+	if w.api {
+		setDefault(h, "Cache-Control", "no-store")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *headerWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		if w.Header().Get("Content-Type") == "" {
+			w.Header().Set("Content-Type", http.DetectContentType(b))
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Flush cho luồng (log, tải về) đi qua được.
+func (w *headerWriter) Flush() {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap cho http.ResponseController (WebSocket hijack…).
+func (w *headerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func buildCSP(embed []string) string {
+	fa := strings.Join(append([]string{"'self'"}, embed...), " ")
+	return "default-src 'self'; " +
+		"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; " +
+		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+		"font-src 'self' data: https://fonts.gstatic.com; " +
+		"img-src * data: blob:; " +
+		"connect-src 'self' ws: wss:; " +
+		"frame-ancestors " + fa + "; base-uri 'self'; form-action 'self'; object-src 'none'"
+}
+
+// writeJSON giống JSONResponse của Starlette: UTF-8 (không \u), không escape < > &, gọn (không khoảng trắng).
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		slog.Error("json encode", "err", err)
+		code, buf = http.StatusInternalServerError, *bytes.NewBufferString(`{"detail":"Internal Server Error"}` + "\n")
+	}
+	b := bytes.TrimRight(buf.Bytes(), "\n")
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", itoa(len(b)))
+	w.WriteHeader(code)
+	w.Write(b)
+}
+
+// errorJSON = HTTPException(status_code, detail).
+func errorJSON(w http.ResponseWriter, code int, detail string) {
+	writeJSON(w, code, map[string]any{"detail": detail})
+}
+
+// notFoundOrMethod: đường dẫn không có → 404 {"detail":"Not Found"}; có nhưng sai phương thức → 405 như FastAPI.
+func (s *Server) notFoundOrMethod(w http.ResponseWriter, r *http.Request) {
+	var allow []string
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		if m == r.Method {
+			continue
+		}
+		probe := r.Clone(r.Context())
+		probe.Method = m
+		if _, pattern := s.mux.Handler(probe); pattern != "" && pattern != "/" {
+			allow = append(allow, m)
+		}
+	}
+	if len(allow) > 0 {
+		if contains(allow, "GET") {
+			allow = append(allow, "HEAD")
+		}
+		w.Header().Set("Allow", strings.Join(allow, ", "))
+		errorJSON(w, http.StatusMethodNotAllowed, "Method Not Allowed")
+		return
+	}
+	errorJSON(w, http.StatusNotFound, "Not Found")
+}
+
+func contains(xs []string, x string) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+// query = r.URL.Query() lấy GIÁ TRỊ CUỐI khi tham số lặp lại (như request.query_params của Starlette).
+func query(r *http.Request, key string) string {
+	vs := r.URL.Query()[key]
+	if len(vs) == 0 {
+		return ""
+	}
+	return vs[len(vs)-1]
+}

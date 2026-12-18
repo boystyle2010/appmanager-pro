@@ -80,18 +80,32 @@ go/                         # module riêng như OmniDrive server/
 - `docker compose` (up / down / config / pull) — giữ CLI như bản Python (tự viết lại compose là quá rủi ro). `docker pull` khi tải lại theo digest có thể thay bằng Engine API.
 - Trivy như cũ.
 ### 3.5 Template
-Jinja dùng rất ít (`if/for/include/macro/set`, ~90 chỗ) → `html/template`. Thuộc tính Alpine (`x-data`, `@click`, `x-html`) là chữ tĩnh nên không bị escape;
-chỗ nào chèn biến vào JS / thuộc tính phải dùng đúng ngữ cảnh. So HTML Go với HTML Jinja (bỏ khoảng trắng) bằng test P-html-*.
+Jinja dùng rất ít (`if/for/include/macro/set`, ~90 chỗ). **Đã chốt ở bước 1.1 (khác đề xuất cũ `html/template`):** gói
+`go/internal/jinja` đọc thẳng các file Jinja hiện có (dùng CHUNG với bản Python tới đợt 5, không phải sửa / nhân đôi template)
+và cho ra kết quả **giống Jinja2 từng byte** (autoescape như Starlette, `-` bỏ khoảng trắng, macro / include / from-import,
+`tojson` = `htmlsafe_json_dumps` sort_keys). `html/template` sẽ phải viết lại template và tự xoá chú thích HTML → khó so.
+Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template). Test: `go test ./internal/jinja` (với `AMP_PY`) so với Jinja2 thật.
+### 3.6 Đã chốt ở bước 1.1 (chủ repo xem lại được)
+- Go **1.26** (modernc.org/sqlite bản mới cần; `go` tự tải toolchain theo `go/go.mod`). Phụ thuộc hiện có: chỉ `modernc.org/sqlite`.
+- File giao diện đọc lúc chạy từ `AMP_WEB_DIR` (mặc định tự dò `./app`, `../app`, `/app/app`) — dùng chung `app/templates`,
+  `app/static`, `assets/` với bản Python. Nhúng (`go:embed`) để ở đợt 5 khi bỏ Python.
+- Số phiên bản: `-ldflags -X …/internal/config.Version=…`; không có thì đọc `APP_VERSION` trong `app/core/docker_client.py`
+  (bot vẫn quản lý một chỗ). `BUILD_ID` tính GIỐNG bản Python → cùng file thì cùng mã (`?v=`, tự tải lại trang cũ).
+- `time/tzdata` nhúng vào binary (TZ chạy cả trên image không có tzdata).
+- Lệnh: `amp` (= `amp serve`, `-listen` / `AMP_LISTEN`, mặc định `:8000`), `amp healthcheck [-url]`, `amp version`.
+- Nhánh: phiên Claude Code bị giới hạn push vào nhánh `claude/…` của phiên → code Go nằm ở nhánh đó (chưa vào `main`),
+  chủ repo đổi tên / gộp vào nhánh `go` khi muốn. WebSocket (bước 2.4) và lịch (3.1) chốt khi tới bước đó.
 
 ## 4. Các đợt và bước (mỗi bước ≈ 1 phiên; `[ ]` → `[x]` khi xong)
 ### Đợt 0 — Chuẩn bị (không viết code app)
 - [ ] 0.1 Chốt với chủ repo: thư viện WebSocket / cron, alpine hay distroless, tên nhánh `go`, image `:go`.
 - [ ] 0.2 Đo bản Python hiện tại: cỡ image 3 kiến trúc, RAM lúc rảnh / lúc cập nhật, thời gian khởi động, Trivy (số lỗi theo mức). Liệt kê ĐỦ file trong `<data>`, mọi khoá setting, mọi cột DB (`docs/go/INVENTORY.md`).
-- [ ] 0.3 **Bộ test hộp đen** `tests/parity/` (Python + httpx, chạy qua HTTP với `AMP_URL`, không import `app.core`): khung chạy, tạo dữ liệu mẫu, so 2 máy chủ (Python ↔ Go) cùng dữ liệu. Chạy toàn bộ trên bản Python → PASS. Chi tiết `docs/go/TESTS.md` mục 1.
+- [~] 0.3 **Bộ test hộp đen** `tests/parity/` (Python + httpx, chạy qua HTTP với `AMP_URL`, không import `app.core`): khung chạy, tạo dữ liệu mẫu, so 2 máy chủ (Python ↔ Go) cùng dữ liệu. Chạy toàn bộ trên bản Python → PASS. Chi tiết `docs/go/TESTS.md` mục 1.
+  (Đã có: khung `lib.py`, `run.sh`, nhóm H `t_h_pages.py`, chéo `cross/x_db.py`. Còn: dữ liệu mẫu `fixtures/`, A, R, đồng hồ giả.)
 - [ ] 0.4 Ghi lại "ảnh chụp" câu trả lời API của bản Python (golden JSON, đã bỏ trường thay đổi theo thời gian) cho mọi route GET trong 3 trạng thái dữ liệu mẫu.
 ### Đợt 1 — Nền (chưa đụng Docker)
-- [ ] 1.1 Module `go/`, `amp` chạy, cấu hình env (`APP_DATA_DIR`, `TRUSTED_PROXIES`, `EMBED_ORIGINS`, `RESET_AUTH`, `TZ`, …), log, phục vụ static + template (`/`, `/login`, `/sw.js`, `/manifest.json?icon=`, `BUILD_ID`, `Cache-Control`).
-- [ ] 1.2 DB: mở file cũ, migration, settings, audit, lịch sử (đọc).
+- [x] 1.1 Module `go/`, `amp` chạy, cấu hình env (`APP_DATA_DIR`, `TRUSTED_PROXIES`, `EMBED_ORIGINS`, `RESET_AUTH`, `TZ`, …), log, phục vụ static + template (`/`, `/login`, `/sw.js`, `/manifest.json?icon=`, `BUILD_ID`, `Cache-Control`).
+- [x] 1.2 DB: mở file cũ, migration, settings, audit, lịch sử (đọc).
 - [ ] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
 - [ ] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
 - [ ] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
@@ -147,8 +161,21 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 
 | Mã | Python (file:dòng) | Vấn đề | Sửa trong Go | Ảnh hưởng |
 |---|---|---|---|---|
-| — | | (chưa có) | | |
+| FIX-01 | `app/main.py:145` (StaticFiles) | File tĩnh không có `Cache-Control` → trình duyệt tự đoán thời gian lưu đệm (iPhone có lúc giữ file cũ / tải lại thừa) | `?v=<mã build hiện tại>` → `public, max-age=31536000, immutable`; không `?v` / `?v` cũ → `no-cache` (ETag → 304) | Mở app nhanh hơn, không bao giờ dùng JS/CSS cũ. Home OS không ảnh hưởng |
+| FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
 - 2026-12-18: viết kế hoạch + kịch bản test (phiên này). Chưa có code Go.
 - 2026-12-18: chủ repo chốt: lỗi phát hiện khi chuyển thì sửa luôn trong bản Go (mục 7).
+- 2026-12-18 (phiên 2): **bước 1.1 + 1.2 xong**. `go/` (module, `cmd/amp`, `internal/{config,jinja,jsonx,i18n,db,auth,httpapi}`):
+  phục vụ `/`, `/login`, `/sw.js`, `/manifest.json?icon=`, `/static/*`, `/assets/*`, header bảo mật + CSP / `EMBED_ORIGINS`,
+  kiểm tra Origin cho POST/PUT/PATCH/DELETE `/api/*`, 404 / 405 JSON như FastAPI; DB: mở file cũ, migration (kể cả DB 0.16),
+  settings, `RESET_AUTH`, audit, lịch sử (ghi / đọc / log), khoá IP (bảng `login_attempts`), `get_public_settings`.
+  Đã test thật: `/login` Go **giống bản Python từng byte**; `index.html` + `auth.html` dựng bằng Go giống Jinja2 từng byte;
+  `t_h_pages.py` 35/35 cả 2 bản (Python có 3 ô `xfail` = FIX-01/02); test chéo `x_db.py` 12/12 (Python ↔ Go cùng thư mục
+  dữ liệu, DB 0.16, RESET_AUTH); `go test` (auth IP/Origin đối chiếu Python, db, jinja, jsonx, i18n đối chiếu Python);
+  build amd64 / arm64 / **armv7** (CGO_ENABLED=0, ~11 MB). Đo thô (chỉ trang, chưa Docker): khởi động 40 ms, RAM 19 MB (Python 85 MB).
+  Gài lỗi thử (đều bị test bắt, đã trả lại): M1 Origin "null" được cho qua; M2 bỏ X-Forwarded-Host; M3 chỉ kiểm Origin cho PUT;
+  M4 bỏ cột `session_ver` trong migration.
+  Chưa làm: `/` khi đã đăng nhập (cần phiên — bước 1.3; HTML đã kiểm bằng so Jinja2), bước 0.1 / 0.2 / 0.4 (chủ repo xem mục 3.6),
+  CI cho Go (đợt 5.1 — sửa `.github/workflows` cần quyền workflow). Tiếp theo: **1.3** (Argon2, cookie itsdangerous, khoá IP, setup).
