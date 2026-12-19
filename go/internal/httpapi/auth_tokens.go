@@ -99,7 +99,7 @@ func (s *Server) apiTokensDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// AppsSummary = list_all_apps(False) rút gọn cho /api/health — gắn ở đợt 2 (Docker). nil → "degraded".
+// AppsSummary = tóm tắt danh sách app cho /api/health.
 type AppsSummary struct {
 	Summary     any
 	LastChecked string
@@ -119,11 +119,7 @@ func (s *Server) apiHealth(w http.ResponseWriter, r *http.Request) {
 		if rec != nil {
 			out = append(out, jsonx.KV{Key: "token_scope", Val: rec.Str("scope")})
 		}
-		var sum *AppsSummary
-		var aerr error = fmt.Errorf("Docker is not available in this build yet")
-		if s.Apps != nil {
-			sum, aerr = s.Apps()
-		}
+		sum, aerr := s.appsSummary(r)
 		if aerr == nil {
 			ups := sum.Updates
 			if len(ups) > 100 {

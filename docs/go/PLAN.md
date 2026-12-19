@@ -116,7 +116,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
 - [x] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (lược đồ = ảnh chụp sinh từ bản Python — mục 3.6; so từng byte với bản Python).
 ### Đợt 2 — Đọc Docker + registry
-- [ ] 2.1 Client Docker (socket): list / inspect / images / logs / events / stats; `manage_kind()`; danh sách app `/api/apps` + details.
+- [x] 2.1 Client Docker (socket): list / inspect / images; `manage_kind()`; danh sách app `/api/apps`, start / stop / restart / kill, `/api/backups` (details → 2.2 vì cần kiểm tra bản mới; logs / stats → 2.4).
 - [ ] 2.2 Registry: token, HEAD digest (quota Docker Hub), GHCR / private / `DOCKER_CONFIG`, `net.client()` (cache SQLite, tạm dừng khi 429).
 - [ ] 2.3 Tag / kênh / biến thể / semver, `/versions`, `/channel-preview`, `/image-tags`, changelog GitHub, lọc checksum.
 - [ ] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
@@ -174,6 +174,8 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-07 | `main.py` `/api/auth/2fa/setup` | Tài khoản do SSO tạo vẫn bật được 2FA qua API (giao diện ẩn), nhưng đăng nhập SSO không bao giờ hỏi mã và không tắt được (cần mật khẩu không ai biết) | 400 "This account signs in with SSO — …" | Không thấy khác (giao diện đã ẩn mục này với tài khoản SSO) |
 | FIX-08 | `main.py` `/api/auth/password`, `/2fa/disable`, `/2fa/backup-codes` | Sai mật khẩu / mã 2FA ở đây không tính vào khoá IP → ai có cookie phiên (vd máy bị mượn) dò mật khẩu không giới hạn | Tính như đăng nhập sai (5 lần → khoá IP 15 phút, 429, có báo "IP bị khoá"); IP đang khoá → 429 | Gõ sai mật khẩu cũ 5 lần liền ở Cài đặt → bị khoá 15 phút như đăng nhập |
 | FIX-09 | `database.create_user` | Tài khoản mới có `session_ver` = 1 → xoá "bob" rồi tạo lại "bob" (có thể là người khác) thì cookie phiên cũ của "bob" lại dùng được, với vai trò mới | `session_ver` khởi đầu = giờ Unix micro giây (cookie cũ không thể trùng; bản Python vẫn đọc được) | Không thấy khác |
+| FIX-10 | `update_policy.parse` | `app_prefs.policy` là JSON nhưng không phải object (vd `[]`) → `normalize` lỗi AttributeError → `/api/apps` trả 500 cho MỌI app | không phải object → quy tắc mặc định | Không thấy khác (giá trị hợp lệ) |
+| FIX-11 | `/api/health` | gọi `list_all_apps(False)` (không đọc bộ đệm) → `updates` luôn `[]`, `apps.updates` luôn 0, `last_checked` luôn "" dù tài liệu nói "apps that have an update" | đọc bộ đệm: trả đúng app có bản mới | Uptime Kuma / Home Assistant thấy app có bản mới |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -248,3 +250,16 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   M24 bỏ chặn IP đang khoá; M25 bỏ hạn dùng; M26 `/api/health` coi Token lỗi là đã đăng nhập; M27 `sessionOnly` nhận Token;
   M28 nhận Token bất kỳ (11 lỗi); M29 `/docs` không cần đăng nhập; M30 tin `X-Forwarded-Proto` từ mọi nơi.
   Tiếp theo: **đợt 2 / bước 2.1**.
+- 2026-12-19 (phiên 7): **bước 2.1 xong**. `docker` (gói mới): client Engine API qua socket (`DOCKER_HOST` unix / tcp như
+  docker-py), inspect giữ JSON thô. `apps`: `ListAll` = `list_all_apps` (CasaOS `x-casaos` đọc bằng yaml.v3 giữ thứ tự service,
+  compose / Portainer / docker run / `--rm` / Swarm…, `manage_kind`, phiên bản từ nhãn OCI (bỏ nhãn Ubuntu), bộ đệm kiểm tra,
+  Skip, `auto_hold`, is_self), `ByName`. `policy` (gói mới, = `update_policy.py`: parse / hold_reason / change_level /
+  due_today). `backup.List`, `compose.DuplicateState` (phần đọc). Route: `/api/apps`, `POST /api/apps/{id}/{action}`,
+  `/api/backups`; `/api/health` có tóm tắt app thật. Sửa luôn: FIX-10, FIX-11.
+  Test Docker thật (`tests/parity/dockerfix.py` dựng 12 container mẫu: compose CasaOS 2 service + bản trùng khác nội dung,
+  compose mất file, docker run có nhãn / cổng / mount AppData, `--rm`, Swarm, container phụ, `-amp-old`, chưa chạy, nhãn
+  Ubuntu, `appmanager-pro`): `t_k_apps.py` 37/37 cả 2 bản, `cross/x_apps.py` (2 bản chạy cùng lúc trên cùng dữ liệu + Docker:
+  `/api/apps`, `/api/backups` GIỐNG HỆT từng byte trừ `uptime`), `go test ./internal/policy` so ~220 trường hợp với Python thật
+  (bắt được 1 lỗi của bản Go: ngày phát hiện hỏng). Bảng quyền: route chưa chuyển nay có thể trả 405 (cùng dạng đường dẫn với
+  route đã có) → cũng được bỏ qua. Lưu ý: lúc khởi động bản Python tự đổi tên container `<tên>-amp-old` về `<tên>`
+  (`recover_interrupted_sync`, bước 4.3) → dữ liệu mẫu tạo container đó SAU khi máy chủ chạy.

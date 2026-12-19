@@ -216,6 +216,14 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | M-srv-27…59 | bộ 30 phần máy phụ (log / tải log luồng, danh sách sao lưu, khôi phục từ xa, `watch_once` 2 lần lỗi mới báo, nhớ qua khởi động lại, báo kết nối lại + thời gian mất) | | 30 |
 | M-x-01 | máy chính **Go** ↔ máy phụ **Python 0.34** và máy chính **Python** ↔ máy phụ **Go** | mọi thao tác như trên | X, MỚI |
 
+### K — Danh sách app (Docker thật, `tests/parity/dockerfix.py`)
+| Mã | Trường hợp | Mong đợi | Có sẵn |
+|---|---|---|---|
+| K-app-01…17 | `/api/apps`: ẩn container phụ / `-amp-old`, CasaOS (tiêu đề en_US, icon, cổng, index, service phụ "(cache)", nguồn GitHub từ icon), compose trùng khác nội dung, compose mất file → `not_mounted` + thư mục nên mount, docker run (cổng, nhãn OCI, AppData), bộ đệm (bản mới / Skip / đã cập nhật / lỗi / kênh hỏng), quy tắc + `auto_hold`, sao lưu, `--rm`, Swarm, nhãn Ubuntu, is_self, sắp xếp, tóm tắt; quy tắc JSON hỏng (FIX-10) | | MỚI (`t_k_apps.py`) |
+| K-act-01…10 | start / stop / restart / kill theo tên + id ngắn, hành động lạ 400, container lạ 404, audit, Token update (không được kill) | | MỚI |
+| K-bak-01 | `/api/backups` mới nhất trước, bỏ file tên lạ | | MỚI |
+| X-app-01…03 | 2 bản cùng lúc, cùng dữ liệu + Docker: `/api/apps`, `/api/backups`, `/api/health` giống từng byte (trừ `uptime`; health khác đúng FIX-11) | | MỚI (`cross/x_apps.py`) |
+
 ### L — Log, tài nguyên, hệ thống
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

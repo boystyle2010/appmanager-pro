@@ -6,7 +6,7 @@ Danh sách route lấy từ /openapi.json của một máy chủ bản Python (t
   ô được phép: GET (và POST của vai trò Cập nhật, thân {}) không được trả 401 / 403 — hết thời gian chờ cũng tính là qua
   (đã qua bước kiểm tra quyền, đang làm việc thật, vd gọi Docker / registry);
 - Quản trị: mọi GET không 401 / 403 (POST của Quản trị không gọi để tránh tác dụng phụ: cài Trivy, dọn Docker…).
-Bản Go: route chưa chuyển (404 trong khi bản Python khác 404) được bỏ qua và đếm riêng — danh sách thu hẹp dần qua các đợt.
+Bản Go: route chưa chuyển (404 / 405 trong khi bản Python khác) được bỏ qua và đếm riêng — danh sách thu hẹp dần qua các đợt.
 Token (bước 1.6, R-matrix-01d/e): Token read / update / full — ô bị cấm (api_tokens.scope_allows, _NEVER, route chỉ cho
 phiên web; /api/auth/me chỉ đọc cookie → 401) → 403 / 401 với ĐÚNG mã + câu báo như bản Python (gọi cùng ô ở máy tham chiếu); ô được phép: GET (và POST của
 quyền Cập nhật) không 401 / 403. POST của Token full không gọi (tác dụng phụ). WebSocket (R-matrix-02) khi có WebSocket."""
@@ -83,7 +83,8 @@ skipped = []
 ported = []
 for m, p in routes:
     st = call(anon, m, fill(p))
-    if IMPL != "python" and st == 404 and anon_ref[(m, p)] != 404:
+    # chưa chuyển: 404, hoặc 405 khi một route khác cùng dạng đường dẫn đã có (vd POST /api/apps/{id}/{action})
+    if IMPL != "python" and st in (404, 405) and anon_ref[(m, p)] not in (404, 405):
         skipped.append(f"{m} {p}")
         continue
     ported.append((m, p))

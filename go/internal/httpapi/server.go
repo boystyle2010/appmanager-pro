@@ -10,9 +10,11 @@ import (
 	"os"
 	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
 	"github.com/boystyle2010/appmanager-pro/go/internal/config"
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
+	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
@@ -32,8 +34,10 @@ type Server struct {
 	auth    *auth.Service
 	tokens  *tokens.Store
 	fwd     *forwardedTrusted
-	// Apps: tóm tắt app cho /api/health — gắn ở đợt 2 (Docker).
-	Apps func() (*AppsSummary, error)
+	docker  *docker.Client
+	apps    *apps.Service
+	// CheckRunning = is_check_running() (kiểm tra bản mới đang chạy) — gắn ở bước 2.2.
+	CheckRunning func() bool
 	// OnSecurity: sự kiện bảo mật (IP bị khoá…) cho thông báo — gắn ở đợt 3 (notify).
 	OnSecurity func(key string, data map[string]any)
 }
@@ -57,6 +61,8 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.csp = buildCSP(cfg.EmbedOrigins)
 	s.auth = auth.New(d, s.proxies)
 	s.tokens = tokens.New(d)
+	s.docker = docker.New()
+	s.apps = apps.New(d, s.docker, cfg.CasaOSAppsDir, cfg.AppDataDir, cfg.Version)
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
 		fwd = "127.0.0.1,::1"
@@ -98,6 +104,10 @@ func (s *Server) routes() {
 	// Tài liệu API (docs_api.go)
 	m.HandleFunc("GET /openapi.json", s.openapiHandler)
 	m.HandleFunc("GET /docs", s.apiDocsPage)
+	// App (apps.go)
+	m.HandleFunc("GET /api/apps", s.apiApps)
+	m.HandleFunc("POST /api/apps/{container_id}/{action}", s.apiAppAction)
+	m.HandleFunc("GET /api/backups", s.apiBackups)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

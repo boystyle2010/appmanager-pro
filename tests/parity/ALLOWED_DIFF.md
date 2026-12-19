@@ -14,4 +14,6 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | FIX-08 | sai mật khẩu / mã ở `/api/auth/password`, `/2fa/disable`, `/2fa/backup-codes` | không tính vào khoá IP | tính như đăng nhập sai; IP đang khoá → 429 |
 | FIX-09 | `session_ver` của tài khoản mới tạo | 1 | giờ Unix micro giây (cookie của tài khoản đã xoá không dùng được cho tài khoản mới cùng tên) |
 | — | 422 `json_invalid`: `loc[1]` (vị trí) và `ctx.error` | câu của `json` Python | câu của `encoding/json` Go (cùng `type` / `msg`) |
-| — | `/api/health` có Token / phiên: trường `error` khi không đọc được Docker | câu lỗi của docker-py | "Docker: Docker is not available in this build yet" (tới đợt 2 — test chỉ so `status: degraded` + tiền tố `Docker: `) |
+| FIX-10 | `app_prefs.policy` là JSON không phải object | `/api/apps` → 500 | quy tắc mặc định |
+| FIX-11 | `/api/health` có Token / phiên: `updates`, `apps.updates`, `last_checked` | luôn rỗng / 0 / "" | theo bộ đệm kiểm tra bản mới |
+| — | câu lỗi khi không gọi được Docker (`/api/apps` 500 "Docker socket error: …", `/api/health` `error`, thao tác container 500) | câu của docker-py | câu của client Go (cùng mã + tiền tố; test chỉ so tiền tố) |
