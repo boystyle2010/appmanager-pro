@@ -14,7 +14,11 @@ func TestCloseMatchesMatchPython(t *testing.T) {
 		"on-failure", "unless-stopped", "tcp", "udp", "sctp", "aaaa", "aaab", "baaa", "ab", "ba", "ü", "üb"}
 	words := []string{"imag", "imgae", "biuld", "restat", "port", "volume", "enviroment", "helthcheck", "conatiner_name",
 		"nope", "alway", "unless-stoped", "tpc", "udp ", "", "x", "aaaa", "aaac", "abab", "ba", "u", "üc",
-		strings.Repeat("ab", 150) + "image", strings.Repeat("e", 210) + "restart"}
+		strings.Repeat("ab", 150) + "image", strings.Repeat("e", 210) + "restart",
+		// 20…199 ký tự có ký tự lặp nhiều: autojunk chỉ áp dụng từ 200 → không được bỏ ký tự "phổ biến" ở đây.
+		strings.Repeat("aab", 10) + "image", strings.Repeat("environment", 8), strings.Repeat("xy", 60) + "ports"}
+	poss = append(poss, strings.Repeat("aab", 9)+"imag", strings.Repeat("environmen", 8), strings.Repeat("yx", 61)+"port",
+		strings.Repeat("ab", 20))
 	cutoffs := []float64{0.6, 0.75, 0.0, 1.0}
 	var py [][][]string
 	pyref.Run(t, `

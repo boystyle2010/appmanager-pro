@@ -132,7 +132,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
 - [x] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs (kho việc + `GET /api/jobs*`; route bắt đầu cập nhật ở 4.4).
 - [x] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
-- [ ] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
+- [x] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
 ### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
 - [ ] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
 - [ ] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
@@ -458,3 +458,28 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   bắt. Chưa test: Trivy THẬT (image `aquasec/trivy` thật + DB thật từ mirror.gcr.io — test của bản Python 0.26 đã làm, bản Go
   chưa), armv7 (GitHub bị chặn trong sandbox), lịch chạy đúng giờ (chỉ kiểm tra cấu hình job).
   Tiếp theo: **đợt 3 / bước 3.8**.
+- 2026-12-19 — **bước 3.8 xong → đợt 3 xong** (thư mục Data, dọn SSD, compose lint). `internal/datasetup` = `data_setup.py`:
+  `paths.go` (chuẩn hoá đường dẫn máy chủ, chặn thư mục hệ thống, `_covers`), `status.go` (container của chính AppManager theo
+  hostname rồi tên `appmanager-pro`, mount hiện có, app compose đọc được / không), `scan.go` (quét nhanh + quét sâu chạy nền
+  bằng container phụ `/:/host:ro`, network none, nhãn `appmanager-pro.helper=data-scan`), `apply.go` (kiểm thư mục, thêm / đổi
+  mount), `host.go` = `_SCAN_SCRIPT` / `_CHECK_SCRIPT` viết bằng Go — container phụ chạy `amp data-scan` / `amp data-check`
+  (lệnh con mới của `cmd/amp`) thay cho `python -c`. Route `setup_data.go`: `/api/setup/data-status|data-dismiss|data-scan|
+  data-check|data-apply|data-update`. Dọn SSD: `docker/prune.go` (container / image dangling hoặc mọi image không dùng / build
+  cache / volume), `monitor/prune.go` = `prune_docker_resources`, `POST /api/system/prune` + job dọn theo lịch
+  (`run_auto_prune_job`: Lịch sử "Auto SSD cleanup" + `auto_prune_last`). Compose lint: `internal/compose` (`yamlnode.go` đọc
+  cây yaml.v3 theo kiểu ruamel — alias, `<<`, khoá chỉ khớp chuỗi; `lint.go` / `lint_service.go` = `SERVICE_KEYS` / `*_KEYS`,
+  ports, depends_on, gợi ý "Sửa thành …" bằng `pyx.GetCloseMatches` = `difflib.get_close_matches` từng byte kể cả autojunk;
+  `lint_yaml.go` = lỗi cú pháp: khoá trùng theo đúng thứ tự dựng của ruamel, `%YAML 1.2`, nhiều tài liệu, tab, vị trí lỗi tự
+  tìm vì dòng của yaml.v3 là "context mark"), `locate.go` = `locate_compose_error` (dùng ở đợt 4 cho `/compose/validate`),
+  `POST /api/compose/lint` (> 512 K ký tự → rỗng). Test: `go test ./internal/compose` (136 compose mẫu so với Python thật,
+  cho phép khác CHỮ của lỗi cú pháp khi cùng mã + dòng + cột; `locate_compose_error`), `./internal/datasetup` (đường dẫn,
+  gốc gợi ý, 2 script quét so với Python), `./internal/pyx` (`get_close_matches`). So ngẫu nhiên 1.200 compose bị làm hỏng:
+  phần còn khác chỉ là vị trí / mã lỗi cú pháp giữa libyaml và ruamel (ALLOWED_DIFF). Hộp đen `t_d_data.py` 32/32 cả 2 bản
+  (D-lint-01…06 quyền + lỗi + giới hạn, D-prune-01…06 dọn thật image dangling (image có tag không dùng vẫn giữ) / container dừng / build cache / volume ẩn danh / nhật ký,
+  D-data-01…20 container AppManager giả `appmanager-pro` chứa `amp` tĩnh: trạng thái, ẩn popup, quét nhanh / sâu thật, kiểm
+  thư mục, lỗi nhập 400, quyền theo vai trò + Token). Gài lỗi 10 chỗ → đều bị bắt (4 chỗ lúc đầu lọt — giới hạn 512K, autojunk, lọc dangling, số volume — đã thêm test). Chưa test: thêm / đổi mount THÀNH CÔNG
+  (cần container phụ tự cập nhật của bước 4.6 — hiện trả 500 "Cannot update AppManager: the self-update helper is not
+  available in this build yet"), job dọn SSD chạy đúng giờ (chỉ gọi hàm trực tiếp), image Go thật phải có `amp` trong PATH
+  cho container phụ quét sâu (làm ở đợt 5 khi viết Dockerfile), không có test chéo riêng (lint là hàm thuần đã so từng mẫu với
+  Python; dữ liệu dùng chung chỉ có 1 setting `data_setup_dismissed`).
+  Tiếp theo: **đợt 4 / bước 4.1**.

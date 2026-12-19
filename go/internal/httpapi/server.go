@@ -193,6 +193,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/system/history", s.apiResourceHistory)
 	m.HandleFunc("GET /api/system/storage", s.apiSystemStorage)
 	m.HandleFunc("POST /api/system/prune", s.apiSystemPrune)
+	m.HandleFunc("POST /api/compose/lint", s.apiComposeLint)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

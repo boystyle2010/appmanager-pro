@@ -231,6 +231,11 @@ Còn thiếu: S-oidc-35 (Keycloak thật), S-hos-21 (Home OS thật), ES256 qua 
 Đã có (bước 3.7): `tests/parity/t_v_vulns.py` (V-vul-01…24 + V-cache-01…04, Trivy giả = image busybox + script trên registry
 cục bộ, cần Docker), `cross/x_vulns.py` (X-vul-01…06, không cần Docker), `go test ./internal/vulnscan` (so với Python thật).
 
+Đã có (bước 3.8): `tests/parity/t_d_data.py` (D-lint-01…06, D-prune-01…06, D-data-01…20; cần Docker, tự build image
+`ampd-own:test` = python:3.13-alpine + `amp` tĩnh làm container "appmanager-pro" giả), `go test ./internal/compose`
+(136 mẫu trong `testdata/lint_cases.json` so với Python thật + `locate_compose_error`), `./internal/datasetup`, `./internal/pyx`
+(`get_close_matches`). Chưa có: thêm / đổi mount thành công (chờ 4.6).
+
 ### K — Danh sách app (Docker thật, `tests/parity/dockerfix.py`)
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|
