@@ -205,7 +205,7 @@ func localDigests(img docker.Obj) []string {
 // PortainerPrefix = PORTAINER_PREFIX.
 const PortainerPrefix = "/data/compose/"
 
-func portainerComposeRoot(containers []docker.Obj) string {
+func PortainerComposeRoot(containers []docker.Obj) string {
 	for _, c := range containers {
 		img := strings.ToLower(docker.S(docker.M(c, "Config"), "Image"))
 		if !strings.Contains(img, "portainer/portainer") && !strings.Contains(img, "portainer-ce") && !strings.Contains(img, "portainer-ee") {
@@ -224,7 +224,7 @@ func portainerComposeRoot(containers []docker.Obj) string {
 	return ""
 }
 
-func translatePortainerPath(path, root string) string {
+func TranslatePortainerPath(path, root string) string {
 	if root != "" && path != "" && strings.HasPrefix(path+"/", PortainerPrefix) {
 		return root + "/" + strings.Trim(path[len(PortainerPrefix):], "/")
 	}
@@ -246,7 +246,7 @@ func ComposeHint(workingDir, configFiles, portainerRoot string) (issue, expected
 		if portainerRoot == "" {
 			return "portainer", expected, ""
 		}
-		return "not_mounted", translatePortainerPath(expected, portainerRoot), portainerRoot
+		return "not_mounted", TranslatePortainerPath(expected, portainerRoot), portainerRoot
 	}
 	folder := workingDir
 	if folder == "" {

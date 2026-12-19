@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,8 +23,10 @@ import (
 	_ "time/tzdata" // TZ=Asia/Ho_Chi_Minh chạy được cả khi image không có tzdata (distroless)
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/config"
+	"github.com/boystyle2010/appmanager-pro/go/internal/datasetup"
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/httpapi"
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 )
 
 func main() {
@@ -39,6 +42,20 @@ func main() {
 		err = serve(args)
 	case "healthcheck":
 		err = healthcheck(args)
+	case "data-scan": // container phụ quét thư mục Data (host "/" ở /host, chỉ đọc)
+		depth := 6
+		if len(args) > 0 {
+			if depth, err = strconv.Atoi(args[0]); err != nil {
+				break
+			}
+		}
+		err = printJSON(anyList(datasetup.ScanHost("/host", depth)))
+	case "data-check":
+		if len(args) == 0 {
+			err = fmt.Errorf("data-check: missing path")
+			break
+		}
+		err = printJSON(datasetup.CheckHost("/host", args[0]))
 	case "version":
 		cfg, e := config.Load()
 		if e != nil {
@@ -47,7 +64,7 @@ func main() {
 		}
 		fmt.Println(cfg.Version)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, healthcheck, version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, healthcheck, version, data-scan, data-check)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "amp:", err)
@@ -128,4 +145,21 @@ func healthcheck(args []string) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func anyList(xs []string) []any {
+	out := make([]any, len(xs))
+	for i, x := range xs {
+		out[i] = x
+	}
+	return out
+}
+
+// printJSON in một dòng như json.dumps của Python.
+func printJSON(v any) error {
+	out, err := jsonx.Dumps(v, jsonx.Options{EnsureASCII: true, ItemSep: ", ", KeySep: ": "})
+	if err == nil {
+		fmt.Println(out)
+	}
+	return err
 }

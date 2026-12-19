@@ -40,5 +40,9 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | — | `.ampbak`: nén zlib (cùng mức 9) | byte nén của zlib C | byte nén của `compress/zlib` (giải nén ra giống hệt; file luôn khác nhau vì salt / nonce ngẫu nhiên) |
 | — | `.ampbak` khôi phục `app_rules` khi phần đó là object thay vì danh sách (sửa tay) | duyệt khoá như danh sách | 500 |
 | FIX-17 | Máy phụ trả JSON sai kiểu (`/api/apps` / `/api/backups` / `/api/health` không phải object, phần tử không phải object); `remote_servers` có phần tử hỏng | 500 | 502 "… did not answer like AppManager …" / bỏ phần tử hỏng |
+| FIX-18 | Setting `vuln_trivy` không phải object (sửa tay) | `GET /api/vulns` 500 | coi như rỗng |
+| — | Câu lỗi khi cài Trivy hỏng (`install_error`: pull image / tạo container / chép file) | câu của docker SDK Python | câu của API Docker do bản Go đọc (cùng nguyên nhân; câu của chính Trivy, vd tải DB lỗi, giống hệt) |
+| — | `time` của cài đặt quét lỗ hổng chứa chữ số không phải ASCII (`٠٣:١٥`) | `\d` của Python nhận → lưu | bỏ qua (giữ giờ cũ) — giờ đó cũng không chạy lịch được ở Python |
+| — | Báo cáo Trivy không phải JSON hợp lệ | `error` = câu của `json.JSONDecodeError` | câu của `encoding/json` Go |
 | — | Câu lỗi kết nối máy phụ không phân loại (`Connection to <url> failed: …`) | câu của httpx | câu của `net/http` Go (mất kết nối trước khi trả lời = câu của httpx; chứng chỉ / không kết nối được / hết giờ / mã HTTP / không phải JSON thì giống hệt) |
 | — | Số trong câu trả lời của máy phụ được chuyển tiếp (`1e5`, `1.50`) | `json.loads` rồi viết lại kiểu Python (`100000.0`, `1.5`) | giữ nguyên cách viết của máy phụ (máy phụ AppManager luôn viết kiểu Python nên thực tế giống) |

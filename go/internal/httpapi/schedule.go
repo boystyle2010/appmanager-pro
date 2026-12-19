@@ -234,13 +234,13 @@ func monitorInt(v any) int64 {
 	return 0
 }
 
-// runAutoPrune = run_auto_prune_job() — dọn SSD theo lịch (chỉ image + build cache). Phần dọn chuyển ở bước 3.8.
+// runAutoPrune = run_auto_prune_job() — dọn SSD theo lịch (chỉ image + build cache). Phần dọn ở system_prune.go.
 func (s *Server) runAutoPrune(ctx context.Context) {
-	if s.AutoPrune != nil {
+	if s.AutoPrune != nil { // test thay được
 		s.AutoPrune(ctx)
 		return
 	}
-	slog.Warn("auto SSD cleanup is not available in this build yet")
+	s.autoPrune(ctx)
 }
 
 // startupCheckIfStale = _startup_check_if_stale(): làm mới AppManager Pro, rồi kiểm tra tất cả nếu bộ đệm trống / cũ

@@ -15,6 +15,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
 	"github.com/boystyle2010/appmanager-pro/go/internal/cfgbak"
 	"github.com/boystyle2010/appmanager-pro/go/internal/config"
+	"github.com/boystyle2010/appmanager-pro/go/internal/datasetup"
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/homeos"
@@ -57,7 +58,7 @@ type Server struct {
 	sched        *sched.Scheduler
 	// UpdateApp = update_app_stream(name, mode) cho tự cập nhật theo lịch — gắn ở bước 4.2 / 4.4.
 	UpdateApp func(ctx context.Context, name, mode string)
-	// AutoPrune = run_auto_prune_job (dọn SSD theo lịch) — gắn ở bước 3.8.
+	// AutoPrune: thay run_auto_prune_job (dọn SSD theo lịch) trong test; nil = autoPrune thật.
 	AutoPrune func(ctx context.Context)
 	notify    *notify.Notifier
 	webpush   *webpush.Store
@@ -67,6 +68,7 @@ type Server struct {
 	servers   *servers.Service
 	jobs      *jobs.Store
 	vuln      *vulnscan.Service
+	data      *datasetup.Service
 }
 
 // New dựng máy chủ HTTP.
@@ -108,6 +110,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.servers.Tr = s.notify.Tr
 	s.jobs = jobs.New()
 	s.vuln = vulnscan.New(d, s.docker, cfg.DataDir)
+	s.data = datasetup.New(s.docker, cfg.AppDataDir)
 	s.vuln.Apps = s.vulnApps
 	s.vuln.Notify = func(ev, title, body string, data jsonx.Ordered) { s.notify.Notify(ev, title, body, data) }
 	s.vuln.Tr = s.notify.Tr
@@ -125,6 +128,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.configRoutes()
 	s.serverRoutes()
 	s.vulnRoutes()
+	s.setupDataRoutes(s.mux)
 	s.wsRoutes()
 	return s, nil
 }
@@ -188,6 +192,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/apps/{container_name}/logs/download", s.apiAppLogsDownload)
 	m.HandleFunc("GET /api/system/history", s.apiResourceHistory)
 	m.HandleFunc("GET /api/system/storage", s.apiSystemStorage)
+	m.HandleFunc("POST /api/system/prune", s.apiSystemPrune)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

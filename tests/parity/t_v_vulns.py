@@ -144,7 +144,9 @@ try:
     stored = json.loads(M.sql("SELECT value FROM settings WHERE key='vuln_settings'")[0][0])
     check("V-vul-07", "setting vuln_settings stored like json.dumps", list(stored) == ["enabled", "schedule", "time", "weekday",
                                                                                          "after_update", "severities", "fixable_only", "card_badge"], str(stored))
-    c.post("/api/vulns/settings", json={"severities": ["CRITICAL", "HIGH"], "schedule": "manual"})
+    r = c.post("/api/vulns/settings", json={"severities": ["CRITICAL", "HIGH"], "schedule": "manual", "enabled": False})
+    check("V-vul-07b", "turn off (after_update still on) → audit vuln_settings 'off'",
+          r.json()["settings"]["enabled"] is False and audit_last(M, "vuln_settings") == ("admin", "off", "", 1), r.text)
 
     # ---- cài hỏng (image không có)
     r = c.post("/api/vulns/install")

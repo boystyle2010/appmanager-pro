@@ -228,6 +228,9 @@ Còn thiếu: S-oidc-35 (Keycloak thật), S-hos-21 (Home OS thật), ES256 qua 
 (X-srv-01…06 = M-x-01 phần đọc + lỗi; cập nhật thật từ xa chờ 4.4), `go test ./internal/servers ./internal/jobs`
 (`watch_once`, `_progress` so với Python thật).
 
+Đã có (bước 3.7): `tests/parity/t_v_vulns.py` (V-vul-01…24 + V-cache-01…04, Trivy giả = image busybox + script trên registry
+cục bộ, cần Docker), `cross/x_vulns.py` (X-vul-01…06, không cần Docker), `go test ./internal/vulnscan` (so với Python thật).
+
 ### K — Danh sách app (Docker thật, `tests/parity/dockerfix.py`)
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

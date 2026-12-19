@@ -131,7 +131,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
 - [x] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
 - [x] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs (kho việc + `GET /api/jobs*`; route bắt đầu cập nhật ở 4.4).
-- [ ] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
+- [x] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
 - [ ] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
 ### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
 - [ ] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
@@ -186,6 +186,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-15 | `app/core/oidc.py` (`discover`, `_check_signature`, `_check_claims`, `finish`) | dữ liệu nhà cung cấp sai kiểu → 500 (AttributeError / ValueError / TypeError): header / payload id_token không phải object, `keys` của JWKS không phải danh sách hoặc có phần tử không phải object, `issuer` / `iss` không phải chuỗi, `exp` / `iat` không đổi được ra số, nonce / state có ký tự ngoài ASCII (`compare_digest`), phản hồi token không phải object, `id_token` không phải chuỗi | Câu lỗi SSO dễ hiểu tương ứng (redirect `/login?sso_error=…`, có nhật ký); khoá JWKS hỏng thì bỏ qua, thử khoá kế tiếp | Nhà cung cấp cấu hình sai không làm trang lỗi 500 |
 | FIX-16 | `app/core/config_backup.py` (`decrypt`, `summary`, `restore`) | file `.ampbak` sửa tay sai kiểu → 500: `version` không phải số, `kdf` không phải object, thiếu `n` / `r` / `p`, `r` / `p` âm, nonce > 12 byte, phần tử trong tóm tắt không phải object | 400 với câu lỗi tương ứng ("This is not an AppManager configuration backup", "Unsupported encryption…", "Wrong password, or the file was damaged / changed"); tóm tắt coi phần tử hỏng là object rỗng | File hỏng không làm trang lỗi 500 |
 | FIX-17 | `app/core/servers.py` (`_load`, `probe`, `trim_app`) + `app/main.py` (`/api/servers/{id}/apps`, `/backups`, `/backups/restore`) | máy phụ trả JSON sai kiểu (không phải object, phần tử app / sao lưu không phải object, `icon` không phải chuỗi) hoặc setting `remote_servers` có phần tử hỏng (sửa tay / khôi phục `.ampbak` sửa tay) → 500 (AttributeError / KeyError), cả trang Máy chủ lỗi; `watch_once` dừng | 502 "… did not answer like AppManager …"; phần tử hỏng bỏ qua; `icon` không phải chuỗi giữ nguyên | Máy phụ / dữ liệu lạ không làm trang lỗi 500 |
+| FIX-18 | `app/core/vulnscan.py` (`trivy_info`) | setting `vuln_trivy` là JSON hợp lệ nhưng không phải object (sửa tay / khôi phục `.ampbak` sửa tay) → `info["installed"] = …` lỗi → `GET /api/vulns` 500, cả mục Quét lỗ hổng không mở được | coi như rỗng (`{installed, arch}`) | Setting hỏng không làm trang lỗi 500 |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -437,3 +438,23 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   đều bị bắt. Chưa test: hai máy thật khác nhau / Tailscale / reverse proxy thật; timeout thật (20–900 s);
   cập nhật từ xa tới máy phụ Go (route cập nhật của bản Go làm ở 4.4).
   Tiếp theo: **đợt 3 / bước 3.7**.
+- 2026-12-19 — **bước 3.7 xong** (quét lỗ hổng, bộ nhớ đệm máy chủ, i18n máy chủ). `internal/vulnscan` = `vulnscan.py`:
+  `vulnscan.go` (cài đặt `vuln_settings` kiểm dữ liệu giống `save_settings`, trạng thái, `trivy_info`, kiến trúc qua `uname`),
+  `install.go` (binary lấy từ image `TRIVY_IMAGE` qua API Docker: pull → tạo container → chép `/usr/local/bin/trivy` từ tar →
+  xoá container + image → tải DB → `--version`; armv7 tải GitHub release + SHA-256; gỡ), `results.go` (bảng `vuln_scans` +
+  cột `allkeys`, `parse_report`, sắp xếp mức / có bản vá / mã, giữ 500 lỗi, quét theo image ID bỏ qua < 24 giờ, lỗi Trivy =
+  dòng cuối stderr, quét toàn bộ xoá kết quả + chấp nhận của app đã mất, chấp nhận / bỏ chấp nhận `vuln_ack`, chỉ báo lỗi MỚI
+  chưa chấp nhận, quét lại sau cập nhật qua `notify.AfterUpdate`). `docker/image_ops.go` = pull / tạo / xoá container, xoá
+  image, chép file từ container. `db/caches.go` = `cache_stats` / `clear_update_notes` / `clear_resource_samples`. Route
+  `vulns_api.go`: `/api/vulns` (+ `/{name}`, `/scan`, `/accept`, `/settings`, `/install`, `/uninstall`),
+  `/api/system/caches` (+ `/clear`), job `vuln_scan` (hằng ngày / hằng tuần). i18n máy chủ đã có từ trước (`internal/i18n`
+  `Languages` so với Python ở 1.x, `AMP_LANGS` trong trang, chữ thông báo `vuln_found` ở 3.2) → chỉ kiểm lại. Sửa luôn:
+  FIX-18. Test: `go test ./internal/vulnscan` (`parse_report`, giới hạn, `results`, chấp nhận, `_keys`, cài đặt 8 giá trị
+  thô + 7 bản vá so với Python thật; Trivy giả bằng script: quét, lỗi, bỏ qua, báo lỗi mới). Hộp đen `t_v_vulns.py` 29/29
+  cả 2 bản: image `aquasec/trivy` GIẢ (busybox + script) trên registry cục bộ → cài hỏng (image không có / tải DB lỗi), cài
+  được (thông tin, binary 0755 giống từng byte, image bị xoá), quét 1 app / lỗi Trivy / bỏ qua < 24 giờ, chấp nhận theo vai
+  trò + Token, quét toàn bộ xoá app đã mất, gỡ, cài đặt + nhật ký, bộ nhớ đệm đếm / xoá từng loại. `cross/x_vulns.py` 6/6
+  (cùng thư mục dữ liệu: kết quả / chi tiết / chấp nhận ghi bên này đọc bên kia giống từng byte). Gài lỗi 16 chỗ → đều bị
+  bắt. Chưa test: Trivy THẬT (image `aquasec/trivy` thật + DB thật từ mirror.gcr.io — test của bản Python 0.26 đã làm, bản Go
+  chưa), armv7 (GitHub bị chặn trong sandbox), lịch chạy đúng giờ (chỉ kiểm tra cấu hình job).
+  Tiếp theo: **đợt 3 / bước 3.8**.

@@ -89,7 +89,7 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 	if err != nil {
 		return nil, err
 	}
-	portainerRoot := portainerComposeRoot(containers)
+	portainerRoot := PortainerComposeRoot(containers)
 	imageCache := map[string]docker.Obj{}
 	now := s.Now()
 	var items []*App
@@ -170,11 +170,11 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		}
 		portainerStack := false
 		if portainerRoot != "" && (strings.HasPrefix(workingDir+"/", PortainerPrefix) || strings.HasPrefix(configFiles, PortainerPrefix)) {
-			workingDir = translatePortainerPath(workingDir, portainerRoot)
+			workingDir = TranslatePortainerPath(workingDir, portainerRoot)
 			var parts []string
 			for _, x := range strings.Split(configFiles, ",") {
 				if x = strings.TrimSpace(x); x != "" {
-					parts = append(parts, translatePortainerPath(x, portainerRoot))
+					parts = append(parts, TranslatePortainerPath(x, portainerRoot))
 				}
 			}
 			configFiles = strings.Join(parts, ",")
