@@ -5,6 +5,8 @@ package pyx
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -282,3 +284,72 @@ done:
 
 // B64URL = base64.urlsafe_b64encode(b).rstrip("=").
 func B64URL(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+var intLit = regexp.MustCompile(`^[+-]?[0-9]+(_[0-9]+)*$`)
+
+// Int = int(v) cho giá trị JSON: số thực cắt phần lẻ, chuỗi số nguyên (cho phép dấu cách quanh, dấu _ giữa chữ số), bool.
+// ok = false khi Python báo ValueError / TypeError / OverflowError.
+func Int(v any) (int64, bool) {
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return 1, true
+		}
+		return 0, true
+	case string:
+		t := Strip(x)
+		if !intLit.MatchString(t) {
+			return 0, false
+		}
+		n, err := strconv.ParseInt(strings.ReplaceAll(t, "_", ""), 10, 64)
+		return n, err == nil
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n, true
+		}
+		f, err := x.Float64()
+		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || math.Abs(f) >= 9.2e18 {
+			return 0, false
+		}
+		return int64(math.Trunc(f)), true
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case float64:
+		if math.IsInf(x, 0) || math.IsNaN(x) || math.Abs(x) >= 9.2e18 {
+			return 0, false
+		}
+		return int64(math.Trunc(x)), true
+	}
+	return 0, false
+}
+
+// B64Decode = base64.b64decode(s) (validate=False): bỏ ký tự ngoài bảng chữ, dừng khi đủ dấu = của khối, thiếu dấu =
+// thì lỗi "Incorrect padding" như binascii; chuỗi có ký tự ngoài ASCII → lỗi.
+func B64Decode(s string) ([]byte, error) {
+	var b strings.Builder
+	quad, pads := 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 0x80:
+			return nil, base64.CorruptInputError(i)
+		case c == '=':
+			if quad >= 2 {
+				pads++
+				if quad+pads >= 4 {
+					return base64.RawStdEncoding.DecodeString(b.String())
+				}
+			}
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '+', c == '/':
+			b.WriteByte(c)
+			quad = (quad + 1) % 4
+			pads = 0
+		}
+	}
+	if quad != 0 {
+		return nil, base64.CorruptInputError(len(s))
+	}
+	return base64.RawStdEncoding.DecodeString(b.String())
+}

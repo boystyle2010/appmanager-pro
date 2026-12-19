@@ -8,9 +8,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
-	"math"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -133,36 +130,6 @@ func Sign(secret string, payload jsonx.Ordered) string {
 	return "v1." + body + "." + pyx.B64URL(mac(secret, body))
 }
 
-// pyInt = int(v) cho giá trị JSON (số thực cắt phần lẻ, chuỗi số nguyên, bool).
-func pyInt(v any) (int64, bool) {
-	switch x := v.(type) {
-	case bool:
-		if x {
-			return 1, true
-		}
-		return 0, true
-	case string:
-		t := strings.ReplaceAll(pyx.Strip(x), "_", "")
-		n, err := strconv.ParseInt(t, 10, 64)
-		return n, err == nil && !strings.Contains(pyx.Strip(x), "__")
-	case json.Number:
-		if n, err := x.Int64(); err == nil {
-			return n, true
-		}
-		f, err := x.Float64()
-		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-			return 0, false
-		}
-		return int64(math.Trunc(f)), true
-	case float64:
-		if math.IsInf(x, 0) || math.IsNaN(x) {
-			return 0, false
-		}
-		return int64(math.Trunc(x)), true
-	}
-	return 0, false
-}
-
 // Result = kết quả verify(): tài khoản AppManager + tên người dùng Home OS.
 type Result struct{ Account, User string }
 
@@ -202,8 +169,8 @@ func (l *Link) Verify(ticket string) (*Result, error) {
 	iatV, ok1 := data.Get("iat")
 	expV, ok2 := data.Get("exp")
 	nonceV, ok3 := data.Get("nonce")
-	iat, ok4 := pyInt(iatV)
-	exp, ok5 := pyInt(expV)
+	iat, ok4 := pyx.Int(iatV)
+	exp, ok5 := pyx.Int(expV)
 	if !(ok1 && ok2 && ok3 && ok4 && ok5) {
 		return nil, &Error{Msg: "Incomplete ticket"}
 	}

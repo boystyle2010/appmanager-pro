@@ -9,6 +9,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/notify"
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
+	"github.com/boystyle2010/appmanager-pro/go/internal/servers"
 )
 
 // ---- Thông báo (app/main.py mục "Thông báo"; kênh Web Push / Email gửi thật ở bước 3.3)
@@ -166,4 +167,8 @@ func (s *Server) notifyJobs() {
 	})
 	s.sched.Add("notify_disk", sched.Interval{D: notify.DiskEvery}, now.Add(notify.DiskFirst), func(context.Context) { s.notify.CheckDisk() })
 	s.sched.Add("notify_flush", sched.Interval{D: notify.FlushEvery}, time.Time{}, func(context.Context) { s.notify.FlushDeferred() })
+	// Máy phụ (0.21): báo khi mất kết nối / kết nối lại
+	s.sched.Add("servers_watch", sched.Interval{D: servers.WatchEvery}, now.Add(servers.WatchFirst), func(ctx context.Context) {
+		s.servers.WatchOnce(ctx)
+	})
 }

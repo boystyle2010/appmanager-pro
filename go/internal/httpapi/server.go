@@ -13,17 +13,21 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
+	"github.com/boystyle2010/appmanager-pro/go/internal/cfgbak"
 	"github.com/boystyle2010/appmanager-pro/go/internal/config"
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/homeos"
 	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
+	"github.com/boystyle2010/appmanager-pro/go/internal/jobs"
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/netx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/notify"
 	"github.com/boystyle2010/appmanager-pro/go/internal/oidc"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
+	"github.com/boystyle2010/appmanager-pro/go/internal/servers"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
 	"github.com/boystyle2010/appmanager-pro/go/internal/webpush"
 )
@@ -57,7 +61,10 @@ type Server struct {
 	notify    *notify.Notifier
 	webpush   *webpush.Store
 	oidc      *oidc.Service
+	cfgbak    *cfgbak.Service
 	homeos    *homeos.Link
+	servers   *servers.Service
+	jobs      *jobs.Store
 }
 
 // New dựng máy chủ HTTP.
@@ -92,7 +99,12 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	db.HistoryHook = s.notify.OnHistory
 	s.webpush = webpush.New(d, s.net)
 	s.oidc = oidc.New(d, s.net)
+	s.cfgbak = cfgbak.New(d, cfg.DataDir)
 	s.homeos = homeos.New(d)
+	s.servers = servers.New(d, s.net)
+	s.servers.Notify = func(ev, title, body string, data jsonx.Ordered) { s.notify.Notify(ev, title, body, data) }
+	s.servers.Tr = s.notify.Tr
+	s.jobs = jobs.New()
 	s.checker.OnChecked = s.onChecked
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
@@ -103,6 +115,8 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.notifyRoutes()
 	s.webpushRoutes()
 	s.ssoRoutes()
+	s.configRoutes()
+	s.serverRoutes()
 	s.wsRoutes()
 	return s, nil
 }

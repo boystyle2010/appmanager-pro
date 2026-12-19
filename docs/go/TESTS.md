@@ -214,6 +214,9 @@ Còn thiếu: S-oidc-35 (Keycloak thật), S-hos-21 (Home OS thật), ES256 qua 
 | B-cfg-28 | `.ampbak` do Python tạo → Go mở / khôi phục; Go tạo → Python mở | | X, MỚI |
 | B-cfg-29 | mọi khoá trong `SETTING_SECTIONS` có mặt; khoá mới thêm ở Go cũng phải có | | MỚI |
 
+Đã có (bước 3.5): `tests/parity/t_b_config.py` (B-cfg-01…22), `cross/x_config.py` (X-cfg-01…05 = B-cfg-28),
+`go test ./internal/cfgbak` (so `decrypt` / `encrypt` / `summary` với Python thật).
+
 ### M — Nhiều máy chủ
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

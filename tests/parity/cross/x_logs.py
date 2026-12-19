@@ -55,7 +55,11 @@ try:
     for i, q in enumerate([{}, {"container": "a"}, {"hours": "1"}, {"hours": "-5", "container": "b"}, {"hours": "1_0"}, {"hours": "z"}]):
         rp, rg = c.get("/api/system/history", params=q), cg.get("/api/system/history", params=q)
         same(f"X-his-{i}", f"history {q}", (rp.status_code, rp.text), (rg.status_code, rg.text))
-    rp, rg = c.get("/api/system/storage"), cg.get("/api/system/storage")
+    for _ in range(3):  # trạng thái Docker thật có thể đổi giữa 2 lần gọi (container khác vừa dừng / xoá) → thử lại
+        rp, rg = c.get("/api/system/storage"), cg.get("/api/system/storage")
+        if (rp.status_code, rp.text) == (rg.status_code, rg.text):
+            break
+        time.sleep(2)
     same("X-sto-1", "storage identical", (rp.status_code, rp.text), (rg.status_code, rg.text))
 
     # WebSocket: chữ nhận được + mã đóng

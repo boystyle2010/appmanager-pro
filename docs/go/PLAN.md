@@ -129,7 +129,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
   mọi kênh HTTP (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Apprise).
 - [x] 3.3 Kênh còn lại: Email SMTP + Web Push (VAPID / RFC 8291, `/api/notify/webpush*`) — các kênh HTTP khác đã xong ở 3.2.
 - [x] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
-- [ ] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
+- [x] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
 - [ ] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs.
 - [ ] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
 - [ ] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
@@ -184,6 +184,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-13 | `scheduler.run_auto_update_job` | `app_prefs.policy` hỏng (không phải JSON object) → `ValueError` dừng CẢ vòng tự cập nhật mỗi 5 phút, mọi app khác không được cập nhật | App đó dùng quy tắc mặc định, các app khác vẫn chạy | Một quy tắc hỏng không chặn tự cập nhật của cả máy |
 | FIX-14 | `app/main.py` `GET /api/history/{id}/log` | id rất lớn (> 2^63) → 500 (`OverflowError` của sqlite3) | 404 "Not found" | Không lộ lỗi 500 |
 | FIX-15 | `app/core/oidc.py` (`discover`, `_check_signature`, `_check_claims`, `finish`) | dữ liệu nhà cung cấp sai kiểu → 500 (AttributeError / ValueError / TypeError): header / payload id_token không phải object, `keys` của JWKS không phải danh sách hoặc có phần tử không phải object, `issuer` / `iss` không phải chuỗi, `exp` / `iat` không đổi được ra số, nonce / state có ký tự ngoài ASCII (`compare_digest`), phản hồi token không phải object, `id_token` không phải chuỗi | Câu lỗi SSO dễ hiểu tương ứng (redirect `/login?sso_error=…`, có nhật ký); khoá JWKS hỏng thì bỏ qua, thử khoá kế tiếp | Nhà cung cấp cấu hình sai không làm trang lỗi 500 |
+| FIX-16 | `app/core/config_backup.py` (`decrypt`, `summary`, `restore`) | file `.ampbak` sửa tay sai kiểu → 500: `version` không phải số, `kdf` không phải object, thiếu `n` / `r` / `p`, `r` / `p` âm, nonce > 12 byte, phần tử trong tóm tắt không phải object | 400 với câu lỗi tương ứng ("This is not an AppManager configuration backup", "Unsupported encryption…", "Wrong password, or the file was damaged / changed"); tóm tắt coi phần tử hỏng là object rỗng | File hỏng không làm trang lỗi 500 |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -399,3 +400,19 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   Authentik / Authelia / Google thật (sandbox không ra mạng; S-oidc-35), vé do Home OS thật ký (S-hos-21), HTTP issuer
   (proxy giả chỉ có HTTPS — phần ES256 qua HTTP nằm trong test đơn vị).
   Tiếp theo: **đợt 3 / bước 3.5**.
+- 2026-12-19 — **bước 3.5 xong**: sao lưu / khôi phục cấu hình (`internal/cfgbak`: `cfgbak.go` thu thập theo phần (bảng users giữ
+  thứ tự cột như `dict(sqlite3.Row)`, `SELECT *` của app_prefs), mã hoá scrypt N=2^15 r=8 p=1 (`x/crypto/scrypt`) +
+  AES-256-GCM (`crypto/cipher`), AAD = `json.dumps(header, sort_keys=True, separators=(",", ":"))` dựng lại giống từng byte kể
+  cả khoá lạ / số thực / chữ ngoài ASCII (số viết lại như Python: `1.0`, `1e2` → `100.0`, `-0` → `0`), file JSON thụt 1 dấu cách
+  như `json.dumps(indent=1)`, kiểm tham số scrypt như OpenSSL (n luỹ thừa 2, n < 2^(16r), bộ nhớ ≤ 256 MiB → "Wrong password…"),
+  base64 dễ dãi như `b64decode`; `restore.go` tóm tắt, kiểm Quản trị hoạt động / tên trùng, tự lưu bản hiện tại (0600, giữ 5),
+  ghi trong 1 giao dịch). Route `GET /api/config/sections`, `POST /api/config/export|inspect|restore`,
+  `GET /api/config/safety/{name}` (`config_api.go`; sau khôi phục: tài khoản registry → Docker, lịch chạy, bộ đệm SSO,
+  `signed_out`). Gói `pyx` thêm `Int` (int() của Python) + `B64Decode`. Sửa luôn: FIX-16. Test: `go test ./internal/cfgbak`
+  (46 file thử so với `decrypt` Python thật — file Go mở ở Python, file Python mở ở Go, phần đầu lạ, mọi lỗi; bố cục file;
+  `summary` trên dữ liệu lạ). Hộp đen `t_b_config.py` 34/34 cả 2 bản (máy A đủ cấu hình → máy B mới: 2FA + chống dùng lại
+  mã, vai trò, Token, SSO, registry → `docker-config/config.json`, quy tắc, cài đặt, bản tự lưu, file không có Quản trị
+  dựng bằng `config_backup.encrypt`, quyền). `cross/x_config.py` 7/7 (cùng thư mục dữ liệu → `/api/config/sections` giống từng
+  byte; file Python → khôi phục ở Go và ngược lại; bản tự lưu của bản này mở ở bản kia). Gài lỗi 14 chỗ → đều bị bắt.
+  Chưa test: file `.ampbak` thật từ máy của chủ repo; armv7.
+  Tiếp theo: **đợt 3 / bước 3.6**.
