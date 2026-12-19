@@ -94,6 +94,8 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	srv.Start(ctx) // lịch: kiểm tra bản mới định kỳ, tự cập nhật, lấy mẫu CPU/RAM, dọn SSD…
+	defer srv.Stop()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 	select {

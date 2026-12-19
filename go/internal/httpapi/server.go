@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
 	"github.com/boystyle2010/appmanager-pro/go/internal/netx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
+	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
 )
 
@@ -43,6 +45,11 @@ type Server struct {
 	checker *registry.Checker
 	// CheckRunning = is_check_running() (kiểm tra bản mới đang chạy) — gắn ở bước 2.2.
 	CheckRunning func() bool
+	sched        *sched.Scheduler
+	// UpdateApp = update_app_stream(name, mode) cho tự cập nhật theo lịch — gắn ở bước 4.2 / 4.4.
+	UpdateApp func(ctx context.Context, name, mode string)
+	// AutoPrune = run_auto_prune_job (dọn SSD theo lịch) — gắn ở bước 3.8.
+	AutoPrune func(ctx context.Context)
 	// OnSecurity: sự kiện bảo mật (IP bị khoá…) cho thông báo — gắn ở đợt 3 (notify).
 	OnSecurity func(key string, data map[string]any)
 }
@@ -74,6 +81,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	}
 	s.checker = registry.New(d, s.net, s.apps)
 	s.CheckRunning = s.checker.IsCheckRunning
+	s.sched = sched.New()
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
 		fwd = "127.0.0.1,::1"
@@ -134,6 +142,10 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/system/api-cache/clear", s.apiNetCacheClear)
 	m.HandleFunc("POST /api/system/registry-logins", s.apiRegistryLoginSave)
 	m.HandleFunc("POST /api/system/registry-logins/delete", s.apiRegistryLoginDelete)
+	// Cài đặt chung + Lịch sử (settings_api.go)
+	m.HandleFunc("GET /api/settings", s.apiGetSettings)
+	m.HandleFunc("POST /api/settings", s.apiSaveSettings)
+	m.HandleFunc("GET /api/history/{history_id}/log", s.apiUpdateLog)
 	// Log, lịch sử tài nguyên, dung lượng (logs_system.go)
 	m.HandleFunc("GET /api/apps/{container_name}/logs", s.apiAppLogs)
 	m.HandleFunc("GET /api/apps/{container_name}/logs/download", s.apiAppLogsDownload)
@@ -246,11 +258,39 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 		slog.Error("json encode", "err", err)
 		code, buf = http.StatusInternalServerError, *bytes.NewBufferString(`{"detail":"Internal Server Error"}` + "\n")
 	}
-	b := bytes.TrimRight(buf.Bytes(), "\n")
+	b := unescapeLineSep(bytes.TrimRight(buf.Bytes(), "\n"))
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Length", itoa(len(b)))
 	w.WriteHeader(code)
 	w.Write(b)
+}
+
+// unescapeLineSep: encoding/json luôn viết U+2028 / U+2029 thành \u2028 / \u2029,
+// json.dumps(ensure_ascii=False) của Starlette để nguyên ký tự → trả lại ký tự thật.
+// Duyệt theo cặp escape để không đụng chuỗi "\\u2028" (dấu \ thật + chữ u2028).
+func unescapeLineSep(b []byte) []byte {
+	if !bytes.Contains(b, []byte(`\u202`)) {
+		return b
+	}
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' || i+1 >= len(b) {
+			out = append(out, b[i])
+			continue
+		}
+		if b[i+1] == 'u' && i+5 < len(b) && string(b[i+2:i+5]) == "202" && (b[i+5] == '8' || b[i+5] == '9') {
+			if b[i+5] == '8' {
+				out = append(out, "\u2028"...)
+			} else {
+				out = append(out, "\u2029"...)
+			}
+			i += 5
+			continue
+		}
+		out = append(out, b[i], b[i+1])
+		i++
+	}
+	return out
 }
 
 // errorJSON = HTTPException(status_code, detail).

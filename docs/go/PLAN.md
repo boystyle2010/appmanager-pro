@@ -124,7 +124,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 2.3 Tag / kênh / biến thể / semver, `/versions`, `/channel-preview`, `/image-tags`, changelog GitHub, lọc checksum.
 - [x] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
 ### Đợt 3 — Tính năng phụ
-- [ ] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
+- [x] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
 - [ ] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat).
 - [ ] 3.3 9 kênh còn lại (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Email SMTP, Apprise, Web Push) + VAPID / RFC 8291.
 - [ ] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
@@ -180,6 +180,8 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-10 | `update_policy.parse` | `app_prefs.policy` là JSON nhưng không phải object (vd `[]`) → `normalize` lỗi AttributeError → `/api/apps` trả 500 cho MỌI app | không phải object → quy tắc mặc định | Không thấy khác (giá trị hợp lệ) |
 | FIX-11 | `/api/health` | gọi `list_all_apps(False)` (không đọc bộ đệm) → `updates` luôn `[]`, `apps.updates` luôn 0, `last_checked` luôn "" dù tài liệu nói "apps that have an update" | đọc bộ đệm: trả đúng app có bản mới | Uptime Kuma / Home Assistant thấy app có bản mới |
 | FIX-12 | `app/main.py` `/ws/logs/{id}` (docker-py `_stream_raw_result(chunk_size=1)`) | Container chạy với TTY (`-t`, `tty: true`): log trực tiếp đọc TỪNG BYTE, mỗi byte gửi 1 tin WebSocket và giải mã riêng → chữ có dấu / ký tự ngoài ASCII thành `��`, rất nhiều tin nhỏ | Đọc theo khối 16 KB, không cắt giữa ký tự UTF-8 | Log trực tiếp của app chạy TTY hiện đúng tiếng Việt / emoji; nhẹ hơn |
+| FIX-13 | `scheduler.run_auto_update_job` | `app_prefs.policy` hỏng (không phải JSON object) → `ValueError` dừng CẢ vòng tự cập nhật mỗi 5 phút, mọi app khác không được cập nhật | App đó dùng quy tắc mặc định, các app khác vẫn chạy | Một quy tắc hỏng không chặn tự cập nhật của cả máy |
+| FIX-14 | `app/main.py` `GET /api/history/{id}/log` | id rất lớn (> 2^63) → 500 (`OverflowError` của sqlite3) | 404 "Not found" | Không lộ lỗi 500 |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -300,4 +302,23 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   đoạn UTF-8 hỏng dài nhất, splitlines chỉ \n \r, chữ Unicode không phải \w, bỏ kiểm Origin WebSocket, tail 100, kẹp 24 giờ,
   tải về giữ mã màu, bỏ dòng tiếp nối Traceback) → đều bị bắt (kẹp 24 giờ lúc đầu sống sót → thêm mẫu 100 giờ trước).
   Lưu ý: Docker (json-file) tự đổi byte UTF-8 hỏng thành U+FFFD trước khi AppManager đọc → phần "replace" chỉ test bằng unit.
-  Tiếp theo: **đợt 3 / bước 3.1**.
+  Tiếp theo: đợt 3 / bước 3.1.
+- Phiên 9 (2026-12-19) — **bước 3.1 xong**: gói `sched` (= APScheduler 3 với mặc định của AppManager: `IntervalTrigger` lần đầu
+  sau 1 chu kỳ, `CronTrigger` giờ máy — gồm đúng lúc này, giờ không tồn tại khi đổi giờ mùa hè → cùng thời điểm (02:30 →
+  03:30), giờ lặp → lần đầu; trễ > 1 s bỏ lượt, 1 phiên bản / job, thay job cùng id). Job: `periodic_check` (1–168 giờ),
+  `auto_update_job` (5 phút, `due_today` + `last_auto`; phần cập nhật thật gắn `Server.UpdateApp` ở đợt 4),
+  `resource_sampler` (5 phút, xoá mẫu > 7 ngày), `auto_prune_job` (ngày / tuần / tháng, giờ hỏng → 04:00; hành động dọn
+  gắn `Server.AutoPrune` ở 3.8), kiểm tra lúc khởi động (sau 4 s: AppManager rồi tất cả nếu bộ đệm trống / > 1 giờ / giờ
+  không múi). Route: `GET/POST /api/settings` (kẹp / mặc định / HH:MM / int lax giống Pydantic, `auto_prune_next_run`,
+  ghi nhật ký `settings_saved`, lưu xong đặt lại lịch), `GET /api/history/{id}/log`. `db.PublicSettings` giữ thứ tự khoá
+  như Python. Sửa luôn: FIX-13, FIX-14. Sửa lỗi bản Go phát hiện nhờ test chéo: `encoding/json` luôn viết U+2028 / U+2029
+  thành `\u2028` / `\u2029` còn Starlette để nguyên → `writeJSON` trả lại ký tự thật (ảnh hưởng MỌI API đã chuyển).
+  Test: `t_s_settings.py` 26/26 cả 2 bản (Python 1 ô xfail = FIX-14; 4 ô Docker thật: kiểm tra lúc khởi động),
+  `cross/x_settings.py` 13/13 (GET / POST 8 bộ giá trị gồm 422 / log lịch sử, GIỐNG HỆT từng byte), `go test ./internal/sched`
+  so `CronTrigger` thật của APScheduler (Europe/Berlin, qua 2 lần đổi giờ; lỗi của APScheduler 3 + zoneinfo bỏ qua 1 ngày
+  ngay sau khi đổi giờ mùa hè → bản Go đúng, ghi ALLOWED_DIFF), chạy 1 phiên bản / bỏ lượt trễ / thay job (`-race`).
+  Gài lỗi 4 chỗ (giờ dọn mặc định 03:00, bỏ cờ hằng tháng, ngưỡng bộ đệm cũ 24 giờ, bỏ sửa U+2028) → đều bị bắt (ngưỡng
+  24 giờ chỉ bị bắt khi có Docker). Chưa test hộp đen: `resource_sampler` (5 phút), vòng `auto_update_job` (chưa có bước
+  cập nhật thật). Chưa chuyển: `collect_self_update_result` trong `GET /api/settings` + job `self_update_result`,
+  `compose_snapshot` (đợt 4), `notify_*` (3.2), `servers_watch` (3.6), `vuln_scan` (3.7).
+  Tiếp theo: **đợt 3 / bước 3.2**.

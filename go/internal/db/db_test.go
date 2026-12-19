@@ -1,6 +1,8 @@
 package db
 
 import (
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+
 	"database/sql"
 	"path/filepath"
 	"testing"
@@ -131,7 +133,12 @@ func TestAuditAndHistory(t *testing.T) {
 		t.Fatal("clear")
 	}
 	ps, err := d.PublicSettings()
-	if err != nil || ps["check_interval_hours"] != 6 || ps["has_github_token"] != false || ps["auto_prune_freq"] != "weekly" {
+	if err != nil || pv(ps, "check_interval_hours") != 6 || pv(ps, "has_github_token") != false || pv(ps, "auto_prune_freq") != "weekly" || ps[0].Key != "check_interval_hours" {
 		t.Fatalf("public settings %v %v", ps, err)
 	}
+}
+
+func pv(o jsonx.Ordered, k string) any {
+	v, _ := o.Get(k)
+	return v
 }

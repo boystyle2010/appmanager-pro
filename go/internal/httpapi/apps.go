@@ -64,7 +64,7 @@ func (s *Server) apiApps(w http.ResponseWriter, r *http.Request) {
 	out[3].Val = l.JSON()[3].Val // apps (đã thêm trường)
 	set, _ := s.db.PublicSettings()
 	out = append(out, jsonx.KV{Key: "update_all_excluded", Val: s.updateAllExcluded()},
-		jsonx.KV{Key: "auto_update", Val: jsonx.Ordered{{Key: "enabled", Val: set["auto_update_enabled"]}, {Key: "time", Val: set["auto_update_time"]}}},
+		jsonx.KV{Key: "auto_update", Val: jsonx.Ordered{{Key: "enabled", Val: getv(set, "auto_update_enabled")}, {Key: "time", Val: getv(set, "auto_update_time")}}},
 		jsonx.KV{Key: "app_version", Val: s.cfg.Version}, jsonx.KV{Key: "build", Val: s.BuildID})
 	writeJSON(w, 200, out)
 }
@@ -125,4 +125,9 @@ func (s *Server) appsSummary(r *http.Request) (*AppsSummary, error) {
 		}
 	}
 	return &AppsSummary{Summary: l.Summary, LastChecked: l.LastChecked, Updates: ups}, nil
+}
+
+func getv(o jsonx.Ordered, k string) any {
+	v, _ := o.Get(k)
+	return v
 }

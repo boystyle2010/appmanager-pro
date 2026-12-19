@@ -257,7 +257,11 @@ so từng byte: `cross/x_logs.py`.
 | L-sys-01 | `prune` (images / containers / build cache / volumes), dọn SSD theo lịch (`auto_prune_*`) | | MỚI |
 | L-sys-02 | `/api/system/caches` + `clear` (http / updates (giữ phiên bản + `first_seen`) / resources / sso) | | 42 |
 | L-hist-01 | `/api/history/{id}/log`, Lịch sử đồng thời không lẫn | | 5 |
-| L-set-01 | `GET/POST /api/settings`: mọi khoá, giá trị ngoài giới hạn (vd `check_interval_hours` 0 / 200) bị kẹp như Python, đổi lịch → lịch chạy lại | | MỚI |
+| L-set-01 | `GET/POST /api/settings`: mọi khoá, giá trị ngoài giới hạn (vd `check_interval_hours` 0 / 200) bị kẹp như Python, đổi lịch → lịch chạy lại | | ĐÃ CÓ (`t_s_settings.py` S-set-01…10, S-pr-01…06) |
+| S-his-01…06 | `/api/settings` có Lịch sử 30 dòng (khoá, `has_log`), `/api/history/{id}/log` (khoá, 404, 422 `path.history_id`, id rất lớn → 404 = FIX-14) | như Python | MỚI (`t_s_settings.py`) |
+| S-start-01…04 | Docker thật: kiểm tra lúc khởi động khi bộ đệm trống / cũ > 1 giờ / giờ không múi; bộ đệm mới → không kiểm tra | như Python | MỚI |
+| X-set / X-his | hai bản cùng lúc: GET + POST 8 bộ giá trị (cả 422) + log lịch sử (có U+2028) giống hệt từng byte | | MỚI (`cross/x_settings.py`) |
+| unit | `go test ./internal/sched`: `CronTrigger` so APScheduler thật (đổi giờ mùa hè / đông), `IntervalTrigger`, 1 phiên bản, bỏ lượt trễ, thay job | | MỚI |
 
 ### V — Quét lỗ hổng
 | Mã | Trường hợp | Mong đợi | Có sẵn |

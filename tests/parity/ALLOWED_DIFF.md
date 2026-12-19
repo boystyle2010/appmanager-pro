@@ -20,7 +20,10 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | — | câu lỗi mạng trong `update_cache.error` / `changelog_error` (`str(exc)[:180]`, "GitHub fetch error: …", "Cannot reach …") | câu của httpx | câu của `net/http` Go (lỗi HTTP / giới hạn / mã trạng thái thì giống hệt) |
 | — | `User-Agent` gửi ra ngoài (trừ GitHub: cả hai `AppManager-Pro/0.4.0`) | `python-httpx/…` | `AppManager-Pro` |
 | — | số trong tag dài > 18 chữ số (`99999999999999999999.1`) | so như số nguyên lớn | giữ ở MaxInt (vẫn nhận ra là tag phiên bản) |
-| — | chưa chuyển (đợt 3): kiểm tra tất cả lúc khởi động / theo lịch (3.1), thông báo bản mới sau khi kiểm tra (3.2) | có | chưa (gắn `Checker.OnChecked`) |
+| — | chưa chuyển (bước 3.2): thông báo bản mới sau khi kiểm tra | có | chưa (gắn `Checker.OnChecked`) |
 | FIX-12 | `/ws/logs/{id}` của container TTY | mỗi byte 1 tin, ký tự ngoài ASCII thành `��` | khối ≤ 16 KB, không cắt giữa ký tự UTF-8 (nối các tin lại thì giống hệt với chữ ASCII) |
 | — | `/ws/logs/{id}` container không có / lỗi Docker: phần sau "[AppManager Pro] Stream closed: " | câu của docker-py (`404 Client Error for http+docker://…`) | câu của client Go (`not found: No such container: …`) |
-| — | chưa chuyển (bước 3.1): lấy mẫu CPU/RAM 5 phút vào `resource_samples` | có | chưa (API đọc `/api/system/history` đã có) |
+| FIX-13 | `auto_update_job`: `app_prefs.policy` hỏng | dừng cả vòng tự cập nhật | app đó dùng quy tắc mặc định |
+| FIX-14 | `GET /api/history/{id}/log` id > 2^63 | 500 | 404 "Not found" |
+| — | lịch `CronTrigger` ngay sau khi đổi sang giờ mùa hè (vd tuần / ngày đầu tiên sau 29/03 ở Europe/Berlin) | APScheduler 3 + zoneinfo bỏ qua 1 lượt (lỗi của APScheduler) | đúng lượt kế tiếp |
+| — | chưa chuyển: `GET /api/settings` gọi `collect_self_update_result` + job `self_update_result` / `compose_snapshot` (đợt 4), `notify_*` (3.2), `servers_watch` (3.6), `vuln_scan` (3.7); tự cập nhật theo lịch chỉ chọn app, chưa cập nhật (đợt 4); dọn SSD theo lịch chỉ có lịch (3.8) | có | chưa |

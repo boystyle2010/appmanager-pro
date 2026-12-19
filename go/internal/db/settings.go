@@ -1,6 +1,8 @@
 package db
 
 import (
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+
 	"database/sql"
 	"errors"
 	"fmt"
@@ -50,32 +52,38 @@ func (d *DB) settingInt(key string, def int) (int, error) {
 	return n, nil
 }
 
-// PublicSettings = get_public_settings() (thứ tự khoá như Python).
-func (d *DB) PublicSettings() (map[string]any, error) {
-	out := map[string]any{}
-	ints := []struct {
-		k   string
-		def int
-	}{{"check_interval_hours", 6}, {"health_wait_seconds", 25}, {"auto_prune_weekday", 6},
-		{"backup_max_mb", 2048}, {"backup_file_max_mb", 50}, {"backup_keep", 3}}
-	for _, it := range ints {
-		n, err := d.settingInt(it.k, it.def)
-		if err != nil {
-			return nil, err
+// PublicSettings = get_public_settings() (thứ tự khoá như Python). Số trong setting hỏng → lỗi (Python: ValueError → 500).
+func (d *DB) PublicSettings() (jsonx.Ordered, error) {
+	out := jsonx.Ordered{}
+	add := func(k string, v any) { out = append(out, jsonx.KV{Key: k, Val: v}) }
+	var err error
+	intOf := func(k string, def int) int {
+		n, e := d.settingInt(k, def)
+		if e != nil && err == nil {
+			err = e
 		}
-		out[it.k] = n
+		return n
 	}
-	out["auto_update_enabled"] = d.settingBool("auto_update_enabled", "false")
-	out["auto_update_time"] = d.GetSetting("auto_update_time", "03:30")
-	out["prune_old_images"] = d.settingBool("prune_old_images", "true")
-	out["auto_rollback"] = d.settingBool("auto_rollback", "true")
-	out["auto_prune_enabled"] = d.settingBool("auto_prune_enabled", "false")
-	out["auto_prune_freq"] = d.GetSetting("auto_prune_freq", "weekly")
-	out["auto_prune_time"] = d.GetSetting("auto_prune_time", "04:00")
-	out["auto_prune_images"] = d.GetSetting("auto_prune_images", "dangling")
-	out["auto_prune_cache"] = d.settingBool("auto_prune_cache", "true")
-	out["auto_prune_last"] = d.GetSetting("auto_prune_last", "")
-	out["backup_before_update"] = d.settingBool("backup_before_update", "true")
-	out["has_github_token"] = strings.TrimSpace(d.GetSetting("github_token", "")) != ""
+	add("check_interval_hours", intOf("check_interval_hours", 6))
+	add("auto_update_enabled", d.settingBool("auto_update_enabled", "false"))
+	add("auto_update_time", d.GetSetting("auto_update_time", "03:30"))
+	add("prune_old_images", d.settingBool("prune_old_images", "true"))
+	add("auto_rollback", d.settingBool("auto_rollback", "true"))
+	add("health_wait_seconds", intOf("health_wait_seconds", 25))
+	add("auto_prune_enabled", d.settingBool("auto_prune_enabled", "false"))
+	add("auto_prune_freq", d.GetSetting("auto_prune_freq", "weekly"))
+	add("auto_prune_weekday", intOf("auto_prune_weekday", 6))
+	add("auto_prune_time", d.GetSetting("auto_prune_time", "04:00"))
+	add("auto_prune_images", d.GetSetting("auto_prune_images", "dangling"))
+	add("auto_prune_cache", d.settingBool("auto_prune_cache", "true"))
+	add("auto_prune_last", d.GetSetting("auto_prune_last", ""))
+	add("backup_before_update", d.settingBool("backup_before_update", "true"))
+	add("backup_max_mb", intOf("backup_max_mb", 2048))
+	add("backup_file_max_mb", intOf("backup_file_max_mb", 50))
+	add("backup_keep", intOf("backup_keep", 3))
+	add("has_github_token", strings.TrimSpace(d.GetSetting("github_token", "")) != "")
+	if err != nil {
+		return nil, err
+	}
 	return out, nil
 }
