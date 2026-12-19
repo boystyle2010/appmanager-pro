@@ -94,7 +94,10 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - `time/tzdata` nhúng vào binary (TZ chạy cả trên image không có tzdata).
 - Lệnh: `amp` (= `amp serve`, `-listen` / `AMP_LISTEN`, mặc định `:8000`), `amp healthcheck [-url]`, `amp version`.
 - Nhánh: phiên Claude Code bị giới hạn push vào nhánh `claude/…` của phiên → code Go nằm ở nhánh đó (chưa vào `main`),
-  chủ repo đổi tên / gộp vào nhánh `go` khi muốn. WebSocket (bước 2.4) và lịch (3.1) chốt khi tới bước đó.
+  chủ repo đổi tên / gộp vào nhánh `go` khi muốn. Lịch (3.1) chốt khi tới bước đó.
+- (bước 2.4) WebSocket: `github.com/coder/websocket` (không phụ thuộc thêm, theo `net/http`, hỗ trợ mã đóng riêng 4401 / 4403).
+  Kiểm Origin vẫn bằng `origin_allowed` của AppManager (thư viện không kiểm lại). Route WebSocket nằm ở mux riêng: GET thường /
+  POST tới `/ws/…` trả 404 như Starlette.
 - (bước 1.6) `/openapi.json` KHÔNG sinh từ bảng route Go: FastAPI tự dựng lược đồ (tên model, `summary`, lỗi 422…), viết lại
   bằng tay vừa dài vừa dễ lệch. Bản Go nhúng ảnh chụp `go/internal/httpapi/apidocs/openapi.json` + `guide.json` (`_API_GUIDE`)
   do `python scripts/gen_openapi.py` sinh (`--check` = chỉ kiểm tra), chỉ thay `info.version`. Đổi API trong `app/main.py`
@@ -119,7 +122,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 2.1 Client Docker (socket): list / inspect / images; `manage_kind()`; danh sách app `/api/apps`, start / stop / restart / kill, `/api/backups` (details → 2.2 vì cần kiểm tra bản mới; logs / stats → 2.4).
 - [x] 2.2 Registry: token, HEAD digest (quota Docker Hub), GHCR / private / `DOCKER_CONFIG`, `net.client()` (cache SQLite, tạm dừng khi 429).
 - [x] 2.3 Tag / kênh / biến thể / semver, `/versions`, `/channel-preview`, `/image-tags`, changelog GitHub, lọc checksum.
-- [ ] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
+- [x] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
 ### Đợt 3 — Tính năng phụ
 - [ ] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
 - [ ] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat).
@@ -176,6 +179,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-09 | `database.create_user` | Tài khoản mới có `session_ver` = 1 → xoá "bob" rồi tạo lại "bob" (có thể là người khác) thì cookie phiên cũ của "bob" lại dùng được, với vai trò mới | `session_ver` khởi đầu = giờ Unix micro giây (cookie cũ không thể trùng; bản Python vẫn đọc được) | Không thấy khác |
 | FIX-10 | `update_policy.parse` | `app_prefs.policy` là JSON nhưng không phải object (vd `[]`) → `normalize` lỗi AttributeError → `/api/apps` trả 500 cho MỌI app | không phải object → quy tắc mặc định | Không thấy khác (giá trị hợp lệ) |
 | FIX-11 | `/api/health` | gọi `list_all_apps(False)` (không đọc bộ đệm) → `updates` luôn `[]`, `apps.updates` luôn 0, `last_checked` luôn "" dù tài liệu nói "apps that have an update" | đọc bộ đệm: trả đúng app có bản mới | Uptime Kuma / Home Assistant thấy app có bản mới |
+| FIX-12 | `app/main.py` `/ws/logs/{id}` (docker-py `_stream_raw_result(chunk_size=1)`) | Container chạy với TTY (`-t`, `tty: true`): log trực tiếp đọc TỪNG BYTE, mỗi byte gửi 1 tin WebSocket và giải mã riêng → chữ có dấu / ký tự ngoài ASCII thành `��`, rất nhiều tin nhỏ | Đọc theo khối 16 KB, không cắt giữa ký tự UTF-8 | Log trực tiếp của app chạy TTY hiện đúng tiếng Việt / emoji; nhẹ hơn |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -277,3 +281,23 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   `go test ./internal/registry` so hàm thuần với Python thật. Gài lỗi 7 chỗ (bỏ HEAD trước, bỏ bộ đệm tag Hub, bỏ tạm dừng
   429, bỏ kiểm tra cùng major, bỏ lọc dòng chỉ có hash, bỏ so config digest, đổi khoá `first_seen`) → đều bị bắt.
   Không thấy lỗi mới của bản Python ở phần này.
+- 2026-12-19 (phiên 8): **bước 2.4 xong → hết đợt 2**. `docker/logs.go` (log: tách khung như docker-py, TTY đọc theo khối;
+  stats / info / df giữ số nguyên lớn), `logs` (= `logs.py`: khoảng / tìm / mức / ANSI / tải luồng ≤ 50 MB; xử lý chữ giống
+  hệt Python: giải mã UTF-8 "replace" theo đoạn hỏng dài nhất, `splitlines`, `lower` (İ, Σ cuối từ), `isspace`, `\b` + re.I
+  Unicode của `re` (ſ = s, ı / İ = i, chữ Unicode là \w)), `monitor` (= `system_monitor.py` + `get_docker_disk_usage`,
+  `round` / `format_bytes` như Python). Route: `/api/apps/{name}/logs` (+ `/download`, ghi nhật ký `logs_download`),
+  `/api/system/history`, `/api/system/storage`, WebSocket `/ws/logs/{id}` (150 dòng cuối + theo dõi, hàng đợi ≤ 2000, lỗi
+  → "[AppManager Pro] Stream closed: …"), `/ws/task-manager` (2 giây / lần); kiểm quyền WebSocket = `verify_websocket_user`
+  (4401 / 4403). Tham số query int theo kiểu lax của Pydantic (`queryInt`: " 1_000.00 " hợp lệ, số rất lớn trả lại nguyên
+  văn). Sửa luôn: FIX-12. Sửa lỗi bản Go phát hiện nhờ test chéo: lỗi 422 trả khoá theo thứ tự chữ cái (map) thay vì
+  `type, loc, msg, input` như FastAPI → `verr` giữ thứ tự (ảnh hưởng mọi lỗi 422 đã chuyển trước đó). Chưa: lấy mẫu CPU/RAM
+  5 phút vào `resource_samples` (lịch, bước 3.1 — bảng + API đọc đã có), `/ws/update*`, `/ws/deploy` (đợt 4).
+  Test Docker thật: `t_l_logs.py` 56/56 cả 2 bản (Python 1 ô xfail = FIX-12; dữ liệu `tests/parity/logfix.py`: container
+  log có lỗi / Traceback / mã màu / Unicode / byte hỏng / `\r` / stderr, container TTY, container tự thoát),
+  `cross/x_logs.py` 41/41 (2 bản cùng lúc: `/logs` 16 bộ lọc + 4 lỗi, thân file tải về, history, storage, chữ nhận qua
+  `/ws/logs` + mã đóng GIỐNG HỆT; task-manager cùng khoá / kiểu / trường cố định), `go test ./internal/logs ./internal/monitor`
+  so ~400 chuỗi (có ngẫu nhiên) với Python thật. Gài lỗi 12 chỗ (bỏ ánh xạ İ/ı, ſ, Σ cuối từ, \x1c–\x1f là khoảng trắng,
+  đoạn UTF-8 hỏng dài nhất, splitlines chỉ \n \r, chữ Unicode không phải \w, bỏ kiểm Origin WebSocket, tail 100, kẹp 24 giờ,
+  tải về giữ mã màu, bỏ dòng tiếp nối Traceback) → đều bị bắt (kẹp 24 giờ lúc đầu sống sót → thêm mẫu 100 giờ trước).
+  Lưu ý: Docker (json-file) tự đổi byte UTF-8 hỏng thành U+FFFD trước khi AppManager đọc → phần "replace" chỉ test bằng unit.
+  Tiếp theo: **đợt 3 / bước 3.1**.

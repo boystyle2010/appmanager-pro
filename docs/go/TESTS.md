@@ -241,14 +241,22 @@ so câu trả lời (bỏ giờ / uptime) VÀ danh sách request ra ngoài.
 | unit | `go test ./internal/registry`: đọc tag ghim / thử nghiệm / kênh, `_same_line` (36×36), `parse_image_ref`, slug GitHub, `strip_checksums`, `summarize_release_notes`, `_older` — so với Python thật | MỚI |
 
 ### L — Log, tài nguyên, hệ thống
+Bước 2.4: container mẫu `ampl-*` trên Docker thật (`tests/parity/logfix.py`). Chạy từng bản: `t_l_logs.py`; hai bản cùng lúc
+so từng byte: `cross/x_logs.py`.
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|
-| L-log-01 | `RANGES` 15m…7d/all, tìm nhiều từ / `-từ`, mức error/warn + khối thụt lề, tối đa 50.000 dòng xem / trả ≤ 5000, tải ≤ 50 MB dạng luồng, ANSI giữ cho giao diện / bỏ khi tìm và tải | | 30 |
-| L-log-02 | `/ws/logs/{id}` trực tiếp, container dừng / bị xoá giữa chừng, nhiều client cùng lúc | | 7, 31 |
-| L-res-01 | mẫu CPU/RAM 5 phút (`resource_samples`), `/ws/task-manager` | | MỚI |
-| L-sys-01 | `/api/system/storage`, `prune` (images / containers / build cache / volumes), dọn SSD theo lịch (`auto_prune_*`) | | MỚI |
+| L-log-01…28 | `/logs`: khoá đúng thứ tự, dấu thời gian, `\r` tách dòng (`splitlines`), stdout + stderr, U+FFFD, mức error (ANSI, Traceback + dòng thụt lề, `[E]`, `ſegfault`, không nhận `éerror`) / warn, tìm nhiều từ / `-từ` không phân biệt hoa thường, bỏ ANSI / OSC khi tìm, Σ cuối từ, `limit` < 50 / 0 / lax / rất lớn / sai (422), range all / sai, thứ tự lỗi (range trước level), tên sai / không có / > 255, `q` trả nguyên văn, TTY, 401 trước 422 | như Python | MỚI (`t_l_logs.py`) |
+| L-dl-01…06 | `/logs/download`: kiểu + tên file theo phút, dòng đầu, bỏ mã màu, `\r` giữ trong dòng, tìm + mức, nhật ký `logs_download`, 400 / 404 không ghi nhật ký | như Python | MỚI |
+| L-his-01…06 | `/api/system/history`: 1 container / tổng theo `ts` (cpu float, mem int), `hours` kẹp 1…168 nhưng trả nguyên văn (cả số rất lớn), 422 | như Python | MỚI |
+| L-sto-01…02 | `/api/system/storage`: khoá, số container = `docker ps -a`, tổng = 4 phần, định dạng | như Python | MỚI |
+| L-ws-01…14 | `/ws/logs`: 150 dòng cuối + giữ mở, không cookie / Origin lạ → 4401, không Origin (không phải trình duyệt) → được, container không có → "Stream closed" + 1000, container thoát → 1000, TTY UTF-8 (FIX-12); `/ws/task-manager`: khoá / kiểu / ≥ 2 khung, số container chạy / tổng, 4401, vai trò Chỉ xem dùng được; GET thường / POST tới `/ws/…` → 404 | như Python | MỚI |
+| X-log / X-dl / X-his / X-sto / X-ws | hai bản cùng lúc: giống hệt từng byte (task-manager: khoá / kiểu / trường cố định) | | MỚI (`cross/x_logs.py`) |
+| unit | `go test ./internal/logs`: giải mã UTF-8 "replace" (300 chuỗi byte ngẫu nhiên), `splitlines`, `lower`, `level_of`, `strip_ansi`, `parse_query`, `_Filter` 12 tổ hợp; `./internal/monitor`: 2 bản `format_bytes`, `round(x, 1)` | như Python | MỚI |
+| L-log-02b | `/ws/logs` nhiều client cùng lúc, container bị xoá giữa chừng | | 7, 31 |
+| L-res-01 | mẫu CPU/RAM 5 phút vào `resource_samples` (lịch — bước 3.1) | | MỚI |
+| L-sys-01 | `prune` (images / containers / build cache / volumes), dọn SSD theo lịch (`auto_prune_*`) | | MỚI |
 | L-sys-02 | `/api/system/caches` + `clear` (http / updates (giữ phiên bản + `first_seen`) / resources / sso) | | 42 |
-| L-hist-01 | `/api/system/history`, `/api/history/{id}/log`, Lịch sử đồng thời không lẫn | | 5 |
+| L-hist-01 | `/api/history/{id}/log`, Lịch sử đồng thời không lẫn | | 5 |
 | L-set-01 | `GET/POST /api/settings`: mọi khoá, giá trị ngoài giới hạn (vd `check_interval_hours` 0 / 200) bị kẹp như Python, đổi lịch → lịch chạy lại | | MỚI |
 
 ### V — Quét lỗ hổng

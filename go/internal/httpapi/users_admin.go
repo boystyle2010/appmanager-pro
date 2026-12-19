@@ -279,14 +279,9 @@ func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	limit := int64(200)
-	if v, ok := queryLast(r, "limit"); ok {
-		n, err := pyInt(v)
-		if err != nil {
-			validationError(w, []any{verr("int_parsing", []any{"query", "limit"}, "Input should be a valid integer, unable to parse string as an integer", v)})
-			return
-		}
-		limit = n
+	limit, _, ok := queryInt(w, r, "limit", 200)
+	if !ok {
+		return
 	}
 	limit = max(1, min(1000, limit))
 	user, _ := queryLast(r, "user")

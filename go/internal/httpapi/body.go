@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -54,8 +56,9 @@ func validationError(w http.ResponseWriter, errs []any) {
 	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"detail": errs})
 }
 
-func verr(typ string, loc []any, msg string, input any) map[string]any {
-	return map[string]any{"type": typ, "loc": loc, "msg": msg, "input": input}
+// verr = một lỗi 422 của pydantic, giữ thứ tự khoá như FastAPI (type, loc, msg, input).
+func verr(typ string, loc []any, msg string, input any) jsonx.Ordered {
+	return jsonx.Ordered{{Key: "type", Val: typ}, {Key: "loc", Val: loc}, {Key: "msg", Val: msg}, {Key: "input", Val: input}}
 }
 
 // readBody đọc và kiểm tra; false = đã trả 422 / 413.
@@ -93,8 +96,8 @@ func readBody(w http.ResponseWriter, r *http.Request, spec []fieldSpec) (body, b
 			pos = se.Offset
 		}
 		// vị trí / câu lỗi của bộ đọc JSON có thể khác bản Python (tests/parity/ALLOWED_DIFF.md)
-		validationError(w, []any{map[string]any{"type": "json_invalid", "loc": []any{"body", pos}, "msg": "JSON decode error",
-			"input": map[string]any{}, "ctx": map[string]any{"error": jsonErrText(err)}}})
+		validationError(w, []any{append(verr("json_invalid", []any{"body", pos}, "JSON decode error", map[string]any{}),
+			jsonx.KV{Key: "ctx", Val: map[string]any{"error": jsonErrText(err)}})})
 		return nil, false
 	}
 	obj, ok := v.(map[string]any)

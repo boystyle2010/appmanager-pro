@@ -21,3 +21,6 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | — | `User-Agent` gửi ra ngoài (trừ GitHub: cả hai `AppManager-Pro/0.4.0`) | `python-httpx/…` | `AppManager-Pro` |
 | — | số trong tag dài > 18 chữ số (`99999999999999999999.1`) | so như số nguyên lớn | giữ ở MaxInt (vẫn nhận ra là tag phiên bản) |
 | — | chưa chuyển (đợt 3): kiểm tra tất cả lúc khởi động / theo lịch (3.1), thông báo bản mới sau khi kiểm tra (3.2) | có | chưa (gắn `Checker.OnChecked`) |
+| FIX-12 | `/ws/logs/{id}` của container TTY | mỗi byte 1 tin, ký tự ngoài ASCII thành `��` | khối ≤ 16 KB, không cắt giữa ký tự UTF-8 (nối các tin lại thì giống hệt với chữ ASCII) |
+| — | `/ws/logs/{id}` container không có / lỗi Docker: phần sau "[AppManager Pro] Stream closed: " | câu của docker-py (`404 Client Error for http+docker://…`) | câu của client Go (`not found: No such container: …`) |
+| — | chưa chuyển (bước 3.1): lấy mẫu CPU/RAM 5 phút vào `resource_samples` | có | chưa (API đọc `/api/system/history` đã có) |

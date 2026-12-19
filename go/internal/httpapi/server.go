@@ -32,6 +32,7 @@ type Server struct {
 	static  *staticFiles
 	BuildID string
 	mux     *http.ServeMux
+	ws      *http.ServeMux // route WebSocket (ws.go)
 	csp     string
 	auth    *auth.Service
 	tokens  *tokens.Store
@@ -79,6 +80,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	}
 	s.fwd = newForwardedTrusted(fwd)
 	s.routes()
+	s.wsRoutes()
 	return s, nil
 }
 
@@ -132,6 +134,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/system/api-cache/clear", s.apiNetCacheClear)
 	m.HandleFunc("POST /api/system/registry-logins", s.apiRegistryLoginSave)
 	m.HandleFunc("POST /api/system/registry-logins/delete", s.apiRegistryLoginDelete)
+	// Log, lịch sử tài nguyên, dung lượng (logs_system.go)
+	m.HandleFunc("GET /api/apps/{container_name}/logs", s.apiAppLogs)
+	m.HandleFunc("GET /api/apps/{container_name}/logs/download", s.apiAppLogsDownload)
+	m.HandleFunc("GET /api/system/history", s.apiResourceHistory)
+	m.HandleFunc("GET /api/system/storage", s.apiSystemStorage)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 
@@ -148,6 +155,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		if hw.api && !s.proxies.OriginAllowed(r) {
 			writeJSON(hw, http.StatusForbidden, map[string]any{"detail": "Cross-site request blocked"})
+			return
+		}
+	}
+	if isWebSocket(r) {
+		if _, pattern := s.ws.Handler(r); pattern != "" {
+			s.ws.ServeHTTP(hw, r)
 			return
 		}
 	}
