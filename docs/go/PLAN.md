@@ -108,7 +108,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 1.2 DB: mở file cũ, migration, settings, audit, lịch sử (đọc).
 - [x] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
 - [x] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
-- [ ] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
+- [x] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
 - [ ] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (sinh từ bảng route Go; so trường với bản Python).
 ### Đợt 2 — Đọc Docker + registry
 - [ ] 2.1 Client Docker (socket): list / inspect / images / logs / events / stats; `manage_kind()`; danh sách app `/api/apps` + details.
@@ -168,6 +168,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-06 | `app/core/auth.py` (`ph.hash/verify`) | Mỗi lần băm Argon2 dùng 64 MB RAM, không giới hạn số lần cùng lúc → nhiều yêu cầu đăng nhập song song có thể làm máy nhỏ hết RAM | Tối đa 2 lần băm cùng lúc, còn lại xếp hàng | Không thấy khác |
 | FIX-07 | `main.py` `/api/auth/2fa/setup` | Tài khoản do SSO tạo vẫn bật được 2FA qua API (giao diện ẩn), nhưng đăng nhập SSO không bao giờ hỏi mã và không tắt được (cần mật khẩu không ai biết) | 400 "This account signs in with SSO — …" | Không thấy khác (giao diện đã ẩn mục này với tài khoản SSO) |
 | FIX-08 | `main.py` `/api/auth/password`, `/2fa/disable`, `/2fa/backup-codes` | Sai mật khẩu / mã 2FA ở đây không tính vào khoá IP → ai có cookie phiên (vd máy bị mượn) dò mật khẩu không giới hạn | Tính như đăng nhập sai (5 lần → khoá IP 15 phút, 429, có báo "IP bị khoá"); IP đang khoá → 429 | Gõ sai mật khẩu cũ 5 lần liền ở Cài đặt → bị khoá 15 phút như đăng nhập |
+| FIX-09 | `database.create_user` | Tài khoản mới có `session_ver` = 1 → xoá "bob" rồi tạo lại "bob" (có thể là người khác) thì cookie phiên cũ của "bob" lại dùng được, với vai trò mới | `session_ver` khởi đầu = giờ Unix micro giây (cookie cũ không thể trùng; bản Python vẫn đọc được) | Không thấy khác |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -207,3 +208,20 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   thu hồi phiên; M11 tắt 2FA không kiểm mật khẩu (lần đầu KHÔNG bắt được → sửa test dùng mã dự phòng hợp lệ + mật khẩu sai);
   M12 tạo mã dự phòng không kiểm mã; M13 bật 2FA không kiểm mã; M14 bỏ khoá IP khi đổi mật khẩu; M15 `RoleAllows` bỏ `$` + cho
   mọi POST (33 lỗi). Chưa làm: gửi thông báo `sec_2fa_off` / `sec_pw_changed` (hook `OnSecurity`, đợt 3). Tiếp theo: **1.5**.
+- 2026-12-19 (phiên 5): **bước 1.5 xong**. `httpapi/users_admin.go`: `/api/users` (+ thêm / sửa vai trò / khoá / đặt lại mật khẩu,
+  thu hồi phiên người bị sửa, tự sửa mình thì giữ đăng nhập), `/api/users/delete`, `/api/audit?limit=&user=` (đọc `limit` như
+  Pydantic: `" 2 "`, `"2.0"`, `"1_0"` được; `"2.5"`, `"1e3"` → 422 `int_parsing`), `sessionOnly` (có header Bearer → 403).
+  `users`: `Public` (thứ tự khoá như Python), `ActiveAdmins`, `ValidateRole`, `MaxUsers`. `jsonx.Ordered` có `MarshalJSON` (giữ thứ
+  tự khoá khi trả JSON). Sửa khác biệt driver: modernc/sqlite tự đổi cột khai báo `TIMESTAMP` (`created_at`, `audit_log.ts`…)
+  thành `time.Time` → `QueryRows` trả lại chuỗi như sqlite3 của Python. Sửa luôn: FIX-09.
+  Bảng quyền tự động `t_r_matrix.py` (R-matrix-01): lấy MỌI route từ `/openapi.json` của một máy chủ Python chạy song song;
+  chưa đăng nhập → mã giống Python; Chỉ xem / Cập nhật ô bị cấm (theo `role_allows`) → 403 đúng câu; ô được phép → không 401/403
+  (GET mọi vai trò + POST của Cập nhật; hết giờ chờ = đã qua kiểm tra quyền); route bản Go chưa có (404) được bỏ qua và đếm
+  (hiện 14 / 119 route đã chuyển). Cột Token thêm ở 1.6, WebSocket (R-matrix-02) khi có WebSocket.
+  Đã test thật: `t_r_users.py` 78/78 cả 2 bản (Python 1 ô xfail = FIX-09), `t_r_matrix.py` Python 380/380 (119 route),
+  Go 36/36 (14 route), `cross/x_users.py` 14/14 (`/api/users` + `/api/audit` GIỐNG HỆT từng byte giữa 2 bản trên cùng dữ liệu,
+  tài khoản / phiên tạo ở bản này dùng ở bản kia, cả 2 chiều), toàn bộ `run.sh` → ALL PASSED (~50 giây).
+  Gài lỗi thử (đều bị bắt, đã trả lại): M16 bỏ "còn ≥ 1 Quản trị"; M17 sửa tài khoản không thu hồi phiên; M18 `/api/users` nhận
+  Token; M19 `requireUser` bỏ kiểm vai trò (bị cả `t_r_users` lẫn bảng quyền bắt); M20 cho tự xoá mình.
+  Lưu ý: lần đầu FIX-09 dùng nano giây → hỏng (số > 2^53 đọc từ cookie JSON bị làm tròn) — test bắt được, đổi sang micro giây.
+  Tiếp theo: **1.6** (API Token, `/api/health`, `/docs`, `/openapi.json`).

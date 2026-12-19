@@ -12,4 +12,5 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | FIX-06 | nhiều lần băm Argon2 cùng lúc | không giới hạn | tối đa 2, còn lại chờ |
 | FIX-07 | `POST /api/auth/2fa/setup` của tài khoản SSO (`auth_source='oidc'`) | 200, lưu khoá chờ | 400 "This account signs in with SSO — …" |
 | FIX-08 | sai mật khẩu / mã ở `/api/auth/password`, `/2fa/disable`, `/2fa/backup-codes` | không tính vào khoá IP | tính như đăng nhập sai; IP đang khoá → 429 |
+| FIX-09 | `session_ver` của tài khoản mới tạo | 1 | giờ Unix micro giây (cookie của tài khoản đã xoá không dùng được cho tài khoản mới cùng tên) |
 | — | 422 `json_invalid`: `loc[1]` (vị trí) và `ctx.error` | câu của `json` Python | câu của `encoding/json` Go (cùng `type` / `msg`) |

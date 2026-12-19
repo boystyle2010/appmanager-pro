@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 // UserCols = _USER_COLS của bản Python.
@@ -35,8 +36,18 @@ func (d *DB) ListUsers() ([]Row, error) {
 }
 
 // CreateUser = create_user().
+// FIX-09: bản Python để session_ver = 1 cho tài khoản mới → xoá "bob" rồi tạo lại "bob" (có thể là người khác) thì cookie
+// phiên CŨ của "bob" (v = 1) lại dùng được, với vai trò mới. Bản Go bắt đầu session_ver bằng giờ Unix tính bằng micro giây (< 2^53 nên đọc lại
+// chính xác từ cookie JSON): cookie cũ không bao giờ trùng. Bản Python đọc được bình thường (chỉ so bằng nhau).
 func (d *DB) CreateUser(username, passwordHash, role, createdBy string) error {
-	_, err := d.Exec("INSERT INTO users (username, password_hash, role, created_by) VALUES (?, ?, ?, ?)", username, passwordHash, role, createdBy)
+	_, err := d.Exec("INSERT INTO users (username, password_hash, role, created_by, session_ver) VALUES (?, ?, ?, ?, ?)",
+		username, passwordHash, role, createdBy, time.Now().UnixMicro())
+	return err
+}
+
+// DeleteUser = delete_user().
+func (d *DB) DeleteUser(username string) error {
+	_, err := d.Exec("DELETE FROM users WHERE username = ?", username)
 	return err
 }
 

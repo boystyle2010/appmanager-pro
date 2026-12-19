@@ -100,6 +100,7 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | R-role-02 | luôn ≥ 1 Quản trị đang hoạt động: hạ / khoá / xoá Quản trị cuối → 400 | | 32 |
 | R-user-01 | thêm tài khoản: trùng tên (mọi kiểu chữ), tên sai regex, `token:` đầu, mật khẩu ngắn, vai trò lạ, quá 50 tài khoản | 400 | 32 |
 | R-user-02 | xoá tài khoản, sửa email / vai trò, `last_login`, `last_ip`, `created_by` | | 32 |
+| R-user-03 | xoá tài khoản rồi tạo lại cùng tên → cookie cũ KHÔNG dùng được | 401 (FIX-09) | MỚI |
 | R-audit-01 | mọi hành động quan trọng ghi audit đúng `user`, `action`, `detail`, IP; `/api/audit?user=` lọc đúng | so danh sách action Python ↔ Go sau cùng một kịch bản | 17, 32, MỚI |
 | R-tok-01 | tạo Token (trả thô 1 lần, lưu SHA-256), quá 25 → 400, hạn dùng, giới hạn IP / CIDR, xoá | | 17 |
 | R-tok-02 | Token sai → tính vào khoá IP như đăng nhập sai | | 17 |

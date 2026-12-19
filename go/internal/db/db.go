@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -273,14 +274,22 @@ func (d *DB) QueryRows(query string, args ...any) ([]Row, error) {
 		r := make(Row, len(cols))
 		for i, c := range cols {
 			v := vals[i]
-			if b, ok := v.([]byte); ok {
-				v = string(b)
+			switch x := v.(type) {
+			case []byte:
+				v = string(x)
+			case time.Time: // driver đổi cột khai báo TIMESTAMP / DATETIME thành giờ; Python (sqlite3) trả nguyên chuỗi
+				v = pyTimestamp(x)
 			}
 			r[c] = v
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// pyTimestamp trả lại chuỗi như SQLite lưu (CURRENT_TIMESTAMP: "2006-01-02 15:04:05", phần lẻ giây nếu có).
+func pyTimestamp(t time.Time) string {
+	return t.Format("2006-01-02 15:04:05.999999999")
 }
 
 // QueryRow1 = fetchone() dạng dict (nil nếu không có).

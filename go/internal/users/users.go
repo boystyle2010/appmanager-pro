@@ -4,8 +4,11 @@ package users
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 )
 
 // UsernameRe = USERNAME_RE: 3–40 ký tự, chữ / số / . _ @ -, bắt đầu bằng chữ hoặc số.
@@ -80,4 +83,77 @@ func DeniedDetail(role string) string {
 		label = role
 	}
 	return "Your account (" + label + ") is not allowed to do this. Ask an administrator."
+}
+
+// MaxUsers = MAX_USERS.
+const MaxUsers = 50
+
+// ErrRole = câu lỗi của validate_role().
+var ErrRole = errors.New("Invalid role")
+
+// ValidateRole = validate_role().
+func ValidateRole(role string) error {
+	if !ValidRole(role) {
+		return ErrRole
+	}
+	return nil
+}
+
+func orDefault(v any, def string) string {
+	if s, ok := v.(string); ok && s != "" {
+		return s
+	}
+	if v != nil {
+		if _, isStr := v.(string); !isStr {
+			return fmt.Sprint(v)
+		}
+	}
+	return def
+}
+
+func truthy(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case int64:
+		return x != 0
+	case float64:
+		return x != 0
+	case string:
+		return x != ""
+	case bool:
+		return x
+	}
+	return true
+}
+
+// Public = public(): thông tin tài khoản trả cho giao diện (không có mã băm / 2FA). Thứ tự khoá như bản Python.
+func Public(u map[string]any) jsonx.Ordered {
+	return jsonx.Ordered{
+		{Key: "username", Val: u["username"]}, {Key: "role", Val: orDefault(u["role"], "admin")},
+		{Key: "disabled", Val: truthy(u["disabled"])}, {Key: "totp_enabled", Val: truthy(u["totp_enabled"])},
+		{Key: "last_login", Val: orDefault(u["last_login"], "")}, {Key: "last_ip", Val: orDefault(u["last_ip"], "")},
+		{Key: "created_by", Val: orDefault(u["created_by"], "")}, {Key: "created_at", Val: pyStr(u["created_at"])},
+		{Key: "auth_source", Val: orDefault(u["auth_source"], "local")}, {Key: "sso_linked", Val: truthy(u["oidc_sub"])},
+		{Key: "email", Val: orDefault(u["email"], "")},
+	}
+}
+
+// pyStr = str(d.get(k) or "").
+func pyStr(v any) string {
+	if !truthy(v) {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// ActiveAdmins = active_admins(): số Quản trị đang hoạt động (trừ tài khoản exclude).
+func ActiveAdmins(list []map[string]any, exclude string) int {
+	n := 0
+	for _, u := range list {
+		if orDefault(u["role"], "admin") == "admin" && !truthy(u["disabled"]) && u["username"] != exclude {
+			n++
+		}
+	}
+	return n
 }

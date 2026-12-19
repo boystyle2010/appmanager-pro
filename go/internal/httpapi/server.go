@@ -74,6 +74,10 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/auth/2fa/disable", s.api2FADisable)
 	m.HandleFunc("POST /api/auth/2fa/backup-codes", s.api2FABackupCodes)
 	m.HandleFunc("POST /api/auth/password", s.apiChangePassword)
+	m.HandleFunc("GET /api/audit", s.apiAudit)
+	m.HandleFunc("GET /api/users", s.apiUsers)
+	m.HandleFunc("POST /api/users", s.apiUserSave)
+	m.HandleFunc("POST /api/users/delete", s.apiUserDelete)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

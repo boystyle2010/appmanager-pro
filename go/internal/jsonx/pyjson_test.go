@@ -1,6 +1,10 @@
 package jsonx
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestDumps(t *testing.T) {
 	cases := []struct {
@@ -23,5 +27,16 @@ func TestDumps(t *testing.T) {
 	}
 	if HTMLSafe(`"<a href='x'>&"`) != `"\u003ca href=\u0027x\u0027\u003e\u0026"` {
 		t.Error("HTMLSafe")
+	}
+}
+
+func TestOrderedMarshalJSON(t *testing.T) {
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf) // như writeJSON của httpapi
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(Ordered{{Key: "z", Val: "z"}, {Key: "a<", Val: []any{1, "é&"}}, {Key: "n", Val: Ordered{{Key: "y", Val: nil}}}})
+	b := strings.TrimSpace(buf.String())
+	if err != nil || b != `{"z":"z","a<":[1,"é&"],"n":{"y":null}}` {
+		t.Fatalf("%s %v", b, err)
 	}
 }

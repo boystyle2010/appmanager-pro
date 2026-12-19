@@ -4,6 +4,8 @@
 package jsonx
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -207,4 +209,29 @@ func PyFloatRepr(f float64) string {
 func HTMLSafe(s string) string {
 	r := strings.NewReplacer("<", `\u003c`, ">", `\u003e`, "&", `\u0026`, "'", `\u0027`)
 	return r.Replace(s)
+}
+
+// MarshalJSON cho encoding/json: giữ thứ tự khoá (như dict Python), không escape HTML (như JSONResponse của Starlette).
+func (o Ordered) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, kv := range o {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		for k, v := range []any{kv.Key, kv.Val} {
+			if k == 1 {
+				buf.WriteByte(':')
+			}
+			var one bytes.Buffer
+			enc := json.NewEncoder(&one)
+			enc.SetEscapeHTML(false)
+			if err := enc.Encode(v); err != nil {
+				return nil, err
+			}
+			buf.Write(bytes.TrimRight(one.Bytes(), "\n"))
+		}
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
 }
