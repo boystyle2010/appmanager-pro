@@ -95,6 +95,11 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - Lệnh: `amp` (= `amp serve`, `-listen` / `AMP_LISTEN`, mặc định `:8000`), `amp healthcheck [-url]`, `amp version`.
 - Nhánh: phiên Claude Code bị giới hạn push vào nhánh `claude/…` của phiên → code Go nằm ở nhánh đó (chưa vào `main`),
   chủ repo đổi tên / gộp vào nhánh `go` khi muốn. WebSocket (bước 2.4) và lịch (3.1) chốt khi tới bước đó.
+- (bước 1.6) `/openapi.json` KHÔNG sinh từ bảng route Go: FastAPI tự dựng lược đồ (tên model, `summary`, lỗi 422…), viết lại
+  bằng tay vừa dài vừa dễ lệch. Bản Go nhúng ảnh chụp `go/internal/httpapi/apidocs/openapi.json` + `guide.json` (`_API_GUIDE`)
+  do `python scripts/gen_openapi.py` sinh (`--check` = chỉ kiểm tra), chỉ thay `info.version`. Đổi API trong `app/main.py`
+  (hoặc FastAPI được nâng) → chạy lại script; `cross/x_docs.py` so từng byte nên ảnh chụp cũ sẽ bị báo. Đợt 5 (bỏ Python):
+  ảnh chụp thành nguồn chính, thêm / đổi API thì sửa tay file JSON (hoặc sinh từ bảng route Go nếu khi đó đáng làm).
 
 ## 4. Các đợt và bước (mỗi bước ≈ 1 phiên; `[ ]` → `[x]` khi xong)
 ### Đợt 0 — Chuẩn bị (không viết code app)
@@ -109,7 +114,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
 - [x] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
 - [x] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
-- [ ] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (sinh từ bảng route Go; so trường với bản Python).
+- [x] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (lược đồ = ảnh chụp sinh từ bản Python — mục 3.6; so từng byte với bản Python).
 ### Đợt 2 — Đọc Docker + registry
 - [ ] 2.1 Client Docker (socket): list / inspect / images / logs / events / stats; `manage_kind()`; danh sách app `/api/apps` + details.
 - [ ] 2.2 Registry: token, HEAD digest (quota Docker Hub), GHCR / private / `DOCKER_CONFIG`, `net.client()` (cache SQLite, tạm dừng khi 429).
@@ -225,3 +230,21 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   Token; M19 `requireUser` bỏ kiểm vai trò (bị cả `t_r_users` lẫn bảng quyền bắt); M20 cho tự xoá mình.
   Lưu ý: lần đầu FIX-09 dùng nano giây → hỏng (số > 2^53 đọc từ cookie JSON bị làm tròn) — test bắt được, đổi sang micro giây.
   Tiếp theo: **1.6** (API Token, `/api/health`, `/docs`, `/openapi.json`).
+- 2026-12-19 (phiên 6): **bước 1.6 xong → hết đợt 1**. `tokens` (gói mới): lưu / đọc setting `api_tokens` giữ nguyên thứ tự khoá
+  và số của bản Python (`jsonx.Loads` có thứ tự + `json.Number`, `jsonx.PyFloat`), `Create` / `Delete` / `Verify` (hằng thời gian
+  so mã băm, hết hạn, giới hạn IP, `ScopeAllows` + `_NEVER` + `_UPDATE_POST` y hệt regex Python), `ParseIPs` / `ParseNetwork`
+  giống `ipaddress.ip_network(strict=False)` (netmask / hostmask, zone, IPv4-mapped, cách viết IPv6 gọn), ghi `last_used` tối đa
+  1 lần / 30 s. `httpapi/auth_tokens.go`: `tokenUser` (= `token_user`: IP đang khoá → 429 + `Retry-After`; sai → 401 +
+  `WWW-Authenticate`, tính vào khoá IP; thiếu quyền → 403), `requireUser` xét Token TRƯỚC cookie (như Python), `/api/tokens`
+  (+ `/delete`; audit `token_create` / `token_delete`, hook `OnSecurity("sec_token_new")`), `/api/health` (Docker chưa có → 
+  `degraded` + `error`, gắn `Server.Apps` ở đợt 2). `body.go` thêm `kInt` (int lax của Pydantic). `httpapi/docs_api.go`:
+  `/openapi.json` (cookie trước, rồi Token), `/docs` (ngôn ngữ ?lang / cookie / Accept-Language, địa chỉ ví dụ theo
+  `FORWARDED_ALLOW_IPS` + `X-Forwarded-Proto` như uvicorn) — xem mục 3.6 về ảnh chụp lược đồ. Không thấy lỗi Python mới (không FIX).
+  Đã test thật: `t_r_tokens.py` 75/75 cả 2 bản, `t_h_docs.py` 17/17 cả 2 bản, `t_r_matrix.py` thêm cột Token read / update / full
+  (ô bị cấm → mã + câu GIỐNG máy Python tham chiếu): Python 671/671 (119 route), Go 89/89 (18 route), `cross/x_docs.py` 21/21
+  (Token chéo 2 chiều, `/api/tokens` giống từng byte, `/openapi.json` + `/docs` giống từng byte ở 8 kiểu request), `go test`
+  (`tokens` so `parse_ips` / `scope_allows` / `min_scope` với Python thật), toàn bộ `run.sh` → ALL PASSED.
+  Gài lỗi thử (đều bị bắt, đã trả lại): M21 bỏ kiểm phạm vi quyền (6 lỗi); M22 bỏ giới hạn IP; M23 Token sai không tính khoá IP;
+  M24 bỏ chặn IP đang khoá; M25 bỏ hạn dùng; M26 `/api/health` coi Token lỗi là đã đăng nhập; M27 `sessionOnly` nhận Token;
+  M28 nhận Token bất kỳ (11 lỗi); M29 `/docs` không cần đăng nhập; M30 tin `X-Forwarded-Proto` từ mọi nơi.
+  Tiếp theo: **đợt 2 / bước 2.1**.

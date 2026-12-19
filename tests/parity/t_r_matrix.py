@@ -7,7 +7,9 @@ Danh sách route lấy từ /openapi.json của một máy chủ bản Python (t
   (đã qua bước kiểm tra quyền, đang làm việc thật, vd gọi Docker / registry);
 - Quản trị: mọi GET không 401 / 403 (POST của Quản trị không gọi để tránh tác dụng phụ: cài Trivy, dọn Docker…).
 Bản Go: route chưa chuyển (404 trong khi bản Python khác 404) được bỏ qua và đếm riêng — danh sách thu hẹp dần qua các đợt.
-Token (R-matrix cột Token) thêm ở bước 1.6; WebSocket (R-matrix-02) khi có WebSocket."""
+Token (bước 1.6, R-matrix-01d/e): Token read / update / full — ô bị cấm (api_tokens.scope_allows, _NEVER, route chỉ cho
+phiên web; /api/auth/me chỉ đọc cookie → 401) → 403 / 401 với ĐÚNG mã + câu báo như bản Python (gọi cùng ô ở máy tham chiếu); ô được phép: GET (và POST của
+quyền Cập nhật) không 401 / 403. POST của Token full không gọi (tác dụng phụ). WebSocket (R-matrix-02) khi có WebSocket."""
 import re
 import sys
 from pathlib import Path
@@ -17,6 +19,7 @@ import httpx
 from lib import IMPL, Server, check, summary
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from app.core.api_tokens import scope_allows  # noqa: E402
 from app.core.users import denied_detail, role_allows  # noqa: E402
 
 PW = "Test-Passw0rd!x"
@@ -35,6 +38,10 @@ def prepare(srv):
         s.headers["X-Forwarded-For"] = f"10.30.0.{i + 1}"
         assert s.post("/api/auth/login", json={"username": name, "password": PW}).status_code == 200
         out[{"oper": "operator", "view": "viewer"}[name]] = s
+    for scope in ("read", "update", "full"):
+        r = c.post("/api/tokens", json={"name": scope, "scope": scope})
+        assert r.status_code == 200, r.text
+        out["token:" + scope] = srv.client(headers={"Authorization": "Bearer " + r.json()["token"]})
     return out
 
 
@@ -96,6 +103,22 @@ for role in ("viewer", "operator", "admin"):
         else:
             r = req(c, m, path, 10)
             check("R-matrix-01c", f"{role} {m} {p} denied → 403", r.status_code == 403 and r.json() == {"detail": denied_detail(role)}, f"{r.status_code} {r.text[:120]}")
+for scope in ("read", "update", "full"):
+    c, cref = sess["token:" + scope], ref_sessions["token:" + scope]
+    for m, p in ported:
+        if (m, p) in public:
+            continue
+        path = fill(p)
+        if scope_allows(scope, m, path):
+            if m != "GET" and not (scope == "update" and m == "POST"):
+                continue  # POST của Token full: không gọi (tác dụng phụ)
+            st = call(c, m, path)
+            check("R-matrix-01d", f"token {scope} {m} {p} allowed → not 401/403", st not in (401, 403), f"got {st}")
+        else:
+            r = req(c, m, path, 10)
+            want = req(cref, m, path, 10) if srv is not ref else r
+            check("R-matrix-01e", f"token {scope} {m} {p} denied → like Python", r.status_code in (401, 403)
+                  and r.status_code == want.status_code and r.json() == want.json(), f"{r.status_code} {r.text[:120]} / python {want.status_code} {want.text[:120]}")
 print(f"info: {len(ported)} routes checked, {len(skipped)} not ported to this implementation yet")
 if srv is not ref:
     srv.destroy()

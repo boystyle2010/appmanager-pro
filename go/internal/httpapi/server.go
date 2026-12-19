@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
@@ -14,6 +15,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
+	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
 )
 
 // Server giữ mọi thứ các handler cần.
@@ -28,6 +30,10 @@ type Server struct {
 	mux     *http.ServeMux
 	csp     string
 	auth    *auth.Service
+	tokens  *tokens.Store
+	fwd     *forwardedTrusted
+	// Apps: tóm tắt app cho /api/health — gắn ở đợt 2 (Docker).
+	Apps func() (*AppsSummary, error)
 	// OnSecurity: sự kiện bảo mật (IP bị khoá…) cho thông báo — gắn ở đợt 3 (notify).
 	OnSecurity func(key string, data map[string]any)
 }
@@ -42,7 +48,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.tpl.Globals["build"] = s.BuildID
 	s.tpl.Globals["languages"] = jinja.Func(func([]any, map[string]any) (any, error) { return s.langs.LanguagesValue(), nil })
 	// Nạp sẵn template: lỗi cú pháp lộ ra lúc khởi động chứ không phải lúc người dùng mở trang
-	for _, name := range []string{"index.html", "auth.html"} {
+	for _, name := range []string{"index.html", "auth.html", "api_docs.html"} {
 		if _, err := s.tpl.Get(name); err != nil {
 			return nil, err
 		}
@@ -50,6 +56,12 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.static = newStaticFiles(cfg.WebDir+"/static", cfg.AssetsDir, s.BuildID)
 	s.csp = buildCSP(cfg.EmbedOrigins)
 	s.auth = auth.New(d, s.proxies)
+	s.tokens = tokens.New(d)
+	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
+	if !ok {
+		fwd = "127.0.0.1,::1"
+	}
+	s.fwd = newForwardedTrusted(fwd)
 	s.routes()
 	return s, nil
 }
@@ -78,6 +90,14 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/users", s.apiUsers)
 	m.HandleFunc("POST /api/users", s.apiUserSave)
 	m.HandleFunc("POST /api/users/delete", s.apiUserDelete)
+	// API Token + health (auth_tokens.go)
+	m.HandleFunc("GET /api/tokens", s.apiTokensList)
+	m.HandleFunc("POST /api/tokens", s.apiTokensCreate)
+	m.HandleFunc("POST /api/tokens/delete", s.apiTokensDelete)
+	m.HandleFunc("GET /api/health", s.apiHealth)
+	// Tài liệu API (docs_api.go)
+	m.HandleFunc("GET /openapi.json", s.openapiHandler)
+	m.HandleFunc("GET /docs", s.apiDocsPage)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

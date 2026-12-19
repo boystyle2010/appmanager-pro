@@ -1,0 +1,128 @@
+[
+ [
+  "GET",
+  "/api/health",
+  "Health check. Without a token: {\"status\": \"ok\"}. With a token: version, app counts and apps that have an update.",
+  "Kiểm tra tình trạng. Không token: {\"status\": \"ok\"}. Có token: phiên bản, số app và các app có bản mới.",
+  ""
+ ],
+ [
+  "GET",
+  "/api/apps",
+  "All apps with status, current / latest version and whether an update is available.",
+  "Mọi app: trạng thái, phiên bản hiện tại / mới nhất, có bản cập nhật hay không.",
+  ""
+ ],
+ [
+  "GET",
+  "/api/apps/{container_name}/details",
+  "One app in detail (image, ports, mounts, changelog).",
+  "Chi tiết một app (image, cổng, thư mục, changelog).",
+  ""
+ ],
+ [
+  "GET",
+  "/api/apps/{container_name}/versions",
+  "Versions you can switch to for one app.",
+  "Các phiên bản có thể chuyển sang của một app.",
+  ""
+ ],
+ [
+  "POST",
+  "/api/updates/check",
+  "Check every app for new versions now.",
+  "Kiểm tra bản mới cho mọi app ngay.",
+  ""
+ ],
+ [
+  "POST",
+  "/api/apps/{container_name}/check",
+  "Check one app for a new version now.",
+  "Kiểm tra bản mới cho một app ngay.",
+  ""
+ ],
+ [
+  "POST",
+  "/api/apps/{container_name}/update",
+  "Update one app in the background (health check + automatic rollback). Returns a job; optional body selects a version from /versions.",
+  "Cập nhật một app (chạy nền, có kiểm tra sức khoẻ + tự quay lại). Trả về mã việc; body tuỳ chọn để chọn phiên bản trong /versions.",
+  "{\"tag\": \"\"}"
+ ],
+ [
+  "POST",
+  "/api/update-all",
+  "Update every app that has an update (except apps excluded from Update All), in the background.",
+  "Cập nhật mọi app có bản mới (trừ app đã loại khỏi Update All), chạy nền.",
+  ""
+ ],
+ [
+  "GET",
+  "/api/jobs/{job_id}",
+  "Progress of a background job: status (running / success / failed), result and log.",
+  "Tiến trình một việc chạy nền: trạng thái (running / success / failed), kết quả và nhật ký.",
+  ""
+ ],
+ [
+  "GET",
+  "/api/jobs",
+  "Recent background jobs (kept until AppManager restarts).",
+  "Các việc chạy nền gần đây (giữ tới khi AppManager khởi động lại).",
+  ""
+ ],
+ [
+  "POST",
+  "/api/apps/{container_id}/{action}",
+  "Container action: start, stop or restart (kill needs full access).",
+  "Thao tác container: start, stop, restart (kill cần toàn quyền).",
+  ""
+ ],
+ [
+  "GET",
+  "/api/apps/{container_name}/logs",
+  "Logs of one app: range (15m, 1h, 6h, 24h, 7d, all), q (several words = all of them, -word = exclude), level (warn = warnings + errors, error = errors only), limit (max 5000 lines).",
+  "Log của một app: range (15m, 1h, 6h, 24h, 7d, all), q (nhiều từ = có đủ, -từ = bỏ), level (warn = cảnh báo + lỗi, error = chỉ lỗi), limit (tối đa 5000 dòng).",
+  ""
+ ],
+ [
+  "GET",
+  "/api/apps/{container_name}/logs/download",
+  "Download logs as a .txt file (same filters, max 50 MB).",
+  "Tải log về file .txt (cùng bộ lọc, tối đa 50 MB).",
+  ""
+ ],
+ [
+  "GET",
+  "/api/settings",
+  "Settings and the last 30 update history entries.",
+  "Cài đặt và 30 mục lịch sử cập nhật gần nhất.",
+  ""
+ ],
+ [
+  "GET",
+  "/api/backups",
+  "App configuration backups.",
+  "Các bản sao lưu cấu hình app.",
+  ""
+ ],
+ [
+  "POST",
+  "/api/backups/restore",
+  "Restore an app configuration backup (Update permission or higher).",
+  "Khôi phục bản sao lưu cấu hình app (quyền Cập nhật trở lên).",
+  "{\"app\": \"<app>\", \"file\": \"<backup file>\"}"
+ ],
+ [
+  "GET",
+  "/api/system/storage",
+  "Docker disk usage and reclaimable space.",
+  "Dung lượng Docker và phần có thể dọn.",
+  ""
+ ],
+ [
+  "GET",
+  "/api/audit",
+  "Activity log (who did what, from which IP). Optional user=<name> (e.g. token:Home Assistant) shows one person only.",
+  "Nhật ký hoạt động (ai làm gì, từ IP nào). Tuỳ chọn user=<tên> (vd token:Home Assistant) để xem riêng một người.",
+  ""
+ ]
+]

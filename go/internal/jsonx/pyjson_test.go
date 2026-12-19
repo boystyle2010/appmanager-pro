@@ -40,3 +40,25 @@ func TestOrderedMarshalJSON(t *testing.T) {
 		t.Fatalf("%s %v", b, err)
 	}
 }
+
+func TestLoadsKeepsOrderAndNumbers(t *testing.T) {
+	src := `[{"id": "ab", "created": 1766112000.1234567, "expires": 0, "b": [1, 2.50, {"z": null, "a": true}]}]`
+	v, err := Loads([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := Dumps(v, PyDefault)
+	if out != src {
+		t.Fatalf("round trip\n got %s\nwant %s", out, src)
+	}
+	o := v.([]any)[0].(Ordered)
+	if o.Float("created") != 1766112000.1234567 || o.Str("id") != "ab" {
+		t.Fatal("getters")
+	}
+	if b, _ := json.Marshal(PyFloat(0)); string(b) != "0.0" {
+		t.Fatalf("PyFloat %s", b)
+	}
+	if _, err := Loads([]byte(`{} x`)); err == nil {
+		t.Fatal("extra data accepted")
+	}
+}

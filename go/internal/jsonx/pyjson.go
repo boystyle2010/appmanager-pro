@@ -59,6 +59,10 @@ func write(b *strings.Builder, v any, opt Options) error {
 		b.WriteString(strconv.Itoa(x))
 	case int64:
 		b.WriteString(strconv.FormatInt(x, 10))
+	case json.Number: // số đọc từ JSON: viết lại đúng như cũ
+		b.WriteString(x.String())
+	case PyFloat:
+		return write(b, float64(x), opt)
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			return fmt.Errorf("float %v not JSON compliant", x)

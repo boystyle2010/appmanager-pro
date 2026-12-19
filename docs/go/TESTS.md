@@ -94,7 +94,7 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 ### R — Vai trò và quyền (chạy TỰ ĐỘNG trên MỌI route)
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|
-| R-matrix-01 | Bảng **mọi route × {chưa đăng nhập, viewer, operator, admin, Token read, Token update, Token full, Token hết hạn, Token sai IP}** sinh tự động từ `/openapi.json` + danh sách WS | mã trạng thái (200/4xx) giống hệt bản Python ở MỌI ô (không cần thân trả lời) | 17, 32, MỚI (toàn bảng) |
+| R-matrix-01 | Bảng **mọi route × {chưa đăng nhập, viewer, operator, admin, Token read, Token update, Token full}** (Token hết hạn / sai IP: R-tok-04/05) sinh tự động từ `/openapi.json` + danh sách WS | mã trạng thái (200/4xx) giống hệt bản Python ở MỌI ô (không cần thân trả lời) | 17, 32, MỚI (toàn bảng) |
 | R-matrix-02 | như trên cho WebSocket (`/ws/logs/x`, `/ws/task-manager`, `/ws/update/x`, `/ws/update-all`, `/ws/deploy`) | đóng 4401 / 4403 giống bản Python | 32 |
 | R-role-01 | đổi vai trò / khoá / đặt lại mật khẩu → phiên người đó hết ngay (401 ở request kế), người khác không ảnh hưởng | | 32 |
 | R-role-02 | luôn ≥ 1 Quản trị đang hoạt động: hạ / khoá / xoá Quản trị cuối → 400 | | 32 |
@@ -106,6 +106,13 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | R-tok-02 | Token sai → tính vào khoá IP như đăng nhập sai | | 17 |
 | R-tok-03 | Token full không đụng được `_NEVER` (auth, tokens, registry-logins, servers, users, sso, config, homeos-link) | 403 | 17, 32 |
 | R-health-01 | `/api/health` không Token → chỉ `status`; có Token → chi tiết | | 17 |
+| R-tok-04 | Token giới hạn IP: mạng / IP đơn được phép → 200, IP khác → 403 "not allowed from {ip}"; IP viết kiểu khác (bit host, netmask, zone, IPv4-mapped) chuẩn hoá như `ipaddress` của Python | | MỚI (`t_r_tokens.py`) |
+| R-tok-05 | Token hết hạn → 401 "This API token has expired" + `WWW-Authenticate: Bearer`, danh sách có `expired: true` | | MỚI |
+| R-tok-06 | Token lạ / không `amp_` / quá 100 ký tự → 401; `Authorization: Basic` bị bỏ qua; Token sai + phiên đúng → 401 (Token được xét trước) | | MỚI |
+| R-tok-07 | 5 Token sai → IP bị khoá (429 + `Retry-After`, chặn cả đăng nhập mật khẩu); 403 (thiếu quyền) KHÔNG tính | | MỚI |
+| R-tok-08 | `days` đọc như Pydantic (`"7"`, `2.0`, `true` được; `1.5` / `"abc"` / `[1]` / `null` → 422 đúng `type`) | | MỚI |
+| X-tok-01 | Token tạo ở bản này dùng ở bản kia (cả 2 chiều), giới hạn IP giữ nguyên, `/api/tokens` giống từng byte, ghi `last_used` không đổi trường khác | | MỚI (`cross/x_docs.py`) |
+| X-docs-01 | `/openapi.json` + `/docs` (EN / VI / `embed` / `X-Forwarded-Proto` tin / không tin theo `FORWARDED_ALLOW_IPS`) GIỐNG HỆT từng byte giữa 2 bản | ảnh chụp lược đồ cũ → báo | MỚI |
 
 ### S — SSO / OIDC, liên kết Home OS
 | Mã | Trường hợp | Mong đợi | Có sẵn |

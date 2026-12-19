@@ -11,10 +11,17 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/users"
 )
 
-// requireUser = auth.require_user(): người đăng nhập (cookie phiên) có vai trò cho phép method + path này.
-// Sai → đã trả 401 / 403, ok = false. (API Token thêm ở bước 1.6.)
+// requireUser = auth.require_user(): API Token (Bearer) hợp lệ đủ quyền, hoặc người đăng nhập (cookie phiên) có
+// vai trò cho phép method + path này. Sai → đã trả 401 / 403 / 429, ok = false.
+// Token: Row chỉ có "username" = "token:<tên>" và "_token" (bản ghi) — handler /api/auth* không bao giờ nhận Token (_NEVER).
 // Như FastAPI: kiểm tra đăng nhập TRƯỚC khi đọc thân request (chưa đăng nhập + thân sai → 401, không phải 422).
 func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (db.Row, bool) {
+	if rec, err := s.tokenUser(r); err != nil {
+		writeHTTPError(w, err)
+		return nil, false
+	} else if rec != nil {
+		return db.Row{"username": "token:" + rec.Str("name"), "_token": rec}, true
+	}
 	var u db.Row
 	if c, err := r.Cookie(auth.CookieName); err == nil {
 		u = s.auth.SessionUser(c.Value)

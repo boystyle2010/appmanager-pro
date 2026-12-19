@@ -18,6 +18,7 @@ type fieldKind int
 const (
 	kStr fieldKind = iota
 	kBool
+	kInt // int của Pydantic (lax): số nguyên, số thực không phần lẻ, chuỗi số, bool
 )
 
 type fieldSpec struct {
@@ -34,6 +35,11 @@ type body map[string]any
 func (b body) str(k string) string {
 	s, _ := b[k].(string)
 	return s
+}
+
+func (b body) integer(k string) int64 {
+	v, _ := b[k].(int64)
+	return v
 }
 
 func (b body) boolean(k string) bool {
@@ -134,6 +140,13 @@ func readBody(w http.ResponseWriter, r *http.Request, spec []fieldSpec) (body, b
 				continue
 			}
 			out[f.name] = b
+		case kInt:
+			n, typ, msg := laxInt(val)
+			if typ != "" {
+				errs = append(errs, verr(typ, loc, msg, plain(val)))
+				continue
+			}
+			out[f.name] = n
 		}
 	}
 	if len(errs) > 0 {
@@ -171,6 +184,41 @@ func laxBool(v any) (bool, bool) {
 		}
 	}
 	return false, false
+}
+
+// laxInt = int của Pydantic v2 (lax). Số quá lớn được giữ ở ±1e18 (chỉ để so khoảng hợp lệ). typ != "" = lỗi.
+func laxInt(v any) (int64, string, string) {
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return 1, "", ""
+		}
+		return 0, "", ""
+	case json.Number:
+		s := x.String()
+		if !strings.ContainsAny(s, ".eE") {
+			n, err := pyInt(s)
+			if err != nil {
+				return 0, "int_type", "Input should be a valid integer"
+			}
+			return n, "", ""
+		}
+		f, err := x.Float64()
+		if err != nil || f >= 9.223372036854775807e18 || f < -9.223372036854775808e18 {
+			return 0, "int_parsing_size", "Unable to parse input string as an integer, exceeded maximum size"
+		}
+		if f != float64(int64(f)) {
+			return 0, "int_from_float", "Input should be a valid integer, got a number with a fractional part"
+		}
+		return int64(f), "", ""
+	case string:
+		n, err := pyInt(x)
+		if err != nil {
+			return 0, "int_parsing", "Input should be a valid integer, unable to parse string as an integer"
+		}
+		return n, "", ""
+	}
+	return 0, "int_type", "Input should be a valid integer"
 }
 
 // plain đổi json.Number về số để in lại trong "input".
