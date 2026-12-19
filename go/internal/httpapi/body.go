@@ -20,8 +20,10 @@ type fieldKind int
 const (
 	kStr fieldKind = iota
 	kBool
-	kInt  // int của Pydantic (lax): số nguyên, số thực không phần lẻ, chuỗi số, bool
-	kDict // dict[str, Any]
+	kInt     // int của Pydantic (lax): số nguyên, số thực không phần lẻ, chuỗi số, bool
+	kDict    // dict[str, Any]
+	kODict   // dict[str, Any] giữ thứ tự khoá (jsonx.Ordered)
+	kStrList // list[str]
 )
 
 type fieldSpec struct {
@@ -106,6 +108,15 @@ func readBody(w http.ResponseWriter, r *http.Request, spec []fieldSpec) (body, b
 			"Input should be a valid dictionary or object to extract fields from", plain(v))})
 		return nil, false
 	}
+	var ordered jsonx.Ordered
+	for _, f := range spec {
+		if f.kind == kODict {
+			if ov, err := jsonx.Loads(raw); err == nil {
+				ordered, _ = ov.(jsonx.Ordered)
+			}
+			break
+		}
+	}
 	out := body{}
 	var errs []any
 	for _, f := range spec {
@@ -151,6 +162,29 @@ func readBody(w http.ResponseWriter, r *http.Request, spec []fieldSpec) (body, b
 				continue
 			}
 			out[f.name] = m
+		case kODict:
+			if _, ok := val.(map[string]any); !ok {
+				errs = append(errs, verr("dict_type", loc, "Input should be a valid dictionary", plain(val)))
+				continue
+			}
+			ov, _ := ordered.Get(f.name)
+			out[f.name], _ = ov.(jsonx.Ordered)
+		case kStrList:
+			l, ok := val.([]any)
+			if !ok {
+				errs = append(errs, verr("list_type", loc, "Input should be a valid list", plain(val)))
+				continue
+			}
+			bad := false
+			for i, e := range l {
+				if _, isStr := e.(string); !isStr {
+					errs = append(errs, verr("string_type", []any{"body", f.name, i}, "Input should be a valid string", plain(e)))
+					bad = true
+				}
+			}
+			if !bad {
+				out[f.name] = l
+			}
 		case kInt:
 			n, typ, msg := laxInt(val)
 			if typ != "" {

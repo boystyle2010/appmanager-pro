@@ -125,8 +125,9 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
 ### Đợt 3 — Tính năng phụ
 - [x] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
-- [ ] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat).
-- [ ] 3.3 9 kênh còn lại (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Email SMTP, Apprise, Web Push) + VAPID / RFC 8291.
+- [x] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat) — làm luôn
+  mọi kênh HTTP (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Apprise).
+- [ ] 3.3 Kênh còn lại: Email SMTP + Web Push (VAPID / RFC 8291, `/api/notify/webpush*`) — các kênh HTTP khác đã xong ở 3.2.
 - [ ] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
 - [ ] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
 - [ ] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs.
@@ -321,4 +322,31 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   24 giờ chỉ bị bắt khi có Docker). Chưa test hộp đen: `resource_sampler` (5 phút), vòng `auto_update_job` (chưa có bước
   cập nhật thật). Chưa chuyển: `collect_self_update_result` trong `GET /api/settings` + job `self_update_result`,
   `compose_snapshot` (đợt 4), `notify_*` (3.2), `servers_watch` (3.6), `vuln_scan` (3.7).
-  Tiếp theo: **đợt 3 / bước 3.2**.
+  Tiếp theo: đợt 3 / bước 3.2.
+- Phiên 9 (tiếp) — **bước 3.2 xong**: gói `notify` (= `notify.py`): kênh lưu ở setting `notify_channels` (JSON giống
+  `json.dumps` từng byte, thứ tự khoá như dict Python), `upsert` (giá trị cấu hình = `str(v).strip()` của Python — số thực
+  `1.0`, `True`, dict / list theo `repr`; bí mật để trống = giữ; kiểm tra bắt buộc / URL / Email / Apprise / mã hoá cùng câu
+  lỗi), che bí mật (`has_…`), `notify_known_events` (sự kiện mới tự bật 1 lần), giờ im lặng (để dành `notify_deferred` →
+  gửi gộp `digest`), hàng đợi 1 luồng gửi lần lượt + thử lại 3 lần (nghỉ 2 / 4 / 6 s, 4xx khác 429 thì thôi), `last` của
+  kênh, tin kiểu điện thoại (`native`, Bark / Web Push), riêng tư, ngôn ngữ (en / vi + file `static/i18n`), nguồn sự
+  kiện: lịch sử cập nhật (`db.HistoryHook`), bản mới sau kiểm tra (`Checker.OnChecked`), bảo mật (khoá IP / tắt 2FA /
+  đổi mật khẩu / Token mới — dữ liệu đúng như Python), app gặp sự cố (2 phút), ổ đĩa (1 giờ), gửi tin để dành (5 phút).
+  15 kênh HTTP gửi thật (Telegram, Discord, Slack, Teams, Google Chat, Mattermost, Matrix, Signal, ntfy, Gotify, Bark +
+  AES-CBC, Pushover, Pushbullet, Apprise, Webhook + HMAC + AES-256-GCM). Email / Web Push: bản Go báo "chưa có" (3.3).
+  Route: `GET /api/notify`, `POST /api/notify/channels` (+ `/delete`), `/api/notify/test`, `/api/notify/settings`.
+  `body.go` thêm kiểu `list[str]` (lỗi 422 theo từng phần tử) và dict giữ thứ tự khoá. Không có lỗi bản Python mới (FIX).
+  Test: `go test ./internal/notify` — `TestBuildMatchesPython` dựng `httpx.Request` thật của `_send` cho 22 kênh × 12 sự
+  kiện × en / vi × riêng tư → URL / header / thân GIỐNG TỪNG BYTE (gồm Bark / Webhook mã hoá với nonce cố định),
+  `TestEventSourcesMatchPython` chạy 50 bước trên `notify.py` thật (lịch sử, bản mới 35 app / báo lặp / dữ liệu hỏng,
+  giờ im lặng + gửi gộp + qua đêm / giờ bằng nhau / chữ số Unicode, 9 vòng sức khoẻ container, ổ đĩa ≥ ngưỡng / 24 giờ)
+  so lời gọi `notify()` + tin xếp hàng + setting `notify_*`. Hộp đen `t_n_notify.py` 35/35 cả 2 bản: 16 cấu hình gửi thử
+  thật qua internet giả (`fakenet`, thêm api.telegram.org / api.pushover.net / api.pushbullet.com / ntfy.sh / api.day.app /
+  hook.test), giải mã Bark / Webhook bằng `app/core/aes.py`, HMAC, thử lại 500 (3 lần, ≥ 12 s) / 404 (1 lần), 17 lỗi 400 +
+  6 lỗi 422, sự kiện bảo mật (Token có `{scope}` trong tên, đổi mật khẩu tiếng Việt, khoá IP), riêng tư, cài đặt, `ui_lang`,
+  `notify_known_events`, nhật ký. `cross/x_notify.py` 26/26 (2 bản cùng dữ liệu: 9 lần lưu kênh + 4 lần lưu cài đặt cho
+  CÙNG phản hồi và CÙNG chuỗi JSON trong DB; đọc dữ liệu cũ / hỏng giống nhau). Gài lỗi 19 chỗ (giờ im lặng 2 biên, crash
+  +2, 30 dòng, "+N app khác", mã thoát 143, "vẫn lỗi", vừa khởi động lại chưa hồi phục, tin quan trọng vượt giờ im lặng,
+  ngưỡng ổ đĩa ≥, gộp tin, không thử lại khi 4xx, `has_…`, giữ bí mật cũ, `ui_lang` 1 lần, `?` trong câu khoá IP…) → đều bị
+  bắt (4 chỗ lúc đầu sống sót → thêm kịch bản). Chưa test: gửi tới dịch vụ thật (Telegram / Discord… thật), Email + Web Push
+  (3.3), `app_unhealthy` trên Docker thật (logic so với Python bằng danh sách container giả).
+  Tiếp theo: **đợt 3 / bước 3.3**.

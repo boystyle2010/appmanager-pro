@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -59,11 +61,13 @@ var loginSpec = []fieldSpec{{name: "username", kind: kStr, required: true}, {nam
 
 // notifyIfLocked = _notify_if_locked(): IP vừa bị khoá → báo (kênh thông báo gắn ở đợt 3).
 func (s *Server) notifyIfLocked(ip, username string) {
-	if s.auth.IPLocked(ip) > 0 && s.OnSecurity != nil {
-		if username == "" {
-			username = "?"
+	if s.auth.IPLocked(ip) > 0 {
+		u := username
+		if u == "" {
+			u = "?"
 		}
-		s.OnSecurity("sec_ip_locked", map[string]any{"ip": ip, "username": username, "kind": "ip_locked"})
+		s.notify.OnSecurity(s.notify.Trf("sec_ip_locked", [2]string{"ip", ip}, [2]string{"user", u}),
+			jsonx.Ordered{{Key: "ip", Val: ip}, {Key: "username", Val: username}, {Key: "kind", Val: "ip_locked"}})
 	}
 }
 

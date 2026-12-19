@@ -17,7 +17,9 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
 HOSTS = ["registry-1.docker.io", "auth.docker.io", "hub.docker.com", "index.docker.io", "api.github.com", "github.com",
-         "raw.githubusercontent.com", "ghcr.io", "quay.io", "lscr.io", "mirror.gcr.io", "reg.test", "auth.reg.test"]
+         "raw.githubusercontent.com", "ghcr.io", "quay.io", "lscr.io", "mirror.gcr.io", "reg.test", "auth.reg.test",
+         # kênh thông báo (t_n_notify.py)
+         "api.telegram.org", "api.pushover.net", "api.pushbullet.com", "ntfy.sh", "api.day.app", "hook.test"]
 
 
 def _certs(d: str) -> tuple[str, str, str]:

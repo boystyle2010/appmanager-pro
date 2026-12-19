@@ -22,6 +22,7 @@ var StartupCheckDelay = 4 * time.Second
 // Start = start_scheduler(): đặt lịch + chạy vòng lặp + kiểm tra bản mới lúc khởi động. Dừng khi ctx kết thúc.
 func (s *Server) Start(ctx context.Context) {
 	s.configureJobs()
+	s.notifyJobs()
 	s.sched.Start(ctx)
 	go s.startupCheckIfStale(ctx)
 }

@@ -71,10 +71,9 @@ func (s *Server) apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	detail := fmt.Sprintf("%s, days=%d, ips=%s", rec.Str("scope"), b.integer("days"), strings.Join(ips, ","))
 	s.audit(r, user, "token_create", rec.Str("name"), pyTrunc(detail, 300), true)
-	if s.OnSecurity != nil {
-		s.OnSecurity("sec_token_new", map[string]any{"name": rec.Str("name"), "scope": rec.Str("scope"), "user": user,
-			"ip": s.proxies.ClientIP(r), "token": rec.Str("name")})
-	}
+	s.notify.OnSecurity(s.notify.Trf("sec_token_new", [2]string{"name", rec.Str("name")}, [2]string{"scope", rec.Str("scope")},
+		[2]string{"user", user}, [2]string{"ip", s.proxies.ClientIP(r)}),
+		jsonx.Ordered{{Key: "token", Val: rec.Str("name")}, {Key: "scope", Val: rec.Str("scope")}})
 	writeJSON(w, 200, jsonx.Ordered{{Key: "token", Val: plain}, {Key: "info", Val: rec}})
 }
 

@@ -20,10 +20,13 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | — | câu lỗi mạng trong `update_cache.error` / `changelog_error` (`str(exc)[:180]`, "GitHub fetch error: …", "Cannot reach …") | câu của httpx | câu của `net/http` Go (lỗi HTTP / giới hạn / mã trạng thái thì giống hệt) |
 | — | `User-Agent` gửi ra ngoài (trừ GitHub: cả hai `AppManager-Pro/0.4.0`) | `python-httpx/…` | `AppManager-Pro` |
 | — | số trong tag dài > 18 chữ số (`99999999999999999999.1`) | so như số nguyên lớn | giữ ở MaxInt (vẫn nhận ra là tag phiên bản) |
-| — | chưa chuyển (bước 3.2): thông báo bản mới sau khi kiểm tra | có | chưa (gắn `Checker.OnChecked`) |
 | FIX-12 | `/ws/logs/{id}` của container TTY | mỗi byte 1 tin, ký tự ngoài ASCII thành `��` | khối ≤ 16 KB, không cắt giữa ký tự UTF-8 (nối các tin lại thì giống hệt với chữ ASCII) |
 | — | `/ws/logs/{id}` container không có / lỗi Docker: phần sau "[AppManager Pro] Stream closed: " | câu của docker-py (`404 Client Error for http+docker://…`) | câu của client Go (`not found: No such container: …`) |
 | FIX-13 | `auto_update_job`: `app_prefs.policy` hỏng | dừng cả vòng tự cập nhật | app đó dùng quy tắc mặc định |
 | FIX-14 | `GET /api/history/{id}/log` id > 2^63 | 500 | 404 "Not found" |
 | — | lịch `CronTrigger` ngay sau khi đổi sang giờ mùa hè (vd tuần / ngày đầu tiên sau 29/03 ở Europe/Berlin) | APScheduler 3 + zoneinfo bỏ qua 1 lượt (lỗi của APScheduler) | đúng lượt kế tiếp |
-| — | chưa chuyển: `GET /api/settings` gọi `collect_self_update_result` + job `self_update_result` / `compose_snapshot` (đợt 4), `notify_*` (3.2), `servers_watch` (3.6), `vuln_scan` (3.7); tự cập nhật theo lịch chỉ chọn app, chưa cập nhật (đợt 4); dọn SSD theo lịch chỉ có lịch (3.8) | có | chưa |
+| — | chưa chuyển: `GET /api/settings` gọi `collect_self_update_result` + job `self_update_result` / `compose_snapshot` (đợt 4), `servers_watch` (3.6), `vuln_scan` (3.7); tự cập nhật theo lịch chỉ chọn app, chưa cập nhật (đợt 4); dọn SSD theo lịch chỉ có lịch (3.8) | có | chưa |
+| — | chưa chuyển (bước 3.3): gửi Email (SMTP) / Web Push, `/api/notify/webpush*` | gửi được | Gửi thử trả `{ok: false, detail: "SMTP: e-mail is not available in this build yet"}` / "Web Push is not available in this build yet"; tin sự kiện tới 2 kênh này không đi |
+| — | câu lỗi mạng khi gửi thông báo (`last.detail`, Gửi thử) | câu của httpx (`All connection attempts failed`…) | câu của `net/http` Go (lỗi HTTP `HTTP <mã>: <150 ký tự>` thì giống hệt) |
+| — | cổng SMTP là chữ số "mũ / khoanh" (`²`, `①`: `isdigit()` đúng nhưng `int()` lỗi) | 400 "invalid literal for int() …" | 400 "Invalid SMTP port" |
+| — | `events` của kênh là CHUỖI (sửa tay DB): `event in "…"` của Python là tìm chuỗi con | gửi khi tên sự kiện là chuỗi con | không gửi (coi như danh sách ký tự) |

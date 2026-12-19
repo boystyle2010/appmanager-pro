@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -183,9 +185,8 @@ func (s *Server) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, name, "2fa_disabled", "", "", true)
-	if s.OnSecurity != nil {
-		s.OnSecurity("sec_2fa_off", map[string]any{"user": name, "ip": s.proxies.ClientIP(r), "kind": "2fa_disabled"})
-	}
+	s.notify.OnSecurity(s.notify.Trf("sec_2fa_off", [2]string{"user", name}, [2]string{"ip", s.proxies.ClientIP(r)}),
+		jsonx.Ordered{{Key: "kind", Val: "2fa_disabled"}, {Key: "user", Val: name}})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -251,8 +252,7 @@ func (s *Server) apiChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auth.SetSessionCookie(w, r, name, true)
 	s.audit(r, name, "password_changed", "", "", true)
-	if s.OnSecurity != nil {
-		s.OnSecurity("sec_pw_changed", map[string]any{"user": name, "ip": s.proxies.ClientIP(r), "kind": "password_changed"})
-	}
+	s.notify.OnSecurity(s.notify.Trf("sec_pw_changed", [2]string{"user", name}, [2]string{"ip", s.proxies.ClientIP(r)}),
+		jsonx.Ordered{{Key: "kind", Val: "password_changed"}, {Key: "user", Val: name}})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

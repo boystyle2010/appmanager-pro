@@ -19,6 +19,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
 	"github.com/boystyle2010/appmanager-pro/go/internal/netx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/notify"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
@@ -50,8 +51,7 @@ type Server struct {
 	UpdateApp func(ctx context.Context, name, mode string)
 	// AutoPrune = run_auto_prune_job (dọn SSD theo lịch) — gắn ở bước 3.8.
 	AutoPrune func(ctx context.Context)
-	// OnSecurity: sự kiện bảo mật (IP bị khoá…) cho thông báo — gắn ở đợt 3 (notify).
-	OnSecurity func(key string, data map[string]any)
+	notify    *notify.Notifier
 }
 
 // New dựng máy chủ HTTP.
@@ -82,12 +82,16 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.checker = registry.New(d, s.net, s.apps)
 	s.CheckRunning = s.checker.IsCheckRunning
 	s.sched = sched.New()
+	s.notify = notify.New(d, s.net, s.langs, s.docker, cfg.AppDataDir, cfg.DataDir)
+	db.HistoryHook = s.notify.OnHistory
+	s.checker.OnChecked = s.onChecked
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
 		fwd = "127.0.0.1,::1"
 	}
 	s.fwd = newForwardedTrusted(fwd)
 	s.routes()
+	s.notifyRoutes()
 	s.wsRoutes()
 	return s, nil
 }
