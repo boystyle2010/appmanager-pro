@@ -126,6 +126,11 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | S-hos-01…20 | toàn bộ bộ 48 (mã `hos_…` chỉ trả 1 lần, vé đúng / dùng lại / hết hạn / lệch giờ 30 s / quá dài / sai `iss` / sai chữ ký (tính khoá IP), `next` an toàn, tài khoản bị khoá, tắt tính năng, mã mới huỷ mã cũ, sao lưu cấu hình phần SSO) | | 48 |
 | S-hos-21 | vé do Home OS THẬT ký (`GET /api/appmanager/sso` của home-os) → bản Go nhận | | X, MỚI |
 
+Đã có (bước 3.4): `tests/parity/t_o_sso.py` (O-sso-01…29, O-hos-01…12; nhà cung cấp OIDC giả `ssofix.py` trên
+https://sso.test qua fakenet), `cross/x_sso.py` (X-sso-01…06, X-hos-01…03), `go test ./internal/oidc` + `./internal/homeos`
+(so từng hàm với Python thật qua `pyref`). Các ô FIX-15 (dữ liệu nhà cung cấp sai kiểu → Python 500) chỉ ở test đơn vị.
+Còn thiếu: S-oidc-35 (Keycloak thật), S-hos-21 (Home OS thật), ES256 qua HTTP ở hộp đen (proxy giả chỉ HTTPS).
+
 ### N — Thông báo, Web Push
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

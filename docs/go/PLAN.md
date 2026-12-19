@@ -128,7 +128,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat) — làm luôn
   mọi kênh HTTP (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Apprise).
 - [x] 3.3 Kênh còn lại: Email SMTP + Web Push (VAPID / RFC 8291, `/api/notify/webpush*`) — các kênh HTTP khác đã xong ở 3.2.
-- [ ] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
+- [x] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
 - [ ] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
 - [ ] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs.
 - [ ] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
@@ -183,6 +183,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-12 | `app/main.py` `/ws/logs/{id}` (docker-py `_stream_raw_result(chunk_size=1)`) | Container chạy với TTY (`-t`, `tty: true`): log trực tiếp đọc TỪNG BYTE, mỗi byte gửi 1 tin WebSocket và giải mã riêng → chữ có dấu / ký tự ngoài ASCII thành `��`, rất nhiều tin nhỏ | Đọc theo khối 16 KB, không cắt giữa ký tự UTF-8 | Log trực tiếp của app chạy TTY hiện đúng tiếng Việt / emoji; nhẹ hơn |
 | FIX-13 | `scheduler.run_auto_update_job` | `app_prefs.policy` hỏng (không phải JSON object) → `ValueError` dừng CẢ vòng tự cập nhật mỗi 5 phút, mọi app khác không được cập nhật | App đó dùng quy tắc mặc định, các app khác vẫn chạy | Một quy tắc hỏng không chặn tự cập nhật của cả máy |
 | FIX-14 | `app/main.py` `GET /api/history/{id}/log` | id rất lớn (> 2^63) → 500 (`OverflowError` của sqlite3) | 404 "Not found" | Không lộ lỗi 500 |
+| FIX-15 | `app/core/oidc.py` (`discover`, `_check_signature`, `_check_claims`, `finish`) | dữ liệu nhà cung cấp sai kiểu → 500 (AttributeError / ValueError / TypeError): header / payload id_token không phải object, `keys` của JWKS không phải danh sách hoặc có phần tử không phải object, `issuer` / `iss` không phải chuỗi, `exp` / `iat` không đổi được ra số, nonce / state có ký tự ngoài ASCII (`compare_digest`), phản hồi token không phải object, `id_token` không phải chuỗi | Câu lỗi SSO dễ hiểu tương ứng (redirect `/login?sso_error=…`, có nhật ký); khoá JWKS hỏng thì bỏ qua, thử khoá kế tiếp | Nhà cung cấp cấu hình sai không làm trang lỗi 500 |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -374,3 +375,27 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   ngưỡng 78 byte, id của Gửi thử, 404 khi xoá, STARTTLS, `badge` âm, `b'…'`) → đều bị bắt. Chưa test: gửi push thật tới
   FCM / Apple / Mozilla (sandbox không ra mạng; dạng request giống Python từng byte), máy chủ thư thật (Mailpit / Gmail).
   Tiếp theo: **đợt 3 / bước 3.4**.
+- 2026-12-19 — **bước 3.4 xong**: SSO / OIDC (`internal/oidc`: `config.go` cấu hình + kiểm tra + `provider_kind` / `role_for` /
+  `safe_username`, `flow.go` discovery (bộ đệm 1 giờ, `Fetch` hook cho test) + `test` + cookie state ký HMAC bằng
+  `session_secret` (cùng định dạng Python → đăng nhập bắt đầu ở bản này hoàn tất được ở bản kia) + `start` (URL `urlencode`
+  giống từng byte), `verify.go` RSA PKCS#1 v1.5 RS256/384/512 (khoá ≥ 2048 bit), JWKS tải lại 1 lần khi không khớp (xoay
+  khoá), thuật toán khác chỉ nhận khi token endpoint HTTPS, `none` luôn từ chối, kiểm iss / aud / azp / exp / iat (lệch 120 s)
+  / nonce / sub, đổi code (Basic `quote(safe="")` hoặc `client_secret_post`), userinfo chỉ khi cùng `sub`) + liên kết Home
+  OS (`internal/homeos`: vé `v1.<b64url JSON>.<b64url HMAC>`, ≤ 120 s, lệch 30 s, nonce 1 lần, `safe_next`). Gói `pyx`
+  mới: các hàm Python hay dùng (`str()`, `repr()`, `strip()`, `quote`, `urlencode`, `urlparse`, `urlsafe_b64decode` dễ
+  dãi). Route `GET /api/auth/oidc/status|login|callback`, `GET|POST /api/sso`, `POST /api/sso/test`, `GET /api/auth/homeos`,
+  `GET|POST /api/homeos-link`, `POST /api/homeos-link/secret` (`sso_api.go`, `homeos_api.go`): tạo / gắn tài khoản, trùng
+  tên, `auto_create`, vai trò `none`, tài khoản bị khoá, đồng bộ vai trò (không hạ Quản trị cuối), khoá IP (lỗi SSO không
+  tính; sai chữ ký vé Home OS thì tính), redirect `quote` như Starlette, cookie `amp_oidc` / phiên như Python. Sửa luôn:
+  FIX-15. Test: `go test ./internal/oidc` (so Python thật: 19 issuer, 3 chuỗi lưu, nhà cung cấp, vai trò, tên, scope, 31
+  claims, 8 RSA, 23 chữ ký với khoá RSA tạo trong Go, cookie state), `go test ./internal/homeos` (39 vé × cấu hình +
+  15 `next`, chạy lần lượt nên kiểm cả vé dùng lại). Hộp đen `t_o_sso.py` 76/76 cả 2 bản: nhà cung cấp OIDC giả
+  `ssofix.py` trên https://sso.test (discovery / JWKS / token kiểm PKCE + redirect_uri + secret / userinfo, khoá RSA của
+  openssl, ký bằng `pow`), Home OS ký vé bằng HMAC trong test. `cross/x_sso.py` 11/11 (cấu hình lưu ở 2 bản giống từng byte,
+  đăng nhập bắt đầu Python → hoàn tất Go và ngược lại, tài khoản SSO tạo ở Python đăng nhập lại ở Go theo `sub`, mã Home OS
+  tạo ở Go dùng được ở Python). Gài lỗi 16 chỗ (tải lại JWKS, lọc `kid`, lệch giờ, `client_secret_post`, `sub` của
+  userinfo, so state, không hạ Quản trị cuối, `link_existing`, xoá lỗi đăng nhập của IP, sai chữ ký vé tính khoá IP, độ
+  dài nonce, vé dùng lại, chữ ký cookie, tài khoản bị khoá, `alg none`, chữ ký vé) → đều bị bắt. Chưa test: Keycloak /
+  Authentik / Authelia / Google thật (sandbox không ra mạng; S-oidc-35), vé do Home OS thật ký (S-hos-21), HTTP issuer
+  (proxy giả chỉ có HTTPS — phần ES256 qua HTTP nằm trong test đơn vị).
+  Tiếp theo: **đợt 3 / bước 3.5**.

@@ -16,10 +16,12 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/config"
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
+	"github.com/boystyle2010/appmanager-pro/go/internal/homeos"
 	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jinja"
 	"github.com/boystyle2010/appmanager-pro/go/internal/netx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/notify"
+	"github.com/boystyle2010/appmanager-pro/go/internal/oidc"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
@@ -54,6 +56,8 @@ type Server struct {
 	AutoPrune func(ctx context.Context)
 	notify    *notify.Notifier
 	webpush   *webpush.Store
+	oidc      *oidc.Service
+	homeos    *homeos.Link
 }
 
 // New dựng máy chủ HTTP.
@@ -87,6 +91,8 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.notify = notify.New(d, s.net, s.langs, s.docker, cfg.AppDataDir, cfg.DataDir)
 	db.HistoryHook = s.notify.OnHistory
 	s.webpush = webpush.New(d, s.net)
+	s.oidc = oidc.New(d, s.net)
+	s.homeos = homeos.New(d)
 	s.checker.OnChecked = s.onChecked
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
@@ -96,6 +102,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.routes()
 	s.notifyRoutes()
 	s.webpushRoutes()
+	s.ssoRoutes()
 	s.wsRoutes()
 	return s, nil
 }

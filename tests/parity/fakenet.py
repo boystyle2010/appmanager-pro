@@ -22,7 +22,9 @@ HOSTS = ["registry-1.docker.io", "auth.docker.io", "hub.docker.com", "index.dock
          "api.telegram.org", "api.pushover.net", "api.pushbullet.com", "ntfy.sh", "api.day.app", "hook.test",
          # Web Push (t_n_webpush.py); "localhost" + IP 127.0.0.1 = máy chủ SMTP giả (smtpfix.py) dùng chung chứng chỉ
          "fcm.googleapis.com", "web.push.apple.com", "updates.push.services.mozilla.com", "wns2-par02p.notify.windows.com",
-         "push.test", "localhost"]
+         "push.test", "localhost",
+         # nhà cung cấp OIDC giả (t_o_sso.py)
+         "sso.test"]
 
 
 def _certs(d: str) -> tuple[str, str, str]:

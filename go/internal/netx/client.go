@@ -63,6 +63,7 @@ type Options struct {
 	Timeout        time.Duration
 	FollowRedirect bool
 	Insecure       bool
+	Connect        time.Duration // 0 = theo Timeout (httpx.Timeout(t, connect=c))
 }
 
 // Client tạo client có bảo vệ.
@@ -73,6 +74,9 @@ func (n *Net) Client(o Options) *Client {
 	connect := o.Timeout // httpx.Timeout(20) = mọi giai đoạn 20 s; mặc định (12, connect=6)
 	if o.Timeout == 12*time.Second {
 		connect = 6 * time.Second
+	}
+	if o.Connect > 0 {
+		connect = o.Connect
 	}
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
