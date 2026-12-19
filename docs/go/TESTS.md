@@ -88,6 +88,8 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | A-2fa-05 | QR SVG + `otpauth://` URI đúng issuer / tên | | MỚI |
 | A-pw-04 | đổi mật khẩu: sai mật khẩu cũ → 400; đúng → thiết bị khác đăng xuất, thiết bị này còn | | 32 |
 | A-me-01 | `/api/auth/me`, `/api/auth/security` mọi vai trò / tài khoản SSO | | 32, 36 |
+| A-2fa-06 | tài khoản SSO không bật 2FA ở AppManager | 400 (FIX-07) | MỚI |
+| A-pw-05 | sai mật khẩu cũ 5 lần ở đổi mật khẩu → khoá IP (cả đăng nhập) | 429 (FIX-08) | MỚI |
 
 ### R — Vai trò và quyền (chạy TỰ ĐỘNG trên MỌI route)
 | Mã | Trường hợp | Mong đợi | Có sẵn |

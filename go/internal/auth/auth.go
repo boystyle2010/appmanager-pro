@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
@@ -234,4 +235,12 @@ func AsHTTPError(err error) *HTTPError {
 		return he
 	}
 	return Errf(500, "Internal Server Error")
+}
+
+// ValidateNewPassword = validate_new_password(): ít nhất 8 ký tự (đếm ký tự như len() của Python, không đếm byte).
+func ValidateNewPassword(password string) error {
+	if utf8.RuneCountInString(password) < 8 {
+		return Errf(400, "Password must be at least 8 characters")
+	}
+	return nil
 }

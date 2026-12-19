@@ -107,7 +107,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 1.1 Module `go/`, `amp` chạy, cấu hình env (`APP_DATA_DIR`, `TRUSTED_PROXIES`, `EMBED_ORIGINS`, `RESET_AUTH`, `TZ`, …), log, phục vụ static + template (`/`, `/login`, `/sw.js`, `/manifest.json?icon=`, `BUILD_ID`, `Cache-Control`).
 - [x] 1.2 DB: mở file cũ, migration, settings, audit, lịch sử (đọc).
 - [x] 1.3 Đăng nhập: Argon2, cookie itsdangerous, khoá IP bền vững, `TRUSTED_PROXIES`, Origin, setup Quản trị đầu tiên (BEGIN IMMEDIATE), `RESET_AUTH`.
-- [ ] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
+- [x] 1.4 2FA + mã dự phòng, đổi mật khẩu, `revoke_sessions`, `/api/auth/me|security`.
 - [ ] 1.5 Vai trò (`role_allows` y hệt), tài khoản `/api/users*`, audit + lọc theo người.
 - [ ] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (sinh từ bảng route Go; so trường với bản Python).
 ### Đợt 2 — Đọc Docker + registry
@@ -166,6 +166,8 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-04 | `app/core/auth.py:365` (`setup_first_admin`) | Quản trị đầu tiên nhận MỌI tên ≥ 3 ký tự (khoảng trắng, `<`, `token:…` — trùng cách ghi người dùng của API Token trong nhật ký) trong khi tài khoản khác phải theo `USERNAME_RE` | Dùng cùng `validate_username` (câu lỗi như khi thêm tài khoản) | Máy mới cài: tên lạ bị từ chối với câu hướng dẫn. Tài khoản cũ không ảnh hưởng |
 | FIX-05 | `app/core/database.py:178` (`RESET_AUTH`) | Quên xoá `RESET_AUTH=true` → MỖI lần khởi động lại / cập nhật xoá hết tài khoản (kể cả Quản trị vừa tạo lại) | Chỉ xoá 1 lần cho mỗi lần bật: setting `reset_auth_applied`; khởi động không có biến thì bỏ dấu; log cảnh báo nhắc xoá biến | Không mất tài khoản bất ngờ. Bản Python bỏ qua khoá mới này |
 | FIX-06 | `app/core/auth.py` (`ph.hash/verify`) | Mỗi lần băm Argon2 dùng 64 MB RAM, không giới hạn số lần cùng lúc → nhiều yêu cầu đăng nhập song song có thể làm máy nhỏ hết RAM | Tối đa 2 lần băm cùng lúc, còn lại xếp hàng | Không thấy khác |
+| FIX-07 | `main.py` `/api/auth/2fa/setup` | Tài khoản do SSO tạo vẫn bật được 2FA qua API (giao diện ẩn), nhưng đăng nhập SSO không bao giờ hỏi mã và không tắt được (cần mật khẩu không ai biết) | 400 "This account signs in with SSO — …" | Không thấy khác (giao diện đã ẩn mục này với tài khoản SSO) |
+| FIX-08 | `main.py` `/api/auth/password`, `/2fa/disable`, `/2fa/backup-codes` | Sai mật khẩu / mã 2FA ở đây không tính vào khoá IP → ai có cookie phiên (vd máy bị mượn) dò mật khẩu không giới hạn | Tính như đăng nhập sai (5 lần → khoá IP 15 phút, 429, có báo "IP bị khoá"); IP đang khoá → 429 | Gõ sai mật khẩu cũ 5 lần liền ở Cài đặt → bị khoá 15 phút như đăng nhập |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -193,3 +195,15 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   của Python + véc-tơ RFC 6238. Gài lỗi thử (đều bị bắt, đã trả lại): M5 bỏ kiểm `session_ver`; M6 TOTP cho dùng lại mã;
   M7 khoá sau 6 lần; M8 bỏ kiểm bảng users trống trong giao dịch (12 yêu cầu song song → 12 Quản trị); M9 bỏ kiểm chữ ký cookie.
   Chưa làm: thông báo "IP bị khoá" (hook `Server.OnSecurity`, gắn ở đợt 3); Token Bearer trong đăng nhập (1.6). Tiếp theo: **1.4**.
+- 2026-12-19 (phiên 4): **bước 1.4 xong**. `httpapi/auth_security.go`: `/api/auth/me|security`, `/api/auth/2fa/setup|enable|disable|backup-codes`,
+  `/api/auth/password` (thu hồi phiên khác của người đó, cấp cookie mới 30 ngày), `requireUser` (phiên + vai trò; kiểm đăng nhập
+  TRƯỚC khi đọc thân như FastAPI → chưa đăng nhập + thân sai = 401). `internal/users`: `Roles`, `RoleAllows`, `DeniedDetail`
+  (port đủ bảng quyền luôn; `go test` so với `role_allows` / `denied_detail` của Python trên 1.900 tổ hợp vai trò × method × route).
+  `internal/qr`: bộ mã QR tự viết (không thêm thư viện) cho ra SVG GIỐNG HỆT segno từng byte — cùng chọn phiên bản, tự nâng mức
+  sửa lỗi, cách tính điểm phạt mặt nạ riêng của segno; bảng số sinh từ `segno.consts`; `go test` so ~700 chuỗi, 38+ phiên bản QR.
+  Sửa luôn: FIX-07, FIX-08. Đã test thật: `t_a_security.py` 62/62 cả 2 bản (Python 3 ô xfail = FIX-07/08), `cross/x_security.py`
+  14/14 (2FA bật ở bản này → bản kia hỏi mã, nhận mã dự phòng, chặn bước TOTP đã dùng; đổi mật khẩu ở bản này → phiên bản kia cấp
+  hết hiệu lực, cả 2 chiều), chạy lại toàn bộ `run.sh` → ALL PASSED. Gài lỗi thử (đều bị bắt, đã trả lại): M10 đổi mật khẩu không
+  thu hồi phiên; M11 tắt 2FA không kiểm mật khẩu (lần đầu KHÔNG bắt được → sửa test dùng mã dự phòng hợp lệ + mật khẩu sai);
+  M12 tạo mã dự phòng không kiểm mã; M13 bật 2FA không kiểm mã; M14 bỏ khoá IP khi đổi mật khẩu; M15 `RoleAllows` bỏ `$` + cho
+  mọi POST (33 lỗi). Chưa làm: gửi thông báo `sec_2fa_off` / `sec_pw_changed` (hook `OnSecurity`, đợt 3). Tiếp theo: **1.5**.

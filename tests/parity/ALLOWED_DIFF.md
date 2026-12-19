@@ -10,4 +10,6 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | FIX-04 | `POST /api/auth/setup` với tên sai quy tắc (`a b`, `<x>`, `token:x`) | 200, tạo tài khoản | 400 + câu lỗi của `validate_username` |
 | FIX-05 | khởi động lại khi `RESET_AUTH=true` vẫn còn | xoá tài khoản lần nữa | chỉ xoá lần đầu (setting `reset_auth_applied`) |
 | FIX-06 | nhiều lần băm Argon2 cùng lúc | không giới hạn | tối đa 2, còn lại chờ |
+| FIX-07 | `POST /api/auth/2fa/setup` của tài khoản SSO (`auth_source='oidc'`) | 200, lưu khoá chờ | 400 "This account signs in with SSO — …" |
+| FIX-08 | sai mật khẩu / mã ở `/api/auth/password`, `/2fa/disable`, `/2fa/backup-codes` | không tính vào khoá IP | tính như đăng nhập sai; IP đang khoá → 429 |
 | — | 422 `json_invalid`: `loc[1]` (vị trí) và `ctx.error` | câu của `json` Python | câu của `encoding/json` Go (cùng `type` / `msg`) |
