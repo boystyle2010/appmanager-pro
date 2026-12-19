@@ -23,6 +23,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
+	"github.com/boystyle2010/appmanager-pro/go/internal/webpush"
 )
 
 // Server giữ mọi thứ các handler cần.
@@ -52,6 +53,7 @@ type Server struct {
 	// AutoPrune = run_auto_prune_job (dọn SSD theo lịch) — gắn ở bước 3.8.
 	AutoPrune func(ctx context.Context)
 	notify    *notify.Notifier
+	webpush   *webpush.Store
 }
 
 // New dựng máy chủ HTTP.
@@ -84,6 +86,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.sched = sched.New()
 	s.notify = notify.New(d, s.net, s.langs, s.docker, cfg.AppDataDir, cfg.DataDir)
 	db.HistoryHook = s.notify.OnHistory
+	s.webpush = webpush.New(d, s.net)
 	s.checker.OnChecked = s.onChecked
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
@@ -92,6 +95,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.fwd = newForwardedTrusted(fwd)
 	s.routes()
 	s.notifyRoutes()
+	s.webpushRoutes()
 	s.wsRoutes()
 	return s, nil
 }

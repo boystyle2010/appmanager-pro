@@ -129,7 +129,7 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 ### N — Thông báo, Web Push
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|
-| N-ch-01…17 | Mỗi kênh trong `CHANNEL_TYPES` (telegram, discord, slack, teams, googlechat, mattermost, matrix, signal, ntfy, gotify, bark, pushover, pushbullet, email, apprise, webhook, webpush): Gửi thử → request ra ngoài **giống từng byte** bản Python (URL, header, JSON / form, trừ thời gian) — bắt bằng máy chủ giả ghi lại request | | 15, 21, MỚI (so byte) — ĐÃ CÓ 15 kênh HTTP (`t_n_notify.py` N-ch-01…16 gửi thật qua fakenet; byte so Python ở `go test ./internal/notify` TestBuildMatchesPython); Email / Web Push → 3.3 |
+| N-ch-01…17 | Mỗi kênh trong `CHANNEL_TYPES` (telegram, discord, slack, teams, googlechat, mattermost, matrix, signal, ntfy, gotify, bark, pushover, pushbullet, email, apprise, webhook, webpush): Gửi thử → request ra ngoài **giống từng byte** bản Python (URL, header, JSON / form, trừ thời gian) — bắt bằng máy chủ giả ghi lại request | | 15, 21, MỚI (so byte) — ĐÃ CÓ 15 kênh HTTP (`t_n_notify.py` N-ch-01…16 gửi thật qua fakenet; byte so Python ở `go test ./internal/notify` TestBuildMatchesPython); Email / Web Push — ĐÃ CÓ ở 3.3 (`t_n_webpush.py`) |
 | N-ch-18 | thiếu trường `REQUIRED` → 400; `SECRET_FIELDS` không bao giờ trả về trình duyệt (GET hiện `***` / `has_…` như cũ); sửa kênh để trống bí mật = giữ bí mật cũ | | 15, MỚI — ĐÃ CÓ (`t_n_notify.py` N-ch-18a…d, `cross/x_notify.py`) |
 | N-enc-01 | Bark AES-128/192/256-CBC, Webhook AES-256-GCM: giải mã bằng thư viện `cryptography` ra đúng nội dung; khoá / IV sai độ dài → 400 | | 23 — ĐÃ CÓ (giải mã bằng `app/core/aes.py` thuần Python — sandbox không có `cryptography`) |
 | N-enc-02 | Webhook HMAC chữ ký đúng | | 15 — ĐÃ CÓ |
@@ -140,10 +140,10 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | N-ev-04 | app crash-loop → `app_unhealthy` 1 lần + `app_recovered`; ổ đĩa ≥ `notify_disk_pct` → `disk_low` 1 lần / mức | | 15 — ĐÃ CÓ logic (container giả, so Python); Docker thật chưa |
 | N-lang-01 | `notify_lang` en / vi / ja / de / mã lạ → en; chỗ trống `{app}` `{n}` | | 46 — ĐÃ CÓ en / vi / ja / de / mã lạ (`t_n_notify.py`, `x_notify.py`) |
 | N-native-01 | kiểu điện thoại (webpush / bark): không emoji / "•", tiêu đề gọn, "+N more", `badge`, `url=/?filter=updates` | | 39 — ĐÃ CÓ (Bark + Web Push ở TestBuildMatchesPython) |
-| N-wp-01 | véc-tơ RFC 8291 + RFC 6979 (U); ECDH / ECDSA đối chiếu `cryptography`; điểm ngoài đường cong bị từ chối | | 39 |
-| N-wp-02 | khoá VAPID cũ từ DB Python dùng tiếp (thiết bị không cần đăng ký lại) | | X, MỚI |
-| N-wp-03 | đăng ký (tối đa 50, cùng endpoint thì thay), kênh "Web Push" tự tạo lần đầu, 404/410 → tự xoá, xoá, Gửi thử, Chỉ xem 403 | | 39 |
-| N-mail-01 | Email starttls / ssl / none qua Mailpit thật; sai mật khẩu → lỗi rõ, không treo luồng chính | | 21 |
+| N-wp-01 | véc-tơ RFC 8291 + RFC 6979 (U); ECDH / ECDSA đối chiếu `cryptography`; điểm ngoài đường cong bị từ chối | | 39 — ĐÃ CÓ (`go test ./internal/webpush`: TestStandardVectors, TestCryptoMatchesPython so `ec256` / `webpush.encrypt` / `vapid_headers` của Python từng byte; Go dùng `crypto/ecdh`) |
+| N-wp-02 | khoá VAPID cũ từ DB Python dùng tiếp (thiết bị không cần đăng ký lại) | | X, MỚI — ĐÃ CÓ (`cross/x_webpush.py`: khoá Python → Go và Go → Python, thiết bị đăng ký ở Python nhận tin do Go gửi) |
+| N-wp-03 | đăng ký (tối đa 50, cùng endpoint thì thay), kênh "Web Push" tự tạo lần đầu, 404/410 → tự xoá, xoá, Gửi thử, Chỉ xem 403 | | 39 — ĐÃ CÓ (`t_n_webpush.py` N-wp-01…18: dịch vụ push giả trên đúng tên miền, giải mã + kiểm chữ ký VAPID, Urgency theo sự kiện; Chỉ xem 403 ở `t_r_matrix.py`) |
+| N-mail-01 | Email starttls / ssl / none qua Mailpit thật; sai mật khẩu → lỗi rõ, không treo luồng chính | | 21 — ĐÃ CÓ với máy chủ SMTP giả (`smtpfix.py`, `t_n_webpush.py` N-mail-01…15: none / STARTTLS / SSL có kiểm chứng chỉ, CRAM-MD5 → PLAIN → LOGIN như smtplib, câu lỗi, người nhận bị từ chối, chặn chèn header); Mailpit thật: chưa |
 
 ### G — Registry, kiểm tra bản mới, kênh phát hành
 | Mã | Trường hợp | Mong đợi | Có sẵn |

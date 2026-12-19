@@ -19,7 +19,10 @@ from urllib.parse import parse_qs, urlsplit
 HOSTS = ["registry-1.docker.io", "auth.docker.io", "hub.docker.com", "index.docker.io", "api.github.com", "github.com",
          "raw.githubusercontent.com", "ghcr.io", "quay.io", "lscr.io", "mirror.gcr.io", "reg.test", "auth.reg.test",
          # kênh thông báo (t_n_notify.py)
-         "api.telegram.org", "api.pushover.net", "api.pushbullet.com", "ntfy.sh", "api.day.app", "hook.test"]
+         "api.telegram.org", "api.pushover.net", "api.pushbullet.com", "ntfy.sh", "api.day.app", "hook.test",
+         # Web Push (t_n_webpush.py); "localhost" + IP 127.0.0.1 = máy chủ SMTP giả (smtpfix.py) dùng chung chứng chỉ
+         "fcm.googleapis.com", "web.push.apple.com", "updates.push.services.mozilla.com", "wns2-par02p.notify.windows.com",
+         "push.test", "localhost"]
 
 
 def _certs(d: str) -> tuple[str, str, str]:
@@ -32,7 +35,7 @@ def _certs(d: str) -> tuple[str, str, str]:
     with open(f"{d}/leaf.ext", "w") as f:
         f.write("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
                 "extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n"
-                "subjectAltName=" + ",".join(f"DNS:{h}" for h in HOSTS) + "\n")
+                "subjectAltName=" + ",".join(f"DNS:{h}" for h in HOSTS) + ",IP:127.0.0.1\n")
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca_key, "-out", ca_crt, "-days", "3",
         "-subj", "/CN=AMP parity test CA", "-addext", "basicConstraints=critical,CA:TRUE",
         "-addext", "keyUsage=critical,keyCertSign,cRLSign")

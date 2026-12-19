@@ -127,7 +127,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
 - [x] 3.2 Thông báo lõi + 8 kênh đầu (ntfy, Gotify, Webhook + HMAC + AES-GCM, Telegram, Discord, Slack, Teams, Google Chat) — làm luôn
   mọi kênh HTTP (Mattermost, Matrix, Signal, Bark AES-CBC, Pushover, Pushbullet, Apprise).
-- [ ] 3.3 Kênh còn lại: Email SMTP + Web Push (VAPID / RFC 8291, `/api/notify/webpush*`) — các kênh HTTP khác đã xong ở 3.2.
+- [x] 3.3 Kênh còn lại: Email SMTP + Web Push (VAPID / RFC 8291, `/api/notify/webpush*`) — các kênh HTTP khác đã xong ở 3.2.
 - [ ] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
 - [ ] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
 - [ ] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs.
@@ -349,4 +349,28 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   ngưỡng ổ đĩa ≥, gộp tin, không thử lại khi 4xx, `has_…`, giữ bí mật cũ, `ui_lang` 1 lần, `?` trong câu khoá IP…) → đều bị
   bắt (4 chỗ lúc đầu sống sót → thêm kịch bản). Chưa test: gửi tới dịch vụ thật (Telegram / Discord… thật), Email + Web Push
   (3.3), `app_unhealthy` trên Docker thật (logic so với Python bằng danh sách container giả).
-  Tiếp theo: **đợt 3 / bước 3.3**.
+  Tiếp theo: đợt 3 / bước 3.3.
+- Phiên 9 (tiếp) — **bước 3.3 xong**: gói `webpush` (= `webpush.py` + `ec256.py`): P-256 bằng `crypto/ecdh` + ECDSA
+  RFC 6979 low-s tự viết (chữ ký giống `ec256.sign` từng byte), RFC 8291 aes128gcm, VAPID (JWT ES256, khoá trong
+  `webpush_vapid` giữ nguyên dạng `{d hex, public, created}` → khoá Python dùng tiếp, thiết bị không phải đăng ký lại),
+  thiết bị trong `webpush_subs` (tối đa 50, cùng endpoint thì thay, 404 / 410 → tự xoá, lỗi khác → `last_error`),
+  `badge` / `url` / `tag` / Urgency như Python. Route `GET /api/notify/webpush`, `POST …/subscribe|delete|test` (kênh
+  "Web Push" tự tạo, nhật ký `webpush_subscribe` / `webpush_delete`). Email (`notify/email.go`, `net/smtp`): none /
+  STARTTLS / SSL (20 s), đăng nhập giống smtplib — CRAM-MD5 → PLAIN → LOGIN trong số máy chủ quảng bá, cách bị từ chối
+  thì thử cách kế tiếp trên CÙNG kết nối (`net/smtp` gửi `*` rồi QUIT nên tự viết lệnh AUTH qua `Client.Text`), PLAIN /
+  LOGIN có câu trả lời đầu tiên; câu lỗi do máy chủ trả mã giống hệt smtplib (`(535, b'…')`, `{'x@y': (550, b'…')}`,
+  `(553, b'…', 'a@b')`, `(554, b'…')`); người nhận bị từ chối một phần → `refused: …`; thư giống `EmailMessage`
+  (thứ tự header, `Message-ID …@appmanager-pro`, 7bit / 8bit / quoted-printable / base64 chọn đúng luật của Python);
+  header có CR / LF bị từ chối TRƯỚC khi kết nối như Python (Go `net/smtp` không tự chặn → nếu thiếu sẽ chèn được
+  header). Không có lỗi bản Python mới (FIX). Test: `go test ./internal/webpush` (véc-tơ RFC 8291 phụ lục A + RFC 6979,
+  so `ec256` / `encrypt` / `vapid_headers` Python từng byte, gửi tới dịch vụ push HTTPS giả → giải mã kiểm `badge` / Urgency),
+  `go test ./internal/notify` (TestEncodeTextMatchesPython, chặn xuống dòng trong header). Hộp đen `t_n_webpush.py`
+  33/33 cả 2 bản: dịch vụ push giả trên đúng tên miền (fakenet thêm fcm.googleapis.com, web.push.apple.com, Mozilla,
+  Windows, push.test + chứng chỉ cho localhost / 127.0.0.1), trình duyệt giả (`pushdev.py`) giải mã + kiểm VAPID,
+  sự kiện bảo mật → Urgency high, tối đa 50; máy chủ SMTP giả `smtpfix.py` (none / STARTTLS / SSL có kiểm chứng chỉ, ghi
+  lệnh + thư): 15 tình huống Email. `cross/x_webpush.py` 13/13 (khoá VAPID Python → Go và Go → Python, thiết bị đăng ký
+  ở Python nhận tin do Go gửi, 6 thao tác cho cùng phản hồi + cùng JSON lưu, Email cùng cách gửi). Gài lỗi 14 chỗ
+  (404 / 410, Urgency, tạo kênh, tối đa 50, thứ tự đăng nhập, câu trả lời đầu của LOGIN, chặn header, từ chối một phần,
+  ngưỡng 78 byte, id của Gửi thử, 404 khi xoá, STARTTLS, `badge` âm, `b'…'`) → đều bị bắt. Chưa test: gửi push thật tới
+  FCM / Apple / Mozilla (sandbox không ra mạng; dạng request giống Python từng byte), máy chủ thư thật (Mailpit / Gmail).
+  Tiếp theo: **đợt 3 / bước 3.4**.
