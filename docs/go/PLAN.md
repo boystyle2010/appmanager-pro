@@ -130,7 +130,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.3 Kênh còn lại: Email SMTP + Web Push (VAPID / RFC 8291, `/api/notify/webpush*`) — các kênh HTTP khác đã xong ở 3.2.
 - [x] 3.4 SSO / OIDC (PKCE, JWKS, RS/ES, nhóm → vai trò) + liên kết Home OS (vé HMAC).
 - [x] 3.5 Sao lưu cấu hình `.ampbak` + khôi phục (đọc chéo file Python ↔ Go).
-- [ ] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs.
+- [x] 3.6 Nhiều máy chủ (proxy, `RemoteError`, 424, `watch_once`), jobs (kho việc + `GET /api/jobs*`; route bắt đầu cập nhật ở 4.4).
 - [ ] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
 - [ ] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
 ### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
@@ -185,6 +185,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-14 | `app/main.py` `GET /api/history/{id}/log` | id rất lớn (> 2^63) → 500 (`OverflowError` của sqlite3) | 404 "Not found" | Không lộ lỗi 500 |
 | FIX-15 | `app/core/oidc.py` (`discover`, `_check_signature`, `_check_claims`, `finish`) | dữ liệu nhà cung cấp sai kiểu → 500 (AttributeError / ValueError / TypeError): header / payload id_token không phải object, `keys` của JWKS không phải danh sách hoặc có phần tử không phải object, `issuer` / `iss` không phải chuỗi, `exp` / `iat` không đổi được ra số, nonce / state có ký tự ngoài ASCII (`compare_digest`), phản hồi token không phải object, `id_token` không phải chuỗi | Câu lỗi SSO dễ hiểu tương ứng (redirect `/login?sso_error=…`, có nhật ký); khoá JWKS hỏng thì bỏ qua, thử khoá kế tiếp | Nhà cung cấp cấu hình sai không làm trang lỗi 500 |
 | FIX-16 | `app/core/config_backup.py` (`decrypt`, `summary`, `restore`) | file `.ampbak` sửa tay sai kiểu → 500: `version` không phải số, `kdf` không phải object, thiếu `n` / `r` / `p`, `r` / `p` âm, nonce > 12 byte, phần tử trong tóm tắt không phải object | 400 với câu lỗi tương ứng ("This is not an AppManager configuration backup", "Unsupported encryption…", "Wrong password, or the file was damaged / changed"); tóm tắt coi phần tử hỏng là object rỗng | File hỏng không làm trang lỗi 500 |
+| FIX-17 | `app/core/servers.py` (`_load`, `probe`, `trim_app`) + `app/main.py` (`/api/servers/{id}/apps`, `/backups`, `/backups/restore`) | máy phụ trả JSON sai kiểu (không phải object, phần tử app / sao lưu không phải object, `icon` không phải chuỗi) hoặc setting `remote_servers` có phần tử hỏng (sửa tay / khôi phục `.ampbak` sửa tay) → 500 (AttributeError / KeyError), cả trang Máy chủ lỗi; `watch_once` dừng | 502 "… did not answer like AppManager …"; phần tử hỏng bỏ qua; `icon` không phải chuỗi giữ nguyên | Máy phụ / dữ liệu lạ không làm trang lỗi 500 |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -416,3 +417,23 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   byte; file Python → khôi phục ở Go và ngược lại; bản tự lưu của bản này mở ở bản kia). Gài lỗi 14 chỗ → đều bị bắt.
   Chưa test: file `.ampbak` thật từ máy của chủ repo; armv7.
   Tiếp theo: **đợt 3 / bước 3.6**.
+- 2026-12-19 — **bước 3.6 xong**: nhiều máy chủ (`internal/servers`: `servers.go` danh sách trong setting `remote_servers`
+  (thứ tự khoá, `json.dumps` mặc định), `build` / `upsert` / `delete` (tên gộp khoảng trắng Unicode, so tên không phân biệt hoa
+  thường, tối đa 20, Token để trống khi sửa = giữ), `normalize_url` giống `urlparse`; `call.go` gọi máy phụ qua `netx`
+  (Bearer, Accept json, User-Agent multi-server, thân JSON như httpx, không theo chuyển hướng), `error_for` (401 → 424,
+  3xx, 403, 404, 400 / 409 / 429 giữ, còn lại 502; `detail` = `str()` của Python), lỗi kết nối → câu của `_conn_error`
+  (chứng chỉ / https tới máy HTTP thường, không kết nối được, hết giờ, 429 → tạm dừng nguồn), `probe` (`/api/jobs` rồi
+  `/api/health`, bản < 0.17.0), `trim_app`; `watch.go` = `watch_once` (2 lần lỗi liền mới báo, `servers_down`, báo kết nối
+  lại + thời gian mất, job `servers_watch` 3 phút / lần đầu sau 45 s). `netx.Stream` = `send(stream=True)` cho tải log máy
+  phụ. `internal/jobs` = `jobs.py` (50 việc, log 200 000 ký tự, `_progress` từ log, `result` chỉ giữ giá trị đơn). Route
+  `servers_api.go`: `/api/servers` (+ `/status`, `/test`, `/delete`), `/{id}/apps|check|update-all|apps/{name}/update|
+  jobs/{job_id}|apps/{name}/{start,stop,restart}|apps/{name}/logs(/download)|backups(/restore)`, `GET /api/jobs(/{id})`.
+  Sửa luôn: FIX-17. Test: `go test ./internal/servers ./internal/jobs` (`normalize_url`, `build`, `error_for` 20 mã, thời
+  gian, phiên bản, `trim_app`, `_progress` 48 trường hợp so với Python thật; `watch_once` với máy phụ giả; vòng đời việc).
+  Hộp đen `t_m_servers.py` 48/48 cả 2 bản (máy phụ giả ghi mọi request: kiểm tra dữ liệu, Token không trả về, header,
+  proxy từng route, log lọc / giới hạn / tải luồng 350 KB, sao lưu + nhật ký, 8 kiểu lỗi máy phụ, không kết nối được, HTTPS
+  tự ký / `verify_tls` tắt, 20 máy, 429 → tạm dừng, quyền). `cross/x_servers.py` 12/12 (máy chính Python + Go cùng thư mục
+  dữ liệu ↔ máy phụ Python THẬT và Go THẬT: thêm / trạng thái / app / lỗi / Token bị xoá → 424 giống nhau). Gài lỗi 18 chỗ →
+  đều bị bắt. Chưa test: hai máy thật khác nhau / Tailscale / reverse proxy thật; timeout thật (20–900 s);
+  cập nhật từ xa tới máy phụ Go (route cập nhật của bản Go làm ở 4.4).
+  Tiếp theo: **đợt 3 / bước 3.7**.

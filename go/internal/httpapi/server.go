@@ -29,6 +29,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
 	"github.com/boystyle2010/appmanager-pro/go/internal/servers"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
+	"github.com/boystyle2010/appmanager-pro/go/internal/vulnscan"
 	"github.com/boystyle2010/appmanager-pro/go/internal/webpush"
 )
 
@@ -65,6 +66,7 @@ type Server struct {
 	homeos    *homeos.Link
 	servers   *servers.Service
 	jobs      *jobs.Store
+	vuln      *vulnscan.Service
 }
 
 // New dựng máy chủ HTTP.
@@ -105,6 +107,11 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.servers.Notify = func(ev, title, body string, data jsonx.Ordered) { s.notify.Notify(ev, title, body, data) }
 	s.servers.Tr = s.notify.Tr
 	s.jobs = jobs.New()
+	s.vuln = vulnscan.New(d, s.docker, cfg.DataDir)
+	s.vuln.Apps = s.vulnApps
+	s.vuln.Notify = func(ev, title, body string, data jsonx.Ordered) { s.notify.Notify(ev, title, body, data) }
+	s.vuln.Tr = s.notify.Tr
+	s.notify.AfterUpdate = s.vuln.AfterUpdate
 	s.checker.OnChecked = s.onChecked
 	fwd, ok := os.LookupEnv("FORWARDED_ALLOW_IPS")
 	if !ok {
@@ -117,6 +124,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.ssoRoutes()
 	s.configRoutes()
 	s.serverRoutes()
+	s.vulnRoutes()
 	s.wsRoutes()
 	return s, nil
 }

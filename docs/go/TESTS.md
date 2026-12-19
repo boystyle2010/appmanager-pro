@@ -224,6 +224,10 @@ Còn thiếu: S-oidc-35 (Keycloak thật), S-hos-21 (Home OS thật), ES256 qua 
 | M-srv-27…59 | bộ 30 phần máy phụ (log / tải log luồng, danh sách sao lưu, khôi phục từ xa, `watch_once` 2 lần lỗi mới báo, nhớ qua khởi động lại, báo kết nối lại + thời gian mất) | | 30 |
 | M-x-01 | máy chính **Go** ↔ máy phụ **Python 0.34** và máy chính **Python** ↔ máy phụ **Go** | mọi thao tác như trên | X, MỚI |
 
+Đã có (bước 3.6): `tests/parity/t_m_servers.py` (M-srv-01…42, máy phụ giả trong tiến trình test), `cross/x_servers.py`
+(X-srv-01…06 = M-x-01 phần đọc + lỗi; cập nhật thật từ xa chờ 4.4), `go test ./internal/servers ./internal/jobs`
+(`watch_once`, `_progress` so với Python thật).
+
 ### K — Danh sách app (Docker thật, `tests/parity/dockerfix.py`)
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

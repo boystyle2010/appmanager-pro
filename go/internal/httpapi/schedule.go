@@ -99,6 +99,9 @@ func (s *Server) configureJobs() {
 		}
 		s.sched.Add("auto_prune_job", trig, time.Time{}, s.runAutoPrune)
 	}
+	if s.vuln != nil { // Quét lỗ hổng (0.26): theo lịch trong Cài đặt → Quét lỗ hổng
+		s.vulnJob()
+	}
 }
 
 // autoPruneNextRun = get_auto_prune_next_run() ("2006-01-02 15:04" giờ máy chủ, "" nếu không có lịch).

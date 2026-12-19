@@ -39,3 +39,6 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | FIX-16 | `.ampbak` sửa tay sai kiểu (`version` chữ, `kdf` không phải object, thiếu `n` / `r` / `p`, `r` âm, nonce > 12 byte; phần tử tóm tắt không phải object) | 500 | 400 + câu lỗi tương ứng; tóm tắt coi như object rỗng |
 | — | `.ampbak`: nén zlib (cùng mức 9) | byte nén của zlib C | byte nén của `compress/zlib` (giải nén ra giống hệt; file luôn khác nhau vì salt / nonce ngẫu nhiên) |
 | — | `.ampbak` khôi phục `app_rules` khi phần đó là object thay vì danh sách (sửa tay) | duyệt khoá như danh sách | 500 |
+| FIX-17 | Máy phụ trả JSON sai kiểu (`/api/apps` / `/api/backups` / `/api/health` không phải object, phần tử không phải object); `remote_servers` có phần tử hỏng | 500 | 502 "… did not answer like AppManager …" / bỏ phần tử hỏng |
+| — | Câu lỗi kết nối máy phụ không phân loại (`Connection to <url> failed: …`) | câu của httpx | câu của `net/http` Go (mất kết nối trước khi trả lời = câu của httpx; chứng chỉ / không kết nối được / hết giờ / mã HTTP / không phải JSON thì giống hệt) |
+| — | Số trong câu trả lời của máy phụ được chuyển tiếp (`1e5`, `1.50`) | `json.loads` rồi viết lại kiểu Python (`100000.0`, `1.5`) | giữ nguyên cách viết của máy phụ (máy phụ AppManager luôn viết kiểu Python nên thực tế giống) |
