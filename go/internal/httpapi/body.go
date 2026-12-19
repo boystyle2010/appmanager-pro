@@ -18,7 +18,8 @@ type fieldKind int
 const (
 	kStr fieldKind = iota
 	kBool
-	kInt // int của Pydantic (lax): số nguyên, số thực không phần lẻ, chuỗi số, bool
+	kInt  // int của Pydantic (lax): số nguyên, số thực không phần lẻ, chuỗi số, bool
+	kDict // dict[str, Any]
 )
 
 type fieldSpec struct {
@@ -140,6 +141,13 @@ func readBody(w http.ResponseWriter, r *http.Request, spec []fieldSpec) (body, b
 				continue
 			}
 			out[f.name] = b
+		case kDict:
+			m, ok := val.(map[string]any)
+			if !ok {
+				errs = append(errs, verr("dict_type", loc, "Input should be a valid dictionary", plain(val)))
+				continue
+			}
+			out[f.name] = m
 		case kInt:
 			n, typ, msg := laxInt(val)
 			if typ != "" {

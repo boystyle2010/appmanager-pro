@@ -243,7 +243,7 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		cached, pref := cacheMap[name], prefsMap[name]
 		cachedVer := str(cached, "current_version")
 		if GenericVersions[strings.ToLower(version)] && !GenericVersions[strings.ToLower(cachedVer)] &&
-			!ubuntuReleaseRe.MatchString(cachedVer) && len(digests) > 0 && contains(digests, cached.Str("local_digest")) && cached != nil {
+			!UbuntuReleaseRe.MatchString(cachedVer) && len(digests) > 0 && contains(digests, cached.Str("local_digest")) && cached != nil {
 			version = cachedVer
 		}
 		remoteDigest, targetTag := str(cached, "remote_digest"), str(cached, "target_tag")

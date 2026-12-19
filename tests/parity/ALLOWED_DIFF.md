@@ -17,3 +17,7 @@ Mỗi dòng ứng với một `FIX-nn` trong `docs/go/PLAN.md` mục 7. Test h�
 | FIX-10 | `app_prefs.policy` là JSON không phải object | `/api/apps` → 500 | quy tắc mặc định |
 | FIX-11 | `/api/health` có Token / phiên: `updates`, `apps.updates`, `last_checked` | luôn rỗng / 0 / "" | theo bộ đệm kiểm tra bản mới |
 | — | câu lỗi khi không gọi được Docker (`/api/apps` 500 "Docker socket error: …", `/api/health` `error`, thao tác container 500) | câu của docker-py | câu của client Go (cùng mã + tiền tố; test chỉ so tiền tố) |
+| — | câu lỗi mạng trong `update_cache.error` / `changelog_error` (`str(exc)[:180]`, "GitHub fetch error: …", "Cannot reach …") | câu của httpx | câu của `net/http` Go (lỗi HTTP / giới hạn / mã trạng thái thì giống hệt) |
+| — | `User-Agent` gửi ra ngoài (trừ GitHub: cả hai `AppManager-Pro/0.4.0`) | `python-httpx/…` | `AppManager-Pro` |
+| — | số trong tag dài > 18 chữ số (`99999999999999999999.1`) | so như số nguyên lớn | giữ ở MaxInt (vẫn nhận ra là tag phiên bản) |
+| — | chưa chuyển (đợt 3): kiểm tra tất cả lúc khởi động / theo lịch (3.1), thông báo bản mới sau khi kiểm tra (3.2) | có | chưa (gắn `Checker.OnChecked`) |

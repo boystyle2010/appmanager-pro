@@ -64,7 +64,7 @@ func (l *List) JSON() jsonx.Ordered {
 
 var baseDistroRefs = map[string]bool{"ubuntu": true, "debian": true, "alpine": true, "fedora": true, "centos": true,
 	"rockylinux": true, "almalinux": true, "archlinux": true, "opensuse": true}
-var ubuntuReleaseRe = regexp.MustCompile(`^(1[4-9]|[2-3]\d)\.(04|10)$`)
+var UbuntuReleaseRe = regexp.MustCompile(`^(1[4-9]|[2-3]\d)\.(04|10)$`)
 var distroVersionRe = regexp.MustCompile(`^\d{1,2}(\.\d{1,2})?$`)
 
 // GenericVersions = GENERIC_VERSIONS.
@@ -79,7 +79,7 @@ func VersionFromLabels(labels map[string]string) string {
 		if v == "" || GenericVersions[strings.ToLower(v)] {
 			continue
 		}
-		if k == "org.opencontainers.image.version" && ((baseDistroRefs[baseRef] && distroVersionRe.MatchString(v)) || ubuntuReleaseRe.MatchString(v)) {
+		if k == "org.opencontainers.image.version" && ((baseDistroRefs[baseRef] && distroVersionRe.MatchString(v)) || UbuntuReleaseRe.MatchString(v)) {
 			continue
 		}
 		return v

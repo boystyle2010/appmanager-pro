@@ -224,6 +224,22 @@ Cùng mã HTTP, cùng JSON (trừ `VOLATILE`), cùng tác dụng phụ (DB / fil
 | K-bak-01 | `/api/backups` mới nhất trước, bỏ file tên lạ | | MỚI |
 | X-app-01…03 | 2 bản cùng lúc, cùng dữ liệu + Docker: `/api/apps`, `/api/backups`, `/api/health` giống từng byte (trừ `uptime`; health khác đúng FIX-11) | | MỚI (`cross/x_apps.py`) |
 
+### N — Kiểm tra bản mới: registry / Docker Hub / GitHub (`tests/parity/fakenet.py` = internet giả)
+Proxy HTTPS (CONNECT) trong tiến trình test, CA tự ký (`openssl`), máy chủ chạy với `HTTPS_PROXY` + `SSL_CERT_FILE`:
+registry v2 giả (Bearer token ở realm riêng / Basic / không cần đăng nhập, index nhiều kiến trúc, config blob có nhãn,
+`tags/list` chia trang), API tag Docker Hub giả, API GitHub giả (release / tags / contents / commits / compare, ETag → 304).
+Container thật gắn tag giả (`docker tag`), digest local = digest thật của image mirror. Mọi thao tác chạy Python rồi Go:
+so câu trả lời (bỏ giờ / uptime) VÀ danh sách request ra ngoài.
+| Mã | Trường hợp | Có sẵn |
+|---|---|---|
+| N-chk-01…11 | HEAD trùng digest → dừng (không GET), phiên bản thật từ tag cùng digest trên Hub; bản build mới + nhãn OCI; kênh dev / beta bỏ quên; tag ghim → 1.3.0 (không nhảy major, không beta, không biến thể khác); GHCR + changelog bỏ checksum; registry riêng Basic chưa / đã đăng nhập; config digest = image ID → không báo ảo; 429 → tạm dừng + lần sau không gọi; CHANGELOG.md tóm tắt; bản beta → beta mới hơn + ghi chú prerelease | MỚI (`cross/x_registry.py`) |
+| N-det / N-cache | `/details` (refresh, 404, 422), lần 2 dùng bộ đệm (tag Hub, token, GitHub ETag) | MỚI |
+| N-login / N-stat | `/api/system/registry-logins` sai / thiếu / 422 / đúng → `docker-config/config.json`; xoá; `/api/system/api-status` (không lộ Token), resume | MỚI |
+| N-ver / N-img / N-prev | `/versions`, `/api/image-tags` (Hub + `tags/list`, 400 / 422), `/channel-preview` (kênh, phiên bản trong danh sách, tag lạ 400, thiếu 422) | MỚI |
+| N-pref | `/prefs`: repo riêng → kiểm tra lại, quy tắc sai 400 / không phải object 422 / mặc định lưu rỗng | MỚI |
+| N-all | `/api/updates/check` song song: cùng tập request, `/api/apps` + MỌI cột `update_cache` giống (trừ giờ) | MỚI |
+| unit | `go test ./internal/registry`: đọc tag ghim / thử nghiệm / kênh, `_same_line` (36×36), `parse_image_ref`, slug GitHub, `strip_checksums`, `summarize_release_notes`, `_older` — so với Python thật | MỚI |
+
 ### L — Log, tài nguyên, hệ thống
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

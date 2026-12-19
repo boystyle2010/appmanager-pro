@@ -117,8 +117,8 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 1.6 API Token, `/api/health`, `/docs`, `/openapi.json` (lược đồ = ảnh chụp sinh từ bản Python — mục 3.6; so từng byte với bản Python).
 ### Đợt 2 — Đọc Docker + registry
 - [x] 2.1 Client Docker (socket): list / inspect / images; `manage_kind()`; danh sách app `/api/apps`, start / stop / restart / kill, `/api/backups` (details → 2.2 vì cần kiểm tra bản mới; logs / stats → 2.4).
-- [ ] 2.2 Registry: token, HEAD digest (quota Docker Hub), GHCR / private / `DOCKER_CONFIG`, `net.client()` (cache SQLite, tạm dừng khi 429).
-- [ ] 2.3 Tag / kênh / biến thể / semver, `/versions`, `/channel-preview`, `/image-tags`, changelog GitHub, lọc checksum.
+- [x] 2.2 Registry: token, HEAD digest (quota Docker Hub), GHCR / private / `DOCKER_CONFIG`, `net.client()` (cache SQLite, tạm dừng khi 429).
+- [x] 2.3 Tag / kênh / biến thể / semver, `/versions`, `/channel-preview`, `/image-tags`, changelog GitHub, lọc checksum.
 - [ ] 2.4 Log: khoảng / tìm / mức / ANSI / tải luồng; WebSocket `/ws/logs/{id}`, `/ws/task-manager`; tài nguyên + `resource_samples`; storage.
 ### Đợt 3 — Tính năng phụ
 - [ ] 3.1 Lịch (mọi job trong `scheduler.py`) + `update_policy` (`hold_reason`, `due_today`).
@@ -263,3 +263,17 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   (bắt được 1 lỗi của bản Go: ngày phát hiện hỏng). Bảng quyền: route chưa chuyển nay có thể trả 405 (cùng dạng đường dẫn với
   route đã có) → cũng được bỏ qua. Lưu ý: lúc khởi động bản Python tự đổi tên container `<tên>-amp-old` về `<tên>`
   (`recover_interrupted_sync`, bước 4.3) → dữ liệu mẫu tạo container đó SAU khi máy chủ chạy.
+- 2026-12-19 (phiên 7): **bước 2.2 + 2.3 xong** (làm chung vì kiểm tra bản mới dùng kênh / tag ghim). `netx` (= `net.py`):
+  client có bảo vệ (tạm dừng nguồn khi 429 / hết lượt, nhớ qua `net_blocks`; bảng `http_cache` CÙNG khoá / cột với bản
+  Python; ETag GitHub; giới hạn song song mỗi nguồn; tài khoản registry: Basic khi xin token, JWT Docker Hub,
+  `docker-config/config.json` + `DOCKER_CONFIG` lúc khởi động; `test_login`). `registry` (= `registry_checker.py`): HEAD
+  trước, đối chiếu config digest, tag ghim / kênh / biến thể / beta, gợi ý tag, changelog GitHub (release → tag → compare
+  → CHANGELOG.md → commits, bỏ checksum), lưu `update_cache` giữ `first_seen`. Route: `/api/updates/check`,
+  `/api/apps/{name}/check|details|versions|channel-preview|prefs`, `/api/image-tags`, `/api/system/api-status` (+ `/resume`),
+  `/api/system/api-cache/clear`, `/api/system/registry-logins` (+ `/delete`). Chưa: kiểm tra lúc khởi động / theo lịch
+  (3.1), thông báo bản mới (3.2 — `Checker.OnChecked`).
+  Test: internet giả `tests/parity/fakenet.py` (proxy CONNECT + CA tự ký, registry / Docker Hub / GitHub giả) +
+  `cross/x_registry.py` 111/111 (2 bản: câu trả lời VÀ request ra ngoài giống nhau, MỌI cột `update_cache` giống),
+  `go test ./internal/registry` so hàm thuần với Python thật. Gài lỗi 7 chỗ (bỏ HEAD trước, bỏ bộ đệm tag Hub, bỏ tạm dừng
+  429, bỏ kiểm tra cùng major, bỏ lọc dòng chỉ có hash, bỏ so config digest, đổi khoá `first_seen`) → đều bị bắt.
+  Không thấy lỗi mới của bản Python ở phần này.
