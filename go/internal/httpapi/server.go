@@ -119,6 +119,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.data = datasetup.New(s.docker, cfg.AppDataDir)
 	s.backup = backup.New(cfg.DataDir, cfg.AppDataDir, s.docker)
 	s.backup.ComposeCmd = s.apps.ComposeCmd
+	s.backup.RunRestore = s.backup.RestoreRun
 	s.snap = snapshot.New(cfg.DataDir)
 	s.upd = updater.New(d, s.docker, s.apps, s.backup, s.snap, cfg.DataDir)
 	s.upd.Refresh = func(ctx context.Context, name string) { s.checker.CheckOne(ctx, name) }

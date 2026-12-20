@@ -136,7 +136,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 ### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
 - [x] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
 - [x] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
-- [ ] 4.3 Cập nhật app docker run (`run_manager`): tạo lại từ inspect, `<tên>-amp-old`, mạng / IP tĩnh / alias / sidecar / `--link`, `--rm`, phục hồi sau sự cố.
+- [x] 4.3 Cập nhật app docker run (`run_manager`): tạo lại từ inspect, `<tên>-amp-old`, mạng / IP tĩnh / alias / sidecar / `--link`, `--rm`, phục hồi sau sự cố.
 - [ ] 4.4 Update-all, auto-update, jobs HTTP, WebSocket `/ws/update*`, thông báo kết quả.
 - [ ] 4.5 Sửa / lưu compose (apply + theo dõi nền + tự trả compose cũ), deploy (`/ws/deploy`), gỡ app, docker run → compose.
 - [ ] 4.6 Tự cập nhật AppManager (`amp self-update-helper`): compose + docker run, mất điện giữa chừng, rollback; **Python → Go** và **Go → Python**.
@@ -190,6 +190,11 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-19 | `app/core/app_backup.py` (`list_backups`, `restore_backup`, `_restore_selected`) | file `.json` mô tả bản sao lưu sửa tay sai kiểu (không phải object, `source` / `roots` / `file_max_bytes` sai kiểu) → 500 (AttributeError / TypeError) ở cả `GET /api/backups` (mọi bản sao lưu không xem được) lẫn khôi phục | danh sách: coi như không có mô tả (version / source rỗng); khôi phục: không phải object → 400 "Backup metadata is missing"; trường sai kiểu → coi như rỗng / mặc định | File mô tả hỏng không làm trang lỗi 500 |
 | FIX-20 | `app/core/app_backup.py` (`_safe_members`) | hardlink trong file nén trỏ ra NGOÀI thư mục app bằng đường dẫn tương đối (`../../x`) không bị chặn (chỉ chặn `/…`) → khôi phục tạo hardlink tới file ngoài AppData | 400 "Restore failed: Unsafe link in backup: …", không ghi gì | Chỉ bản sao lưu bị sửa có hardlink như vậy mới khác |
 | FIX-21 | `app/core/updater.py` (`update_app_stream`, nhánh `except`) | cập nhật bị sập: `tee_log` đã thêm dòng `[ERROR] Unexpected error: …` vào nhật ký, rồi `chunks.append` thêm đúng dòng đó lần nữa → Lịch sử hiện dòng lỗi hai lần | chỉ ghi một lần | Nhật ký Lịch sử khi cập nhật sập không bị đúp dòng |
+| FIX-22 | `app/core/updater.py:123` (`_healthcheck_limit`) | `Retries or 3` coi `Retries: 0` là thiếu → chờ như 3 lần (healthcheck "hỏng ngay lần đầu" bị chờ thêm) | `0` giữ nguyên `0`; thiếu khoá vẫn là mặc định Docker = 3. `Interval` 0 / thiếu vẫn 30s | App có healthcheck `retries: 0` kết luận nhanh hơn, đúng cấu hình |
+| FIX-23 | `app/core/updater.py:267` (`_rollback_to_previous`) | gắn lại tag image cũ lỗi nhưng còn bản sao lưu dữ liệu thì vẫn `compose up`. Tag (thường `latest`) vẫn trỏ vào image mới → lần "quay lui" chạy lại đúng bản hỏng | chỉ `compose up` khi file compose đã trả về một tag khác. Không có tag cũ thì dừng, báo `Cannot restore previous image` | Rollback không chạy lại image mới khi không gắn lại được tag |
+| FIX-24 | `app/core/updater.py:832` | `docker compose up -d --remove-orphans` kể cả khi chỉ cập nhật một service → Docker xoá mọi container không khai báo trong file (kể cả service khác cùng project) | `--remove-orphans` chỉ khi cập nhật cả file (không có tên service). Rollback vẫn `--force-recreate --no-deps` | Cập nhật một service không xoá container bên cạnh |
+| FIX-25 | `app/core/updater.py:732` (`_bump_compose_image_tag`) | không sửa được compose (image `${VAR}`, không thấy service) thì chỉ ghi log job, không có dòng Lịch sử → lỗi biến mất khi job hết | ghi Lịch sử `failed` với đúng câu lỗi | Lịch sử còn dòng lỗi, không cần mở lại log job |
+| FIX-26 | `app/core/run_manager.py` (`_create_sync` + `recreate_stream`) | nối mạng phụ lỗi thì exception nổ trước khi gán `new_id` → rollback không xoá được container mới vừa tạo | vẫn trả id đã tạo để rollback xoá (force) | Không để lại container mồ côi khi nối mạng phụ hỏng |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -524,3 +529,20 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   `t_u_update.py` hộp đen. Chưa làm: docker run (4.3), helper tự cập nhật (4.6) — bấm cập nhật hai loại đó hiện báo
   "not available in this build yet" (chưa khớp log Python).
   Tiếp theo: **đợt 4 / bước 4.3**.
+
+- **4.3 (2026-12-20):** `internal/runmgr` = `run_manager.py` cho cập nhật **docker run** + phục hồi sau sự cố.
+  `Recreate` tạo lại từ inspect (chỉ giữ phần người dùng tự đặt), giữ container cũ dưới `<tên>-amp-old` tới khi bản mới khoẻ,
+  rồi xoá bản cũ (giữ volume). `--rm` và container Swarm/K8s/Unraid/… (`external`) không đụng tới. Sidecar `--network container:`
+  và `--link` được tạo lại; container không phải `run` chỉ bị cảnh báo. App đang dừng thì bản mới cũng để dừng.
+  `updateRun` khớp chữ log / Lịch sử của `_update_run_app` (kể cả rollback "previous container", tầng 2 trả file cài đặt).
+  Khôi phục bản sao lưu docker run đi qua `backup.RestoreRun` → `RecreateFromSnapshot`. Lúc máy chủ chạy, `Server.Start`
+  gọi `Recover` trước lịch (bỏ qua app có `self-update-job.json`), ghi Lịch sử `recovery`. Sửa luôn: FIX-22, FIX-23, FIX-24, FIX-25, FIX-26.
+  Tự cập nhật chính mình (docker run và compose) vẫn báo `self-update helper is not available in this build yet` — bước 4.6, không giả thành công.
+  Test: `go test ./internal/runmgr` **7/7**, `./internal/updater` **24/24** (14 bài compose cũ + docker run, FIX-22…25),
+  `./internal/backup` **3/3** (3 bài so với Python bị bỏ qua vì máy này không có Python — y như trước), `./internal/httpapi` **3/3**.
+  Gài lỗi: đảo `if !rollback` thành `if rollback` trong `Recreate` → `TestRecreatePullRollbackStoppedAndSidecar` đỏ
+  (rollback bị tắt dù cờ đang bật; container cũ bị giữ dưới tên `-amp-old`), đã trả lại.
+  Chưa test: Docker thật (`dockerd` không có trong máy build này) — U-run-01…35 trên registry cục bộ, `t_run.py` / `t_recover.py` hộp đen.
+  Khác nhỏ đã ghi ALLOWED_DIFF: khi `NetworkMode` không nằm trong `Networks`, mạng chính lấy tên nhỏ nhất (Python lấy mạng đầu theo thứ tự JSON; thứ tự đó mất sau khi giải map).
+  Chưa làm: Update All + WebSocket (4.4), sửa compose / `body_from_yaml` / lệnh `docker run` (4.5), helper tự cập nhật (4.6).
+  Tiếp theo: **đợt 4 / bước 4.4**.

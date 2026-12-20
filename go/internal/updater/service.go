@@ -1,6 +1,6 @@
-// Package updater = app/core/updater.py (bước 4.2: cập nhật app compose).
-// Chữ log, câu lỗi và dòng Lịch sử khớp từng byte với bản Python. Docker run là bước 4.3,
-// container phụ tự cập nhật là bước 4.6 — hai nhánh đó chưa chạy ở bước này.
+// Package updater = app/core/updater.py (bước 4.2 compose + 4.3 docker run).
+// Chữ log, câu lỗi và dòng Lịch sử khớp từng byte với bản Python.
+// Container phụ tự cập nhật là bước 4.6 — nhánh đó báo lỗi rõ, không giả thành công.
 package updater
 
 import (
@@ -11,6 +11,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/backup"
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
+	"github.com/boystyle2010/appmanager-pro/go/internal/runmgr"
 	"github.com/boystyle2010/appmanager-pro/go/internal/snapshot"
 )
 
@@ -40,6 +41,12 @@ type Service struct {
 	// Users / RemoveImage thay image_users_sync + images.remove.
 	Users       func(ctx context.Context, imageID string) ([]docker.ImageUser, error)
 	RemoveImage func(ctx context.Context, imageID string) error
+	// RunEngine = Docker của recreate_stream. nil = DockerEngine bọc Docker.
+	RunEngine runmgr.Engine
+	// RunDiag = _diagnostics_sync(name, tail) cho docker run (không có newline đầu). nil = diagnostics thật.
+	RunDiag func(ctx context.Context, name string, tail int) string
+	// RunRestoreFn thay restore_backup khi rollback tầng 2 của docker run. nil = Backup.Restore(start, version).
+	RunRestoreFn func(ctx context.Context, name, file string) any
 }
 
 // New nối các gói đã có.

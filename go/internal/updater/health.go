@@ -69,19 +69,19 @@ func num(v any) float64 {
 	}
 }
 
-// HealthLimit = _healthcheck_limit(): start_period + (retries+1)×interval + 5, kẹp 10…120.
-// Interval 0 / thiếu = 30 s (mặc định Docker). Retries 0 / thiếu = 3 — giống `or` của Python
-// (0 là giả trong Python nên không phân biệt "đặt 0" với "không có").
+// HealthLimit = thời gian tối đa (giây) để healthcheck kịp báo: start_period + (retries+1)×interval + 5, kẹp 10…120.
+// FIX-22: bản Python dùng `Retries or 3` nên Retries = 0 bị coi là thiếu và chờ như 3 lần. 0 là giá trị hợp lệ
+// (hỏng ngay lần đầu). Thiếu khoá vẫn là mặc định Docker = 3. Interval 0 / thiếu = 30 s (mặc định Docker).
 func HealthLimit(hc map[string]any) int {
 	const ns = 1_000_000_000.0
 	interval := num(hc["Interval"])
-	if interval == 0 {
+	if _, ok := hc["Interval"]; !ok || interval == 0 {
 		interval = 30 * ns
 	}
 	start := num(hc["StartPeriod"])
-	retries := num(hc["Retries"])
-	if retries == 0 {
-		retries = 3
+	retries := 3.0
+	if v, ok := hc["Retries"]; ok {
+		retries = num(v)
 	}
 	sec := start/ns + (interval/ns)*(retries+1) + 5
 	n := int(sec)
@@ -224,6 +224,11 @@ func (u *Service) Diagnostics(ctx context.Context, name string) string {
 }
 
 func (u *Service) diagnostics(ctx context.Context, name string) (string, error) {
+	return u.diagnosticsTail(ctx, name, 60)
+}
+
+// diagnosticsTail = _diagnostics_sync(name, tail). Không có newline đầu (recreate docker run, tail 40).
+func (u *Service) diagnosticsTail(ctx context.Context, name string, tail int) (string, error) {
 	if u.Docker == nil {
 		return "", fmt.Errorf("docker is not connected")
 	}
@@ -250,20 +255,20 @@ func (u *Service) diagnostics(ctx context.Context, name string) (string, error) 
 		}
 		fmt.Fprintf(&b, "--- Healthcheck exit %s: %s\n", pyScalar(e["ExitCode"]), msg)
 	}
-	tail := "(empty)"
-	raw, lerr := u.containerLogs(ctx, name, o)
+	text := "(empty)"
+	raw, lerr := u.containerLogs(ctx, name, o, tail)
 	if lerr != nil {
-		tail = fmt.Sprintf("(cannot read logs: %s)", lerr.Error())
+		text = fmt.Sprintf("(cannot read logs: %s)", lerr.Error())
 	} else if s := strings.TrimRightFunc(raw, unicode.IsSpace); s != "" {
-		tail = s
+		text = s
 	}
-	fmt.Fprintf(&b, "--- Last 60 log lines of %s:\n%s\n", name, tail)
+	fmt.Fprintf(&b, "--- Last %d log lines of %s:\n%s\n", tail, name, text)
 	return b.String(), nil
 }
 
-func (u *Service) containerLogs(ctx context.Context, name string, o docker.Obj) (string, error) {
+func (u *Service) containerLogs(ctx context.Context, name string, o docker.Obj, tail int) (string, error) {
 	tty, _ := docker.M(o, "Config")["Tty"].(bool)
-	s, err := u.Docker.Logs(ctx, name, tty, docker.LogOptions{Tail: 60})
+	s, err := u.Docker.Logs(ctx, name, tty, docker.LogOptions{Tail: tail})
 	if err != nil {
 		return "", err
 	}

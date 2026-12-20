@@ -59,18 +59,9 @@ func (s *Server) apiUpdateJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, append(job, jsonx.KV{Key: "url", Val: "/api/jobs/" + id}))
 }
 
-// updateOne = update_app_stream cho lịch tự cập nhật. Docker run (4.3) và tự cập nhật chính mình
-// (scheduler đã bỏ is_self) không chạy ở bước này.
+// updateOne = update_app_stream cho lịch tự cập nhật. Tự cập nhật chính mình vẫn do scheduler bỏ
+// (is_self) — helper là bước 4.6.
 func (s *Server) updateOne(ctx context.Context, name, mode string) {
-	a, err := s.apps.ByName(ctx, name)
-	if err != nil || a == nil {
-		slog.Warn("auto-update: app not found", "app", name, "err", err)
-		return
-	}
-	if a.Str("manage") == "run" {
-		slog.Warn("auto-update: docker run updates are step 4.3, skipped", "app", name)
-		return
-	}
 	res := s.upd.Update(ctx, name, mode, "", func(string) {})
 	if v, ok := res.Get("ok"); !ok || !truthyVal(v) {
 		errv, _ := res.Get("error")

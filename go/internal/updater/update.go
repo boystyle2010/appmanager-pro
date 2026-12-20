@@ -16,6 +16,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
+	"github.com/boystyle2010/appmanager-pro/go/internal/runmgr"
 )
 
 // Update = update_app_stream(). Trả dict {ok, error?, from_version?, to_version?, self_update?}.
@@ -75,8 +76,11 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		log(fmt.Sprintf("[ERROR] Container '%s' not found.\n", name))
 		return fail("Container not found")
 	}
-	if app.Str("manage") == "run" {
-		return u.runNotReady(name, app, mode, forceTag, log)
+	if app.Str("manage") == "run" && !appBool(app, "is_self") {
+		return u.updateRun(ctx, name, app, attrs, mode, forceTag, log)
+	}
+	if app.Str("manage") == "run" && appBool(app, "is_self") {
+		return u.selfRunNotReady(name, app, mode, forceTag, log)
 	}
 	composePath := app.Str("compose_path")
 	if composePath == "" || !isFile(composePath) {
@@ -131,6 +135,8 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		br := bumpComposeTag(composePath, service, name, app.Str("image"), targetTag)
 		if br.err != "" {
 			log("[ERROR] " + br.err + "\n")
+			// FIX-25: bản Python không ghi Lịch sử khi không sửa được compose (vd image ${VAR}) — lỗi biến mất sau khi job hết.
+			u.history(name, title, fromVer, targetVer, mode, "failed", pyx.Cut(br.err, 300))
 			return fail(br.err)
 		}
 		if br.changed {
@@ -222,8 +228,12 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		return fail(fmt.Sprintf("Pull failed (exit %d)", rc))
 	}
 
-	up := append(u.composeCmd(composePath), "up", "-d", "--remove-orphans")
-	if service != "" {
+	// FIX-24: `--remove-orphans` khi chỉ `up` một service xoá mọi container không khai báo trong file
+	// (kể cả service khác của cùng project). Chỉ dùng khi cập nhật cả file.
+	up := append(u.composeCmd(composePath), "up", "-d")
+	if service == "" {
+		up = append(up, "--remove-orphans")
+	} else {
 		up = append(up, service)
 	}
 	log("\n$ " + strings.Join(up, " ") + "\n")
@@ -305,12 +315,34 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 	return fail("Status is " + newStatus)
 }
 
-// runNotReady: docker run là bước 4.3. Không giả log của _update_run_app.
-func (u *Service) runNotReady(name string, app *apps.App, mode, forceTag string, log func(string)) jsonx.Ordered {
-	msg := "updating a docker run container is not available in this build yet"
-	log("[ERROR] " + msg + "\n")
-	u.history(name, app.Str("title"), app.Str("version"), "", mode, "failed", msg)
-	return fail(msg)
+// selfRunNotReady: tự cập nhật bản docker run là bước 4.6.
+func (u *Service) selfRunNotReady(name string, app *apps.App, mode, forceTag string, log func(string)) jsonx.Ordered {
+	tag := forceTag
+	if tag == "" {
+		tag = app.Str("target_tag")
+	}
+	imageRef := app.Str("image")
+	if tag != "" {
+		imageRef = runmgr.ImageRefWithTag(app.Str("image"), tag)
+	}
+	toVer := app.Str("remote_version")
+	if forceTag != "" {
+		toVer = registry.PinnedVersionLabel(forceTag)
+		if toVer == "" {
+			toVer = forceTag
+		}
+	} else if toVer == "" {
+		toVer = tag
+		if toVer == "" {
+			toVer = "latest"
+		}
+	}
+	log(fmt.Sprintf("==> Detected self-update of %s (docker run): %s -> %s\n", app.Str("title"), app.Str("image"), imageRef))
+	log("==> Launching detached helper container to pull & recreate...\n")
+	exc := "self-update helper is not available in this build yet"
+	log("[ERROR] Self-update failed: " + exc + "\n")
+	u.history(name, app.Str("title"), app.Str("version"), toVer, mode, "failed", pyx.Cut(exc, 300))
+	return fail(exc)
 }
 
 // selfNotReady: container phụ tự cập nhật là bước 4.6. Trả compose như nhánh except của Python rồi báo lỗi.

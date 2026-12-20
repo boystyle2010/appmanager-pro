@@ -76,8 +76,19 @@ func TestLogPhrasesMatchPythonSource(t *testing.T) {
 		"Check Live Logs.",
 		"Status is ",
 		"Detected self-update for ",
+		"Detected self-update of ",
 		"Launching detached helper container to pull & recreate...",
 		"Self-update failed: ",
+		"docker run container, recreated with the same settings",
+		"Backing up image + container settings and config files (",
+		"continuing without backup",
+		"The previous container does not start with the current config files",
+		"Recreated (docker run)",
+		"Already up to date",
+		"previous container restored",
+		"Rolled back: the previous container is running again.",
+		"Switching image: ",
+		"Pinned tag: ",
 		"Cannot collect diagnostics: ",
 		"--- Container state: status=",
 		"--- Healthcheck exit ",
@@ -98,6 +109,43 @@ func TestLogPhrasesMatchPythonSource(t *testing.T) {
 		"host and mount its credentials into AppManager (e.g. /root/.docker/config.json:/root/.docker/config.json:ro).\n"
 	if AuthHint != hint || !strings.Contains(run, "The registry refused access") || !strings.Contains(run, "config.json:ro).") {
 		t.Fatal("AUTH_HINT bytes differ from run_manager.py")
+	}
+	for _, s := range []string{
+		"This container is not a docker run container managed by AppManager",
+		"The container was started with --rm",
+		"The container already runs this image; nothing to do.",
+		"until the new container works",
+		"Container created (it was stopped before, so it is left stopped)",
+		"(volumes and data kept)",
+		"shares this container's network",
+		"is linked to this container (--link)",
+		"Automatic rollback is disabled",
+		"Rolling back to the previous container",
+		"Previous container: ",
+		"Cannot stop / rename the container: ",
+		"Cannot create/start the new container: ",
+		"the new container is running; removed the leftover",
+		"restored the previous container from ",
+		"could not recover ",
+		"Container recreated from the saved settings",
+		"Previous container started again",
+		"Restored container did not start: ",
+		"Cannot restore the previous container: ",
+		"using the image already on this host",
+	} {
+		if !strings.Contains(run, s) {
+			t.Errorf("phrase missing from run_manager.py:\n%s", s)
+		}
+	}
+	bak := string(mustRead(t, "../../../app/core/app_backup.py"))
+	for _, s := range []string{
+		"Image and container settings already match the backup.",
+		"Container settings differ from the backup; recreating with the backed-up settings",
+		"and container settings restored.",
+	} {
+		if !strings.Contains(bak, s) {
+			t.Errorf("phrase missing from app_backup.py:\n%s", s)
+		}
 	}
 }
 
@@ -124,9 +172,12 @@ func TestJudgeFinalVersionHealthLimit(t *testing.T) {
 	if got := HealthLimit(map[string]any{"Interval": 5 * ns, "StartPeriod": 10 * ns, "Retries": 1.0}); got != 25 {
 		t.Fatal(got)
 	}
-	// Retries 0 bị Python coi là thiếu (`or 3`) — giữ nguyên, không "sửa" thành 0.
-	if HealthLimit(map[string]any{"Interval": 5 * ns, "Retries": 0.0}) != HealthLimit(map[string]any{"Interval": 5 * ns}) {
-		t.Fatal("retries 0 must match missing, like Python")
+	// FIX-22: Retries 0 là giá trị hợp lệ (hỏng ngay lần đầu). Python coi 0 là thiếu (`or 3`) → 25.
+	if got := HealthLimit(map[string]any{"Interval": 5 * ns, "Retries": 0.0}); got != 10 {
+		t.Fatalf("retries 0: got %d want 10", got)
+	}
+	if got := HealthLimit(map[string]any{"Interval": 5 * ns}); got != 25 {
+		t.Fatalf("missing retries: got %d want 25", got)
 	}
 	if FinalVersion("beta", "1.2.3", "beta") != "1.2.3" || FinalVersion("1.4.0", "9.9.9", "") != "1.4.0" || FinalVersion("", "1.0", "") != "1.0" {
 		t.Fatal(FinalVersion("beta", "1.2.3", "beta"), FinalVersion("1.4.0", "9.9.9", ""), FinalVersion("", "1.0", ""))
@@ -199,7 +250,7 @@ func TestUpdateSuccessLogMatchesPython(t *testing.T) {
 		"==> Compose file: " + path + "\n\n" +
 		"$ docker compose -f " + path + " pull app\n" +
 		"done\n" +
-		"\n$ docker compose -f " + path + " up -d --remove-orphans app\n" +
+		"\n$ docker compose -f " + path + " up -d app\n" +
 		"done\n" +
 		"\n==> Checking the new container for 25s...\n" +
 		"==> Healthcheck is healthy\n" +

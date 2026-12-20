@@ -29,7 +29,10 @@ func (u *Service) rollback(ctx context.Context, composePath, composeDir, service
 		errText := u.retag(ctx, oldID, imageRef)
 		if errText != "" {
 			log(fmt.Sprintf("[WARN] Cannot re-tag previous image: %s\n", errText))
-			if !composeChanged && dataBackup == "" {
+			// FIX-23: bản Python vẫn `compose up` khi gắn tag lỗi nhưng còn bản sao lưu. Tag (vd latest)
+			// lúc đó vẫn trỏ vào image mới, nên lần "quay lui" chạy lại đúng bản hỏng. Chỉ tiếp tục khi
+			// file compose đã trả về một tag khác (tag cũ vẫn còn trên máy).
+			if !composeChanged {
 				return false, "Cannot restore previous image: " + errText
 			}
 		} else {

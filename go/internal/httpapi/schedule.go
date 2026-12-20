@@ -19,8 +19,9 @@ const ResourceSampleEvery = 5 * time.Minute
 // StartupCheckDelay = chờ trước khi kiểm tra bản mới lúc khởi động (_startup_check_if_stale).
 var StartupCheckDelay = 4 * time.Second
 
-// Start = start_scheduler(): đặt lịch + chạy vòng lặp + kiểm tra bản mới lúc khởi động. Dừng khi ctx kết thúc.
+// Start = start_scheduler(): phục hồi cập nhật bị cắt ngang, rồi đặt lịch + chạy vòng lặp.
 func (s *Server) Start(ctx context.Context) {
+	s.recoverInterrupted(ctx)
 	s.configureJobs()
 	s.notifyJobs()
 	s.sched.Start(ctx)
