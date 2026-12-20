@@ -137,9 +137,9 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
 - [x] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
 - [x] 4.3 Cập nhật app docker run (`run_manager`): tạo lại từ inspect, `<tên>-amp-old`, mạng / IP tĩnh / alias / sidecar / `--link`, `--rm`, phục hồi sau sự cố.
-- [ ] 4.4 Update-all, auto-update, jobs HTTP, WebSocket `/ws/update*`, thông báo kết quả.
-- [ ] 4.5 Sửa / lưu compose (apply + theo dõi nền + tự trả compose cũ), deploy (`/ws/deploy`), gỡ app, docker run → compose.
-- [ ] 4.6 Tự cập nhật AppManager (`amp self-update-helper`): compose + docker run, mất điện giữa chừng, rollback; **Python → Go** và **Go → Python**.
+- [x] 4.4 Update-all, auto-update, jobs HTTP, WebSocket `/ws/update*`, thông báo kết quả.
+- [x] 4.5 Sửa / lưu compose (apply + theo dõi nền + tự trả compose cũ), deploy (`/ws/deploy`), gỡ app, docker run → compose.
+- [x] 4.6 Tự cập nhật AppManager (`amp self-update-helper`): compose + docker run, mất điện giữa chừng, rollback; **Python → Go** và **Go → Python** (hai chiều đó chưa chạy được ở máy build — xem mục 8).
 ### Đợt 5 — Thay bản Python
 - [ ] 5.1 Image Go (alpine/distroless + docker CLI + compose), healthcheck, `release.yml` / `auto_update.py` / `tests.yml` chuyển sang Go (`go vet`, `go test`, govulncheck, build armv7).
 - [ ] 5.2 Chạy TOÀN BỘ `docs/go/TESTS.md` + 43 bộ `tests/docker/` (bản Go) + so cỡ image / RAM / Trivy với số đo 0.2.
@@ -546,3 +546,28 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   Khác nhỏ đã ghi ALLOWED_DIFF: khi `NetworkMode` không nằm trong `Networks`, mạng chính lấy tên nhỏ nhất (Python lấy mạng đầu theo thứ tự JSON; thứ tự đó mất sau khi giải map).
   Chưa làm: Update All + WebSocket (4.4), sửa compose / `body_from_yaml` / lệnh `docker run` (4.5), helper tự cập nhật (4.6).
   Tiếp theo: **đợt 4 / bước 4.4**.
+
+- **4.4 (2026-12-20):** Update All + lịch + WebSocket. `SelectUpdateAll` bỏ app không có bản mới / không cập nhật được / nằm trong `update_all_excluded`; app thường trước, app của mình sau (giữ thứ tự gốc trong từng nhóm). `RunUpdateAll` phát đúng sự kiện `json.dumps` của Python (`init`, `app_start`, banner, log, `app_done`, `complete`); một app lỗi không chặn app sau; danh sách rỗng vẫn `init` rồi `complete` 0/0. `POST /api/update-all` (202, job, 409 `Update all is already running`), `POST /api/update-all/excluded`, `/ws/update/{name}`, `/ws/update-all`. Ngắt WebSocket không huỷ cập nhật (context nền). Lịch `auto_update_job` vẫn **bỏ `is_self`** như `scheduler.py`. Kết quả cập nhật đi vào thông báo qua `db.HistoryHook` (đã gắn từ đợt 3). Không có FIX mới.
+  Test: `go test ./internal/updater` **29/29** (gồm `TestSelectUpdateAllOrderAndFilter`, `TestUpdateAllEvents` so từng byte, rỗng, `NormalizeExcluded`, lọc log job).
+  Gài lỗi: đảo `append(regular, self…)` thành `append(self, regular…)` → `TestSelectUpdateAllOrderAndFilter` đỏ (`order self,web,db, want web,db,self`), đã trả lại.
+  Chưa test: Docker thật — U-all / U-ws hộp đen.
+
+- **4.5 (2026-12-20):** Sửa / lưu compose, deploy, gỡ, docker run → compose. `compose.Apply` khoá từng app (cùng khoá updater; câu bận là "being updated or changed"), sao lưu file (giữ 20, mới nhất trước), `docker compose up -d --remove-orphans`, theo dõi nền **sau khi nhả khoá** (cửa sổ `health_wait_seconds` kẹp 10–120, mặc định 25; còn ≥ 5 giây và đang chạy mới theo dõi). Đổi file hoặc app bận thì không trả compose cũ. Deploy: `POST /api/deploy/generate|validate`, `/ws/deploy` (chỉ Quản trị). Gỡ: kiểm tra image / mount dùng chung rồi xoá. `docker run` → compose: `GET/POST …/compose-convert`, `GET …/run-command`, `BodyFromYAML`. Apply của chính AppManager đi qua helper (4.6), không `up` tại chỗ. Không có FIX mới.
+  Test: `go test ./internal/compose` **19 qua, 3 bỏ qua** (3 bài so ruamel — máy này không có Python), `./internal/runmgr` **11/11**, `./internal/httpapi` **3/3**.
+  Gài lỗi: đảo `if busy || cur != raw` thành `if !busy && cur == raw` trong `Applier.watch` → `TestWatchDoesNotRestoreWhenBusyOrChanged` đỏ (`restored after file changed: ups=2`), đã trả lại.
+  Chưa chuyển (không đánh dấu xong phần này): `GET /api/apps/{name}/compose`, `to-yaml`, `to-ui`, `compose/duplicates` — dump yaml.v3 không giữ byte ruamel (C-yaml / C-dup). Ảnh OpenAPI chưa sinh lại. Chưa test Docker thật (C-apply trên dockerd).
+
+- **4.6 (2026-12-20):** Helper tự cập nhật. `selfupdate.Trigger` ghi job đúng thứ tự khoá Python (extra trải ra **trước** `db_backup` / `db_name`), cửa sổ `max(90, min(300, int(health_wait)*4))` (lỗi → 120), lệnh container phụ `amp self-update-helper` (không còn `python -m`). Sao lưu DB lỗi thì **không** ghi job; `Run` lỗi hoặc nil thì xoá job. `collect` đổi tên file kết quả, xoá file **trước** khi ghi Lịch sử (giống Python), trong 20 phút hoặc helper còn sống thì không bịa dòng `failed`. Helper: pull lỗi thì trả compose và **không** `up`; rollback gắn lại tag rồi vẫn `up` dù gắn tag lỗi (giống helper Python, khác FIX-23 của updater); digest không gắn tag; `window` 0 trong job = 120; prune gọi `images.remove` thật; mất điện thì giữ container đang khoẻ, không thấy container thì ghi `Interrupted and no AppManager container could be found`; `Create` nil không được tính thành công; rollback docker run trả DB khi bản cũ không lên. `Finish` thử start một lần, chưa chạy thì giữ job và thoát 1. `guardSelfMounts` chặn mất thư mục Data hoặc socket Docker (cả `Binds` và `Mounts`). `Server.Start`: collect rồi mới recover. `GET /api/settings` cũng collect. Không có FIX mới — các chỗ Python chưa tối ưu được **giữ** và ghi ở dưới, không sửa thầm.
+  Test: `go test ./internal/selfupdate` **19/19** (job JSON, xoá job khi lỗi, collect một lần / ân hạn / hết giờ, pull không up, rollback + retag, retag lỗi vẫn up, digest, window 0, prune, recover khoẻ / mất container, run-mode không có Create, trả DB, Finish, `WaitHealthy` cần 3 lần probe, sửa volume). `./internal/docker` **1/1** (`bindCovers`: đúng thư mục, con, cha; `/data/apple` không phủ `/data/app`).
+  Gài lỗi: đảo `if ok` trước `maybePrune` trong `composeMode` thành `if !ok` → `TestHelperRollbackRetag` và `TestHelperPruneRemoves` đỏ (rollback bị coi là thành công / không xoá image cũ), đã trả lại.
+  Chưa test: SU-01…22 trên Docker thật, **SU-23 / SU-24** (Python ↔ Go). Probe trong container mới vẫn là `python -c` — image Go đợt 5 phải có `python`, nếu không lần Python → Go sẽ rollback.
+  Code Python giữ nguyên (chưa tối ưu, Go làm giống để khớp byte / hành vi đã có test):
+  1. Helper vẫn `compose up` sau khi gắn lại tag cũ thất bại (tag thường vẫn trỏ image mới). Updater thì đã chặn (FIX-23); helper thì không.
+  2. File kết quả bị xoá trước khi ghi Lịch sử — ghi Lịch sử lỗi thì mất kết quả.
+  3. Bấm tự cập nhật lần hai trong 20 phút ghi đè job cũ, không có dòng Lịch sử cho lần trước.
+  4. Log ngoài của lần bấm cập nhật ghi đè nhật ký dài của helper bằng dòng ngắn "Helper launched".
+  5. `compose_original` khi sửa file chỉ nằm trong bộ nhớ của helper.
+  6. `window` 0 trong job được coi là 120.
+  7. Image dạng digest không được gắn lại tag khi rollback.
+  8. Lệnh compose của helper không có `-p` (project).
+  Tiếp theo: **đợt 5** (image Go, CI, chạy hộp đen Docker). Không làm trong phiên này.

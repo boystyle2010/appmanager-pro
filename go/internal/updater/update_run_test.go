@@ -11,6 +11,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/runmgr"
+	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 )
 
 type runEng struct {
@@ -257,12 +258,24 @@ func TestUpdateRunRMAndSelfAndBackup(t *testing.T) {
 	app3.Ordered = app3.Ordered.Set("is_self", true)
 	u3.Lookup = func(context.Context, string) (*apps.App, docker.Obj, error) { return app3, nil, nil }
 	res = u3.Update(context.Background(), "myapp", "manual", "", nil)
-	if okOf(res) || res.Str("error") != "self-update helper is not available in this build yet" {
+	if okOf(res) || !strings.Contains(res.Str("error"), "not applied") {
 		t.Fatal(res)
 	}
 	self := historyLog(t, u3.DB)
 	if !strings.Contains(self, "==> Detected self-update of My App (docker run): ex/app:1.0 -> ex/app:1.2\n") || !strings.Contains(self, "==> Launching detached helper container to pull & recreate...\n") {
 		t.Fatal(self)
+	}
+
+	u4, app4 := runApp(t)
+	app4.Ordered = app4.Ordered.Set("is_self", true)
+	attrs := docker.Obj{"Mounts": []any{map[string]any{"Type": "bind", "Source": "/host/data", "Destination": u4.DataDir}},
+		"Config": map[string]any{"Image": "ex/app:1.0", "Labels": map[string]any{}}, "Image": "sha256:abc",
+		"HostConfig": map[string]any{"Binds": []any{u4.DataDir + ":" + u4.DataDir, "/var/run/docker.sock:/var/run/docker.sock"}}}
+	u4.Lookup = func(context.Context, string) (*apps.App, docker.Obj, error) { return app4, attrs, nil }
+	u4.SelfTrigger = func(context.Context, selfupdate.Request) error { return nil }
+	res = u4.Update(context.Background(), "myapp", "manual", "", nil)
+	if !okOf(res) || !truthy(res, "self_update") {
+		t.Fatal(res)
 	}
 }
 

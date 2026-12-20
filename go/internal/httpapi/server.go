@@ -124,6 +124,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.upd = updater.New(d, s.docker, s.apps, s.backup, s.snap, cfg.DataDir)
 	s.upd.Refresh = func(ctx context.Context, name string) { s.checker.CheckOne(ctx, name) }
 	s.UpdateApp = s.updateOne
+	s.wireSelfUpdate()
 	s.notify.Busy = updater.Busy
 	s.vuln.Apps = s.vulnApps
 	s.vuln.Notify = func(ev, title, body string, data jsonx.Ordered) { s.notify.Notify(ev, title, body, data) }
@@ -183,6 +184,8 @@ func (s *Server) routes() {
 	// App (apps.go)
 	m.HandleFunc("GET /api/apps", s.apiApps)
 	m.HandleFunc("POST /api/apps/{container_name}/update", s.apiUpdateJob)
+	m.HandleFunc("POST /api/update-all", s.apiUpdateAll)
+	m.HandleFunc("POST /api/update-all/excluded", s.apiUpdateAllExcluded)
 	m.HandleFunc("POST /api/apps/{container_id}/{action}", s.apiAppAction)
 	m.HandleFunc("GET /api/backups", s.apiBackups)
 	// Kiểm tra bản mới / phiên bản (apps_check.go)
@@ -210,6 +213,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/system/storage", s.apiSystemStorage)
 	m.HandleFunc("POST /api/system/prune", s.apiSystemPrune)
 	m.HandleFunc("POST /api/compose/lint", s.apiComposeLint)
+	s.composeRoutes(m)
 	m.HandleFunc("/", s.notFoundOrMethod)
 }
 

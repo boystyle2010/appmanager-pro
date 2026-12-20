@@ -21,6 +21,7 @@ var StartupCheckDelay = 4 * time.Second
 
 // Start = start_scheduler(): phục hồi cập nhật bị cắt ngang, rồi đặt lịch + chạy vòng lặp.
 func (s *Server) Start(ctx context.Context) {
+	s.collectSelfUpdate()
 	s.recoverInterrupted(ctx)
 	s.configureJobs()
 	s.notifyJobs()
@@ -102,6 +103,7 @@ func (s *Server) configureJobs() {
 	}
 	// Compose chạy tốt gần nhất của app đang chạy ổn (30 phút, lần đầu sau 3 phút)
 	s.sched.Add("compose_snapshot", sched.Interval{D: 30 * time.Minute}, composeSnapshotFirst(), s.runComposeSnapshot)
+	s.sched.Add("self_update_result", sched.Interval{D: time.Minute}, time.Time{}, func(context.Context) { s.collectSelfUpdate() })
 	if s.vuln != nil { // Quét lỗ hổng (0.26): theo lịch trong Cài đặt → Quét lỗ hổng
 		s.vulnJob()
 	}

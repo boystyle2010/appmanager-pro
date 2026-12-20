@@ -25,7 +25,12 @@ func TryLock(name string) (unlock func(), ok bool) {
 	}, true
 }
 
-// Busy = tên các app đang giữ khoá (notify.check_app_health bỏ qua chúng).
+// Held = lock.locked() của Python: app này đang bị giữ khoá (không chiếm).
+func Held(name string) bool {
+	lockMu.Lock()
+	defer lockMu.Unlock()
+	return held[name]
+}
 func Busy() map[string]bool {
 	lockMu.Lock()
 	defer lockMu.Unlock()

@@ -23,7 +23,7 @@ func (s *Server) apiGetSettings(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	// Bản Python đọc kết quả tự cập nhật của container phụ ở đây (collect_self_update_result) — bước 4.x.
+	s.collectSelfUpdate()
 	set, err := s.settingsWithNext()
 	if err != nil {
 		errorJSON(w, 500, "Internal Server Error")

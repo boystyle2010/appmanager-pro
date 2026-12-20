@@ -39,6 +39,7 @@ type Request struct {
 	AutoRollback   *bool
 	NetworkMode    string
 	DataDir        string
+	YamlText       string // sửa cấu hình: dựng body từ YAML trước khi dừng container
 	Engine         Engine
 	PullFn         func(ctx context.Context, ref string, log func(string)) int
 	Wait           func(ctx context.Context, name string, window int) (bool, string)
@@ -87,7 +88,24 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 	saveSnapshot(r.DataDir, r.Name, old, oldCfg)
 
 	imageRef := r.ImageRef
-	if r.pulling() {
+	doPull := r.pulling()
+	var edited *Built
+	if strings.TrimSpace(r.YamlText) != "" {
+		b, err := BodyFromYAML(old, oldCfg, r.YamlText, r.Name)
+		if err != nil {
+			return Result{Reason: "Invalid configuration: " + err.Error() + "; nothing was changed"}
+		}
+		edited = &b
+		imageRef = str(b.Body, "Image")
+		local := false
+		if _, e := eng.InspectImage(ctx, imageRef); e == nil {
+			local = true
+		}
+		cur := str(m(old, "Config"), "Image")
+		doPull = doPull && (!local || imageRef != cur)
+		r.Force = true
+	}
+	if doPull {
 		log("$ docker pull " + imageRef + "\n")
 		rc := 0
 		if r.PullFn != nil {
@@ -111,6 +129,9 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 		return Result{OK: true, OldImageID: oldImageID, NewImageID: newID}
 	}
 	built := BuildCreateConfig(old, oldCfg, imageRef)
+	if edited != nil {
+		built = *edited
+	}
 	if r.NetworkMode != "" {
 		m(built.Body, "HostConfig")["NetworkMode"] = r.NetworkMode
 	}

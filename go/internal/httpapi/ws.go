@@ -31,6 +31,9 @@ func (s *Server) wsRoutes() {
 	s.ws = http.NewServeMux()
 	s.ws.HandleFunc("GET /ws/logs/{container_id}", s.wsLogs)
 	s.ws.HandleFunc("GET /ws/task-manager", s.wsTaskManager)
+	s.ws.HandleFunc("GET /ws/update/{container_name}", s.wsUpdateApp)
+	s.ws.HandleFunc("GET /ws/update-all", s.wsUpdateAll)
+	s.ws.HandleFunc("GET /ws/deploy", s.wsDeploy)
 }
 
 // wsAccept = verify_websocket_user() + accept(): sai Origin / chưa đăng nhập → đóng mã 4401; đăng nhập nhưng vai trò

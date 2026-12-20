@@ -27,6 +27,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/httpapi"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 )
 
 func main() {
@@ -63,8 +64,10 @@ func main() {
 			return
 		}
 		fmt.Println(cfg.Version)
+	case "self-update-helper":
+		os.Exit(selfupdate.HelperMain())
 	default:
-		err = fmt.Errorf("unknown command %q (serve, healthcheck, version, data-scan, data-check)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, healthcheck, version, data-scan, data-check, self-update-helper)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "amp:", err)

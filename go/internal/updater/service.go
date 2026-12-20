@@ -12,6 +12,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/runmgr"
+	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 	"github.com/boystyle2010/appmanager-pro/go/internal/snapshot"
 )
 
@@ -47,6 +48,10 @@ type Service struct {
 	RunDiag func(ctx context.Context, name string, tail int) string
 	// RunRestoreFn thay restore_backup khi rollback tầng 2 của docker run. nil = Backup.Restore(start, version).
 	RunRestoreFn func(ctx context.Context, name, file string) any
+	// ListApps thay list_all_apps(True) cho update-all. nil = Apps.ListAll.
+	ListApps func(ctx context.Context) ([]AllApp, error)
+	// SelfTrigger thay _trigger_self_update_helper. nil = Docker thật (selfupdate.Trigger).
+	SelfTrigger func(ctx context.Context, r selfupdate.Request) error
 }
 
 // New nối các gói đã có.

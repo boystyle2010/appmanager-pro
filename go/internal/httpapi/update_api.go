@@ -12,7 +12,6 @@ import (
 )
 
 // POST /api/apps/{container_name}/update — bắt đầu cập nhật 1 app, trả mã việc (202).
-// Log + progress là bước 4.2. Update All và WebSocket vẫn ở bước 4.4.
 func (s *Server) apiUpdateJob(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
@@ -59,8 +58,8 @@ func (s *Server) apiUpdateJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, append(job, jsonx.KV{Key: "url", Val: "/api/jobs/" + id}))
 }
 
-// updateOne = update_app_stream cho lịch tự cập nhật. Tự cập nhật chính mình vẫn do scheduler bỏ
-// (is_self) — helper là bước 4.6.
+// updateOne = update_app_stream cho lịch tự cập nhật.
+// Lịch vẫn bỏ is_self (giống scheduler.py). Update All thì không bỏ — app của mình chạy cuối.
 func (s *Server) updateOne(ctx context.Context, name, mode string) {
 	res := s.upd.Update(ctx, name, mode, "", func(string) {})
 	if v, ok := res.Get("ok"); !ok || !truthyVal(v) {

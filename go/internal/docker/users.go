@@ -38,3 +38,39 @@ func (c *Client) ImageUsers(ctx context.Context, imageID, exclude string) ([]Ima
 	}
 	return out, nil
 }
+
+func bindCovers(src, path string) bool {
+	src = strings.TrimRight(src, "/")
+	path = strings.TrimRight(path, "/")
+	if src == "" || path == "" {
+		return false
+	}
+	return src == path || strings.HasPrefix(src, path+"/") || strings.HasPrefix(path, src+"/")
+}
+
+// MountUsers = mount_users_sync(path, exclude): container khác đang bind-mount đúng thư mục, con hoặc cha.
+func (c *Client) MountUsers(ctx context.Context, path, exclude string) ([]string, error) {
+	if c == nil || path == "" {
+		return nil, nil
+	}
+	list, err := c.Containers(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, o := range list {
+		name := Name(o)
+		if name == exclude {
+			continue
+		}
+		mounts, _ := o["Mounts"].([]any)
+		for _, raw := range mounts {
+			m, _ := raw.(Obj)
+			if S(m, "Type") == "bind" && bindCovers(S(m, "Source"), path) {
+				out = append(out, name)
+				break
+			}
+		}
+	}
+	return out, nil
+}

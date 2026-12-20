@@ -16,7 +16,6 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
-	"github.com/boystyle2010/appmanager-pro/go/internal/runmgr"
 )
 
 // Update = update_app_stream(). Trả dict {ok, error?, from_version?, to_version?, self_update?}.
@@ -80,7 +79,7 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		return u.updateRun(ctx, name, app, attrs, mode, forceTag, log)
 	}
 	if app.Str("manage") == "run" && appBool(app, "is_self") {
-		return u.selfRunNotReady(name, app, mode, forceTag, log)
+		return u.selfRun(ctx, name, app, mode, forceTag, attrs, log)
 	}
 	composePath := app.Str("compose_path")
 	if composePath == "" || !isFile(composePath) {
@@ -151,7 +150,7 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		}
 	}
 	if appBool(app, "is_self") {
-		return u.selfNotReady(ctx, name, title, fromVer, targetVer, mode, composePath, pre, log)
+		return u.selfCompose(ctx, name, title, fromVer, targetVer, mode, composePath, pre, rollbackText, attrs, log)
 	}
 
 	log(fmt.Sprintf("==> Updating %s (%s)\n", title, name))
@@ -313,47 +312,6 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 	}
 	log(fmt.Sprintf("\n⚠️ Container status after update: %s. Check Live Logs.\n", newStatus))
 	return fail("Status is " + newStatus)
-}
-
-// selfRunNotReady: tự cập nhật bản docker run là bước 4.6.
-func (u *Service) selfRunNotReady(name string, app *apps.App, mode, forceTag string, log func(string)) jsonx.Ordered {
-	tag := forceTag
-	if tag == "" {
-		tag = app.Str("target_tag")
-	}
-	imageRef := app.Str("image")
-	if tag != "" {
-		imageRef = runmgr.ImageRefWithTag(app.Str("image"), tag)
-	}
-	toVer := app.Str("remote_version")
-	if forceTag != "" {
-		toVer = registry.PinnedVersionLabel(forceTag)
-		if toVer == "" {
-			toVer = forceTag
-		}
-	} else if toVer == "" {
-		toVer = tag
-		if toVer == "" {
-			toVer = "latest"
-		}
-	}
-	log(fmt.Sprintf("==> Detected self-update of %s (docker run): %s -> %s\n", app.Str("title"), app.Str("image"), imageRef))
-	log("==> Launching detached helper container to pull & recreate...\n")
-	exc := "self-update helper is not available in this build yet"
-	log("[ERROR] Self-update failed: " + exc + "\n")
-	u.history(name, app.Str("title"), app.Str("version"), toVer, mode, "failed", pyx.Cut(exc, 300))
-	return fail(exc)
-}
-
-// selfNotReady: container phụ tự cập nhật là bước 4.6. Trả compose như nhánh except của Python rồi báo lỗi.
-func (u *Service) selfNotReady(ctx context.Context, name, title, fromVer, targetVer, mode, composePath, pre string, log func(string)) jsonx.Ordered {
-	log(fmt.Sprintf("==> Detected self-update for %s.\n", title))
-	log("==> Launching detached helper container to pull & recreate...\n")
-	_ = pyx.WriteText(composePath, pre)
-	exc := "self-update helper is not available in this build yet"
-	log("[ERROR] Self-update failed: " + exc + "\n")
-	u.history(name, title, fromVer, targetVer, mode, "failed", exc)
-	return fail(exc)
 }
 
 func (u *Service) lookup(ctx context.Context, name string) (*apps.App, docker.Obj, error) {
