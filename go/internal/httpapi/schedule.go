@@ -99,6 +99,8 @@ func (s *Server) configureJobs() {
 		}
 		s.sched.Add("auto_prune_job", trig, time.Time{}, s.runAutoPrune)
 	}
+	// Compose chạy tốt gần nhất của app đang chạy ổn (30 phút, lần đầu sau 3 phút)
+	s.sched.Add("compose_snapshot", sched.Interval{D: 30 * time.Minute}, composeSnapshotFirst(), s.runComposeSnapshot)
 	if s.vuln != nil { // Quét lỗ hổng (0.26): theo lịch trong Cài đặt → Quét lỗ hổng
 		s.vulnJob()
 	}

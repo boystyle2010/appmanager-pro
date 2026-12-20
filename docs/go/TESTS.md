@@ -236,6 +236,12 @@ cục bộ, cần Docker), `cross/x_vulns.py` (X-vul-01…06, không cần Docke
 (136 mẫu trong `testdata/lint_cases.json` so với Python thật + `locate_compose_error`), `./internal/datasetup`, `./internal/pyx`
 (`get_close_matches`). Chưa có: thêm / đổi mount thành công (chờ 4.6).
 
+Đã có (bước 4.1): `tests/parity/t_b_backup.py` (B-bak-01…22, cần Docker + registry cục bộ: khôi phục file / image /
+compose / tải lại theo digest / lỗi / quyền), `go test ./internal/backup` (cây mẫu ~500 file: chọn file + lý do bỏ qua,
+kết quả + file mô tả + danh sách mục của `create_backup`, khôi phục chéo bản Python tạo ↔ bản Go tạo, `_safe_members`,
+`_split_ref`, `realpath`), `./internal/compose` (`_set_compose_image` so với ruamel), `./internal/snapshot` (đọc / ghi chéo,
+`rollback_compose_text`, giờ Docker). B-app-01 / B-app-03 = các test Go này.
+
 ### K — Danh sách app (Docker thật, `tests/parity/dockerfix.py`)
 | Mã | Trường hợp | Mong đợi | Có sẵn |
 |---|---|---|---|

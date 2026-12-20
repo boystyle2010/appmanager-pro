@@ -134,7 +134,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.7 Quét lỗ hổng (cài Trivy, quét, chấp nhận, lịch), bộ nhớ đệm `/api/system/caches*`, i18n máy chủ.
 - [x] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
 ### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
-- [ ] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
+- [x] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
 - [ ] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
 - [ ] 4.3 Cập nhật app docker run (`run_manager`): tạo lại từ inspect, `<tên>-amp-old`, mạng / IP tĩnh / alias / sidecar / `--link`, `--rm`, phục hồi sau sự cố.
 - [ ] 4.4 Update-all, auto-update, jobs HTTP, WebSocket `/ws/update*`, thông báo kết quả.
@@ -187,6 +187,8 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-16 | `app/core/config_backup.py` (`decrypt`, `summary`, `restore`) | file `.ampbak` sửa tay sai kiểu → 500: `version` không phải số, `kdf` không phải object, thiếu `n` / `r` / `p`, `r` / `p` âm, nonce > 12 byte, phần tử trong tóm tắt không phải object | 400 với câu lỗi tương ứng ("This is not an AppManager configuration backup", "Unsupported encryption…", "Wrong password, or the file was damaged / changed"); tóm tắt coi phần tử hỏng là object rỗng | File hỏng không làm trang lỗi 500 |
 | FIX-17 | `app/core/servers.py` (`_load`, `probe`, `trim_app`) + `app/main.py` (`/api/servers/{id}/apps`, `/backups`, `/backups/restore`) | máy phụ trả JSON sai kiểu (không phải object, phần tử app / sao lưu không phải object, `icon` không phải chuỗi) hoặc setting `remote_servers` có phần tử hỏng (sửa tay / khôi phục `.ampbak` sửa tay) → 500 (AttributeError / KeyError), cả trang Máy chủ lỗi; `watch_once` dừng | 502 "… did not answer like AppManager …"; phần tử hỏng bỏ qua; `icon` không phải chuỗi giữ nguyên | Máy phụ / dữ liệu lạ không làm trang lỗi 500 |
 | FIX-18 | `app/core/vulnscan.py` (`trivy_info`) | setting `vuln_trivy` là JSON hợp lệ nhưng không phải object (sửa tay / khôi phục `.ampbak` sửa tay) → `info["installed"] = …` lỗi → `GET /api/vulns` 500, cả mục Quét lỗ hổng không mở được | coi như rỗng (`{installed, arch}`) | Setting hỏng không làm trang lỗi 500 |
+| FIX-19 | `app/core/app_backup.py` (`list_backups`, `restore_backup`, `_restore_selected`) | file `.json` mô tả bản sao lưu sửa tay sai kiểu (không phải object, `source` / `roots` / `file_max_bytes` sai kiểu) → 500 (AttributeError / TypeError) ở cả `GET /api/backups` (mọi bản sao lưu không xem được) lẫn khôi phục | danh sách: coi như không có mô tả (version / source rỗng); khôi phục: không phải object → 400 "Backup metadata is missing"; trường sai kiểu → coi như rỗng / mặc định | File mô tả hỏng không làm trang lỗi 500 |
+| FIX-20 | `app/core/app_backup.py` (`_safe_members`) | hardlink trong file nén trỏ ra NGOÀI thư mục app bằng đường dẫn tương đối (`../../x`) không bị chặn (chỉ chặn `/…`) → khôi phục tạo hardlink tới file ngoài AppData | 400 "Restore failed: Unsafe link in backup: …", không ghi gì | Chỉ bản sao lưu bị sửa có hardlink như vậy mới khác |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -483,3 +485,27 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   cho container phụ quét sâu (làm ở đợt 5 khi viết Dockerfile), không có test chéo riêng (lint là hàm thuần đã so từng mẫu với
   Python; dữ liệu dùng chung chỉ có 1 setting `data_setup_dismissed`).
   Tiếp theo: **đợt 4 / bước 4.1**.
+- 2026-12-20 — **bước 4.1 xong** (sao lưu / khôi phục cài đặt app + compose chạy tốt). `internal/backup` = `app_backup.py`:
+  `scan.go` (`_is_config_file` / `_wanted_file` / `plan_backup_roots` / `_walk_wanted` — duyệt đúng thứ tự `os.walk`, đọc
+  thư mục theo thứ tự của hệ thống file như `scandir`), `archive.go` (`create_backup`: file nén tar.gz mức 6, giữ quyền /
+  chủ sở hữu / mtime / symlink / hardlink như `tarfile`, file mô tả `.json` giống từng khoá, giữ N bản, xoá), `extract.go`
+  (`_safe_members` + giải nén kiểu `extractall(fully_trusted, numeric_owner)`), `restore.go` + `restore_backup.go`
+  (`_restore_selected` / cả thư mục với bản cũ, `_restore_version`: gắn lại tag image cũ, `docker pull` theo digest rồi theo
+  tag phiên bản, trả compose + `.bak`, `_set_compose_image`, `docker compose up --force-recreate --no-deps`; app docker run
+  (`run_snapshot`) gắn ở 4.3 qua `Service.RunRestore`). `pyx.Realpath` = `os.path.realpath` 3.13, `pyx.ReadText` =
+  `read_text` (UTF-8 chặt, CRLF → LF), `pyx.Suffix`. `compose.SetServiceImage` (chỉ sửa đúng dòng image — xem ALLOWED_DIFF).
+  `internal/snapshot` = `compose_snapshot.py` (`save_good` / `get_good` / `rollback_compose_text` /
+  `snapshot_running_apps`, job `compose_snapshot` 30 phút). `apps.ComposeCmd` = `compose_cmd` (+ khoá cho
+  `ComposeProjects`). Route `backups.go`: `POST /api/backups/restore` (Docker không kết nối được → 500 như Python),
+  `/api/backups/delete`. Sửa luôn: FIX-19, FIX-20. Test: `go test ./internal/backup` (cây mẫu ~500 file: chọn file + lý do bỏ
+  qua giống từng dòng, `create_backup` 5 tình huống — kết quả + mô tả + danh sách mục file nén giống hệt, khôi phục chéo bản
+  Python tạo ↔ bản Go tạo: cây thư mục + `.pre-restore` giống hệt khi Python khôi phục), `./internal/compose`
+  (`_set_compose_image` 19 mẫu so với ruamel: dữ liệu YAML giống, bản Go chỉ đổi 1 dòng), `./internal/snapshot`. Hộp đen
+  `t_b_backup.py` 22/22 cả 2 bản (Docker thật + registry cục bộ: chỉ thay file cài đặt, log / media giữ, trả image + compose,
+  sửa image trong compose, image đã xoá → tải lại theo digest, không tải được → cảnh báo, bản chỉ có phiên bản, bản cũ cả thư
+  mục, file nén không an toàn, app đang "restarting", lỗi nhập, quyền theo vai trò + Token, Docker mất kết nối, FIX-19/20).
+  Gài lỗi 20 chỗ → đều bị bắt (3 chỗ lúc đầu lọt — "restarting", thư mục không có file cài đặt, nhánh docker run — đã
+  thêm test). Chưa test: tạo bản sao lưu qua cập nhật thật (`create_backup` được gọi từ updater ở 4.2 — hiện chỉ test hàm),
+  khôi phục app docker run (4.3), job `compose_snapshot` chạy theo lịch (chỉ test hàm `save_good` / `get_good`), container
+  chạy bằng user khác root (chown khi không phải root).
+  Tiếp theo: **đợt 4 / bước 4.2**.

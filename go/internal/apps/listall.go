@@ -202,7 +202,9 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 			if pn == "" {
 				pn = project
 			}
+			s.projMu.Lock()
 			s.ComposeProjects[composePath] = pn
+			s.projMu.Unlock()
 		}
 		manage := ManageKind(labels)
 		if manage == "helper" || strings.HasSuffix(name, "-amp-old") {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
+	"github.com/boystyle2010/appmanager-pro/go/internal/backup"
 	"github.com/boystyle2010/appmanager-pro/go/internal/cfgbak"
 	"github.com/boystyle2010/appmanager-pro/go/internal/config"
 	"github.com/boystyle2010/appmanager-pro/go/internal/datasetup"
@@ -29,6 +30,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
 	"github.com/boystyle2010/appmanager-pro/go/internal/sched"
 	"github.com/boystyle2010/appmanager-pro/go/internal/servers"
+	"github.com/boystyle2010/appmanager-pro/go/internal/snapshot"
 	"github.com/boystyle2010/appmanager-pro/go/internal/tokens"
 	"github.com/boystyle2010/appmanager-pro/go/internal/vulnscan"
 	"github.com/boystyle2010/appmanager-pro/go/internal/webpush"
@@ -69,6 +71,8 @@ type Server struct {
 	jobs      *jobs.Store
 	vuln      *vulnscan.Service
 	data      *datasetup.Service
+	backup    *backup.Service
+	snap      *snapshot.Store
 }
 
 // New dựng máy chủ HTTP.
@@ -111,6 +115,9 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.jobs = jobs.New()
 	s.vuln = vulnscan.New(d, s.docker, cfg.DataDir)
 	s.data = datasetup.New(s.docker, cfg.AppDataDir)
+	s.backup = backup.New(cfg.DataDir, cfg.AppDataDir, s.docker)
+	s.backup.ComposeCmd = s.apps.ComposeCmd
+	s.snap = snapshot.New(cfg.DataDir)
 	s.vuln.Apps = s.vulnApps
 	s.vuln.Notify = func(ev, title, body string, data jsonx.Ordered) { s.notify.Notify(ev, title, body, data) }
 	s.vuln.Tr = s.notify.Tr
@@ -129,6 +136,7 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.serverRoutes()
 	s.vulnRoutes()
 	s.setupDataRoutes(s.mux)
+	s.backupRoutes(s.mux)
 	s.wsRoutes()
 	return s, nil
 }

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
@@ -27,6 +28,7 @@ type Service struct {
 	Now           func() time.Time
 	// ComposeProjects = COMPOSE_PROJECTS: file compose (đường dẫn host) → tên project (stack Portainer).
 	ComposeProjects map[string]string
+	projMu          sync.Mutex
 }
 
 // New dựng Service.
@@ -296,4 +298,20 @@ func ManageKind(labels map[string]string) string {
 		}
 	}
 	return "run"
+}
+
+// ComposeCmd = compose_cmd(path): lệnh docker compose cho một file; stack Portainer cần đúng tên project (-p) và file
+// biến stack.env.
+func (s *Service) ComposeCmd(path string) []string {
+	cmd := []string{"docker", "compose"}
+	s.projMu.Lock()
+	project := s.ComposeProjects[path]
+	s.projMu.Unlock()
+	if project != "" {
+		cmd = append(cmd, "-p", project)
+		if env := filepath.Join(filepath.Dir(path), "stack.env"); isFile(env) {
+			cmd = append(cmd, "--env-file", env)
+		}
+	}
+	return append(cmd, "-f", path)
 }
