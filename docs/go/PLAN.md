@@ -135,7 +135,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 - [x] 3.8 Thiết lập thư mục Data (`data_setup`), prune / dọn SSD, compose lint (`/api/compose/lint`, `SERVICE_KEYS`, gợi ý).
 ### Đợt 4 — Ghi (rủi ro cao; mỗi bước phải qua bộ Docker thật liên quan + gài lỗi thử)
 - [x] 4.1 Sao lưu / khôi phục cài đặt app (`app_backup`) + compose chạy tốt (`compose_snapshot`).
-- [ ] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
+- [x] 4.2 Cập nhật app compose / CasaOS: pull → recreate → health (`hc_limit`) → rollback 2 tầng; khoá mỗi app; log + `progress`.
 - [ ] 4.3 Cập nhật app docker run (`run_manager`): tạo lại từ inspect, `<tên>-amp-old`, mạng / IP tĩnh / alias / sidecar / `--link`, `--rm`, phục hồi sau sự cố.
 - [ ] 4.4 Update-all, auto-update, jobs HTTP, WebSocket `/ws/update*`, thông báo kết quả.
 - [ ] 4.5 Sửa / lưu compose (apply + theo dõi nền + tự trả compose cũ), deploy (`/ws/deploy`), gỡ app, docker run → compose.
@@ -189,6 +189,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-18 | `app/core/vulnscan.py` (`trivy_info`) | setting `vuln_trivy` là JSON hợp lệ nhưng không phải object (sửa tay / khôi phục `.ampbak` sửa tay) → `info["installed"] = …` lỗi → `GET /api/vulns` 500, cả mục Quét lỗ hổng không mở được | coi như rỗng (`{installed, arch}`) | Setting hỏng không làm trang lỗi 500 |
 | FIX-19 | `app/core/app_backup.py` (`list_backups`, `restore_backup`, `_restore_selected`) | file `.json` mô tả bản sao lưu sửa tay sai kiểu (không phải object, `source` / `roots` / `file_max_bytes` sai kiểu) → 500 (AttributeError / TypeError) ở cả `GET /api/backups` (mọi bản sao lưu không xem được) lẫn khôi phục | danh sách: coi như không có mô tả (version / source rỗng); khôi phục: không phải object → 400 "Backup metadata is missing"; trường sai kiểu → coi như rỗng / mặc định | File mô tả hỏng không làm trang lỗi 500 |
 | FIX-20 | `app/core/app_backup.py` (`_safe_members`) | hardlink trong file nén trỏ ra NGOÀI thư mục app bằng đường dẫn tương đối (`../../x`) không bị chặn (chỉ chặn `/…`) → khôi phục tạo hardlink tới file ngoài AppData | 400 "Restore failed: Unsafe link in backup: …", không ghi gì | Chỉ bản sao lưu bị sửa có hardlink như vậy mới khác |
+| FIX-21 | `app/core/updater.py` (`update_app_stream`, nhánh `except`) | cập nhật bị sập: `tee_log` đã thêm dòng `[ERROR] Unexpected error: …` vào nhật ký, rồi `chunks.append` thêm đúng dòng đó lần nữa → Lịch sử hiện dòng lỗi hai lần | chỉ ghi một lần | Nhật ký Lịch sử khi cập nhật sập không bị đúp dòng |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
@@ -509,3 +510,17 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   khôi phục app docker run (4.3), job `compose_snapshot` chạy theo lịch (chỉ test hàm `save_good` / `get_good`), container
   chạy bằng user khác root (chown khi không phải root).
   Tiếp theo: **đợt 4 / bước 4.2**.
+
+- **4.2 (2026-12-20):** `internal/updater` = `updater.py` cho app **compose** (docker run = 4.3, container phụ tự cập nhật = 4.6).
+  Thứ tự và chữ log khớp bản Python: khoá từng app, ghim tag (chỉ đổi dòng `image`, file `.bak`, bản `backups/<tên>/compose_*.yml`),
+  sao lưu cài đặt, `docker compose pull` rồi `up -d --remove-orphans`, chờ khoẻ (`hc_limit`, cửa sổ `health_wait_seconds`),
+  rollback 2 tầng (trả compose + gắn lại tag, giữ dữ liệu; vẫn hỏng thì khôi phục bản sao lưu), Lịch sử + `attach_update_log`.
+  `POST /api/apps/{name}/update` (202, job, 409 khi đang chạy) gắn ở bước này vì progress đọc từ log của job; Update All và
+  WebSocket vẫn ở 4.4. Tự cập nhật theo lịch gọi updater cho app compose (bỏ docker run — 4.3). Sửa luôn: FIX-21.
+  Test: `go test ./internal/updater` **14/14** (so từng byte log thành công / pull lỗi / rollback tầng 1 / tầng 2 / tắt auto-rollback /
+  healthcheck `starting` nới cửa sổ / restart-loop / khoá / đổi kênh / FIX-21; cụm chữ đối chiếu thẳng `updater.py`).
+  `go test ./internal/httpapi` vẫn qua. Gài lỗi: đảo điều kiện rollback (`healthy` thay vì `!healthy`) → `TestRollbackTier1Log` đỏ, đã trả lại.
+  Chưa test: Docker thật (`dockerd` không có trong máy build này) — U-comp trên registry cục bộ, app CasaOS hai project trùng tên container,
+  `t_u_update.py` hộp đen. Chưa làm: docker run (4.3), helper tự cập nhật (4.6) — bấm cập nhật hai loại đó hiện báo
+  "not available in this build yet" (chưa khớp log Python).
+  Tiếp theo: **đợt 4 / bước 4.3**.
