@@ -2698,8 +2698,8 @@
                 </button>
               </div>
               <template x-for="src in apiStatus.sources" :key="src.source">
-                <div class="rounded-xl border px-3 py-2.5 space-y-1"
-                     :class="src.blocked_until ? 'border-amber-400/45 bg-amber-500/10' : 'border-[var(--glass-border)]'">
+                <div class="stack-box rounded-xl px-3 py-2.5 space-y-1"
+                     :class="src.blocked_until ? 'border-amber-400/45 bg-amber-500/10' : ''">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-semibold truncate" x-text="src.label"></span>
                     <span class="flex items-center gap-1 shrink-0">
@@ -2726,7 +2726,7 @@
                 <p class="text-xs font-semibold" x-text="t('registryLoginsTitle')"></p>
                 <p class="text-[10.5px] text-muted leading-snug" x-text="t('registryLoginsDesc')"></p>
                 <template x-for="lg in apiStatus.logins" :key="lg.registry">
-                  <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--glass-border)] px-3 py-2">
+                  <div class="stack-box flex items-center justify-between gap-2 rounded-xl px-3 py-2">
                     <span class="min-w-0">
                       <span class="block text-xs font-mono-code truncate" x-text="lg.registry === 'docker.io' ? 'Docker Hub' : lg.registry"></span>
                       <span class="block text-[10.5px] text-muted truncate" x-text="lg.username"></span>
