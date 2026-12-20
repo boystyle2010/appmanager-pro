@@ -4,7 +4,7 @@ Tự động kiểm tra & nâng các thành phần cốt lõi của AppManager P
 
   python scripts/auto_update.py check
       Tìm bản mới của: base image (Dockerfile), thư viện Python (requirements.txt), thư viện giao diện (npm),
-      và action trong .github/workflows (khi BUMP_ACTIONS=true — cần secret WORKFLOW_TOKEN).
+      thư viện Go (go/go.mod + Dockerfile.go) và action trong .github/workflows (khi BUMP_ACTIONS=true).
       Nếu có thay đổi: sửa file, tăng số bản vá, thêm mục mới vào CHANGELOG.md (kiểu "Component & Version Matrix"),
       ghi danh sách file đổi vào release/changed_files.txt và thông tin vào $GITHUB_OUTPUT.
 
@@ -23,7 +23,9 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +33,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REQ = ROOT / "requirements.txt"
 DOCKERFILE = ROOT / "Dockerfile"
+DOCKERFILE_GO = ROOT / "Dockerfile.go"
+GO_MOD = ROOT / "go" / "go.mod"
+GO_SUM = ROOT / "go" / "go.sum"
 VENDOR = ROOT / "scripts/fetch_vendor.py"
 HTML_FILES = [ROOT / "app/templates/index.html", ROOT / "app/templates/auth.html"]
 VERSION_FILE = ROOT / "app/core/docker_client.py"
@@ -219,6 +224,136 @@ def check_base_images(fetch=None) -> list[dict]:
     return changes
 
 
+# ───────────────────────────── Go (go.mod + Dockerfile.go) ─────────────────────────────
+GO_NAMES = {
+    "github.com/coder/websocket": "coder/websocket",
+    "go.yaml.in/yaml/v4": "go-yaml",
+    "golang.org/x/crypto": "golang.org/x/crypto",
+    "modernc.org/sqlite": "modernc sqlite",
+}
+
+
+def _stable_semver(tags: list[str]) -> list[str]:
+    out = []
+    for t in tags:
+        t = t[1:] if t.startswith("v") else t
+        if re.fullmatch(r"\d+\.\d+\.\d+", t):
+            out.append(t)
+    return out
+
+
+def proxy_versions(module: str, fetch=None) -> list[str]:
+    fetch = fetch or (lambda url: urllib.request.urlopen(
+        urllib.request.Request(url, headers=UA), timeout=40).read().decode().split())
+    path = urllib.parse.quote(module.lower(), safe="")
+    return fetch(f"https://proxy.golang.org/{path}/@v/list")
+
+
+def go_releases(fetch=None) -> list[str]:
+    data = (fetch or fetch_json)("https://go.dev/dl/?mode=json")
+    out = []
+    for rel in data:
+        ver = rel.get("version") or ""
+        if rel.get("stable") and re.fullmatch(r"go\d+\.\d+\.\d+", ver):
+            out.append(ver[2:])
+    return out
+
+
+def _bump_image(text: str, repo: str, suffix: str, label: str, changes: list[dict]) -> str:
+    m = re.search(rf"{repo}:(\d+(?:\.\d+){{1,2}}){re.escape(suffix)}\b", text)
+    if not m:
+        return text
+    cur_tag = m.group(1)
+    parts = cur_tag.split(".")
+    if POLICY == "safe":
+        prefix = ".".join(parts[:1]) + "."
+    else:
+        prefix = ""
+    try:
+        names = docker_tags(repo, prefix or suffix.lstrip("-") or parts[0])
+    except Exception as exc:
+        print(f"WARN Docker Hub {repo}: {exc}")
+        names = []
+    cands = []
+    for n in names:
+        mm = re.fullmatch(rf"(\d+(?:\.\d+){{1,2}}){re.escape(suffix)}", n)
+        if mm and mm.group(1).startswith(prefix) and is_stable(mm.group(1)):
+            cands.append(mm.group(1))
+    best = max(cands, key=vkey, default=None)
+    new_tag = cur_tag
+    if best is not None and (not is_stable(cur_tag) or vkey(best) > vkey(cur_tag)):
+        new_tag = best
+    changes.append({"group": "go", "id": repo, "name": label, "old": cur_tag, "new": new_tag})
+    return text.replace(f"{repo}:{cur_tag}{suffix}", f"{repo}:{new_tag}{suffix}", 1)
+
+
+def check_go(fetch=None) -> list[dict]:
+    """Nâng Go, image trong Dockerfile.go và các require trực tiếp trong go.mod."""
+    changes: list[dict] = []
+    if not GO_MOD.is_file():
+        return changes
+    text = GO_MOD.read_text(encoding="utf-8")
+    gm = re.search(r"(?m)^go (\d+\.\d+\.\d+)\s*$", text)
+    if gm:
+        cur = gm.group(1)
+        try:
+            new = pick_newer(cur, go_releases(fetch))
+        except Exception as exc:
+            print(f"WARN Go release: {exc}")
+            new = cur
+        changes.append({"group": "go", "id": "go", "name": "Go", "old": cur, "new": new})
+        text = text.replace(f"go {cur}", f"go {new}", 1)
+    block = re.search(r"(?ms)^require \(\n(.*?)^\)", text)
+    if block:
+        lines = []
+        for line in block.group(1).splitlines():
+            m = re.match(r"^(\t)([^\s]+)\s+v(\d+\.\d+\.\d+)\s*$", line)
+            if not m:
+                lines.append(line)
+                continue
+            mod, cur = m.group(2), m.group(3)
+            try:
+                new = pick_newer(cur, _stable_semver(proxy_versions(mod)))
+            except Exception as exc:
+                print(f"WARN Go module {mod}: {exc}")
+                new = cur
+            changes.append({
+                "group": "go", "id": mod, "name": GO_NAMES.get(mod, mod), "old": cur, "new": new,
+            })
+            lines.append(f"{m.group(1)}{mod} v{new}")
+        text = text[:block.start(1)] + "\n".join(lines) + "\n" + text[block.end(1):]
+    GO_MOD.write_text(text, encoding="utf-8")
+    if DOCKERFILE_GO.is_file():
+        dock = DOCKERFILE_GO.read_text(encoding="utf-8")
+        dock = _bump_image(dock, "golang", "-alpine", "Go build image", changes)
+        dock = _bump_image(dock, "docker", "-cli", "Docker CLI (Go image)", changes)
+        dock = _bump_image(dock, "alpine", "", "Alpine", changes)
+        dock = _bump_image(dock, "python", "-slim", "Python vendor stage", changes)
+        DOCKERFILE_GO.write_text(dock, encoding="utf-8")
+    bumped = [c for c in changes if c["old"] != c["new"]]
+    if bumped and shutil_go_tidy() != 0:
+        raise SystemExit("go mod tidy failed after bumping Go modules")
+    return changes
+
+
+def shutil_go_tidy() -> int:
+    env = os.environ.copy()
+    env["GOTOOLCHAIN"] = "auto"
+    try:
+        r = subprocess.run(["go", "mod", "tidy"], cwd=ROOT / "go", env=env)
+    except FileNotFoundError:
+        print("WARN go is not installed; go.sum was not refreshed")
+        return 1
+    return r.returncode
+
+
+def go_changed_files() -> list[Path]:
+    files = [GO_MOD, GO_SUM]
+    if DOCKERFILE_GO.is_file():
+        files.append(DOCKERFILE_GO)
+    return files
+
+
 # ───────────────────────────── changelog ─────────────────────────────
 # ───────────────────────────── GitHub Actions trong workflow ─────────────────────────────
 WORKFLOW_DIR = ROOT / ".github/workflows"
@@ -398,7 +533,11 @@ def set_output(key: str, value: str) -> None:
 
 
 def cmd_check(args) -> int:
-    changes = check_base_images() + check_python_packages() + check_npm_libs()
+    go_only = os.environ.get("GO_ONLY", "").lower() == "true"
+    if go_only:
+        changes = check_go()
+    else:
+        changes = check_base_images() + check_python_packages() + check_npm_libs() + check_go()
     bumped = [c for c in changes if c["old"].split(" ")[0] != c["new"] or "floating" in c["old"]]
     # Action trong workflow: chỉ nâng khi có token được phép ghi .github/workflows (BUMP_ACTIONS=true).
     # Không tự tạo bản phát hành; nếu có bản phát hành thì gộp vào cùng commit, nếu không thì commit riêng.
@@ -424,6 +563,7 @@ def cmd_check(args) -> int:
     # Phát hành chỉ khi chủ repo bấm tay workflow (FORCE_RELEASE / RELEASE_VERSION).
     if os.environ.get("NO_RELEASE", "").lower() == "true" and not force and not wanted:
         files = [REQ, DOCKERFILE, VENDOR, *HTML_FILES]
+        files += go_changed_files()
         files += [c["file"] for c in action_changes if c["file"] not in files]
         (OUT_DIR / "changed_files.txt").write_text("\n".join(str(f.relative_to(ROOT)) for f in files) + "\n", encoding="utf-8")
         set_output("changed", "true")
@@ -449,6 +589,7 @@ def cmd_check(args) -> int:
     insert_into_changelog(section)
     OUT_DIR.mkdir(exist_ok=True)
     files = [REQ, DOCKERFILE, VENDOR, *HTML_FILES, VERSION_FILE, CHANGELOG]
+    files += go_changed_files()
     files += [c["file"] for c in action_changes if c["file"] not in files]
     if notes:
         NEXT_NOTES.write_text("# Ghi chú cho bản phát hành kế tiếp — mỗi dòng bắt đầu bằng \"- \"\n", encoding="utf-8")

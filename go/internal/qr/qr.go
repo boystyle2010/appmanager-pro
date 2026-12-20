@@ -7,6 +7,7 @@ package qr
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -309,7 +310,7 @@ func bestMask(m [][]byte) (int, [][]byte) {
 	addFinders(fm)
 	addAlignment(fm)
 	fm[size-8][8] = 1
-	best, bestScore := -1, 1<<62
+	best, bestScore := -1, math.MaxInt
 	var bestM [][]byte
 	for n, fn := range maskFns {
 		c := make([][]byte, size)

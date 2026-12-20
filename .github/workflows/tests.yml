@@ -41,6 +41,23 @@ jobs:
           node --check app/static/js/i18n.js
           node --check app/static/js/notify-icons.js
 
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+      - name: Vet, test, armv7 build, govulncheck
+        working-directory: go
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -o /tmp/amp-armv7 ./cmd/amp
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
   docker:
     name: Docker scenarios
     needs: checks

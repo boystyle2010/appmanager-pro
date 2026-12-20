@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -263,9 +264,9 @@ func isDigits(s string) bool {
 	return true
 }
 
-// digitsInt = int(s) cho chuỗi isdigit (chữ số Unicode bất kỳ hệ nào).
-func digitsInt(s string) int {
-	v := 0
+// digitsInt64 = int(s) cho chuỗi isdigit, trần 2^40 (cùng bản 64-bit).
+func digitsInt64(s string) int64 {
+	var v int64
 	for _, r := range s {
 		d := 0
 		for _, rt := range unicode.Nd.R16 {
@@ -282,12 +283,21 @@ func digitsInt(s string) int {
 				}
 			}
 		}
-		v = v*10 + d
-		if v > 1<<40 {
-			v = 1 << 40
+		v = v*10 + int64(d)
+		if v > int64(1)<<40 {
+			v = int64(1) << 40
 		}
 	}
 	return v
+}
+
+// digitsInt = digitsInt64 thu về int (armv7 int chỉ 32 bit — không tràn).
+func digitsInt(s string) int {
+	v := digitsInt64(s)
+	if v > int64(math.MaxInt) {
+		return math.MaxInt
+	}
+	return int(v)
 }
 
 // split = _split(v).
@@ -526,7 +536,7 @@ func pyInt(s string) (int64, bool) {
 	if !isDigits(strings.ReplaceAll(s, "_", "")) || strings.HasPrefix(s, "_") || strings.HasSuffix(s, "_") || strings.Contains(s, "__") {
 		return 0, false
 	}
-	v := int64(digitsInt(strings.ReplaceAll(s, "_", "")))
+	v := digitsInt64(strings.ReplaceAll(s, "_", ""))
 	if neg {
 		v = -v
 	}

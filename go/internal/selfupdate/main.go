@@ -14,7 +14,7 @@ import (
 
 // HelperMain = `amp self-update-helper`. Compose đi qua `docker` trên PATH.
 // Kiểm tra /login dùng Docker API + `python -c` trong container mới (giống helper Python).
-// Image Go chưa có python thì probe lỗi và helper rollback — đợt 5 phải có python hoặc shim.
+// Image Go có `python` giả (scripts/python-shim.sh) chỉ trả lời đúng câu probe này.
 func HelperMain() int {
 	data := os.Getenv("APP_DATA_DIR")
 	if data == "" {

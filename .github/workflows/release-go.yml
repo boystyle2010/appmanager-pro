@@ -1,0 +1,135 @@
+name: Go beta image
+
+# Image Go, tag `beta` (và `go`). Không đụng :latest — bản Python ổn định vẫn là kênh mặc định.
+# App đang chạy :latest thấy kênh beta và có thể chuyển sang (cùng cách chuyển kênh của mọi app).
+# Lịch / push lên nhánh beta: nâng thư viện Go rồi build. Không tạo GitHub Release.
+on:
+  schedule:
+    - cron: "30 10 * * *"
+  push:
+    branches: [beta]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  workflow_dispatch:
+
+concurrency:
+  group: release-go
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    name: Update Go libs, build & push beta
+    if: github.ref == 'refs/heads/beta' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: beta
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+
+      - name: Look for Go library updates
+        env:
+          GO_ONLY: "true"
+          UPDATE_POLICY: latest
+          NO_RELEASE: "true"
+        run: python scripts/auto_update.py check
+
+      - name: Commit library bumps
+        run: |
+          git add go/go.mod go/go.sum Dockerfile.go
+          if git diff --cached --quiet; then
+            echo "no library bumps"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(deps): update Go libraries [skip ci]"
+          git push origin HEAD:beta
+
+      - name: Vet, test, govulncheck, armv7
+        working-directory: go
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -o /tmp/amp-armv7 ./cmd/amp
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: App version
+        id: appver
+        run: echo "v=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' app/core/docker_client.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Tags
+        id: tags
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          SHORT=$(git rev-parse --short=7 HEAD)
+          {
+            echo "image=$IMAGE"
+            echo "list<<EOF"
+            echo "$IMAGE:beta"
+            echo "$IMAGE:go"
+            echo "$IMAGE:build-$SHORT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.go
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          provenance: false
+          sbom: false
+          build-args: VERSION=${{ steps.appver.outputs.v }}
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.appver.outputs.v }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=AppManager Pro (Go beta)
+          cache-from: type=gha,scope=go
+          cache-to: type=gha,scope=go,mode=max
+
+      - name: Sign image
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.tags.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Scan (report only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        continue-on-error: true
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ steps.tags.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "0"
