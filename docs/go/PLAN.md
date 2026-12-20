@@ -86,7 +86,7 @@ và cho ra kết quả **giống Jinja2 từng byte** (autoescape như Starlette
 `tojson` = `htmlsafe_json_dumps` sort_keys). `html/template` sẽ phải viết lại template và tự xoá chú thích HTML → khó so.
 Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template). Test: `go test ./internal/jinja` (với `AMP_PY`) so với Jinja2 thật.
 ### 3.6 Đã chốt ở bước 1.1 (chủ repo xem lại được)
-- Go **1.26** (modernc.org/sqlite bản mới cần; `go` tự tải toolchain theo `go/go.mod`). Phụ thuộc hiện có: chỉ `modernc.org/sqlite`.
+- Go **1.27.5** (bản ổn định mới nhất, 2026-12-08; 1.28 mới là rc nên chưa dùng). `go` tự tải toolchain theo `go/go.mod`. yaml là `go.yaml.in/yaml/v4` **v4.0.0** — tag ổn định mới nhất, không có bản mới hơn.
 - File giao diện đọc lúc chạy từ `AMP_WEB_DIR` (mặc định tự dò `./app`, `../app`, `/app/app`) — dùng chung `app/templates`,
   `app/static`, `assets/` với bản Python. Nhúng (`go:embed`) để ở đợt 5 khi bỏ Python.
 - Số phiên bản: `-ldflags -X …/internal/config.Version=…`; không có thì đọc `APP_VERSION` trong `app/core/docker_client.py`
@@ -597,3 +597,4 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
   Test: `go test ./internal/compose` **25 qua, 3 bỏ qua** (3 bài so Python — không có Python; thêm 4 bài vá byte), `./internal/selfupdate` **24/24**, updater **30/30**, httpapi **3/3**, runmgr **11/11**, docker **1/1**. Cộng **94 qua, 0 fail, 3 bỏ qua**. Gài lỗi: đảo `if len(ops) == 0` thành `!= 0` trong `mergeSplice` → `TestMergeChangesOnlyTheImageLine` đỏ (`image was not changed`), đã trả lại.
 
 - **yaml.v4 + soát merge (2026-12-20):** `gopkg.in/yaml.v3` (kho lưu trữ, chỉ vá bảo mật) đổi sang `go.yaml.in/yaml/v4` v4.0.0. API Node / Unmarshal / Encoder.SetIndent(2) giữ nguyên; không dùng `Dump` mới (đổi ngoặc và xuống dòng). Soát `mergeSplice`: sửa một trường của cổng/volume dạng map thì vá đúng dòng (`host_ip`, `type`, `bind` còn). `x-casaos` viết `{…}` mà title đổi thì dump cả file, không bỏ qua. Thêm/bớt một mục dạng map thì dump cả file để không mất khoá thừa (chú thích cả file có thể đổi — ALLOWED_DIFF). Danh sách ngắn vẫn chỉ vá dòng. `go test ./...`: **122 qua, 0 fail, 40 bỏ qua** (bỏ qua là bài cần Python). Compose **27 qua, 3 bỏ qua**. Gài lỗi: `else` gán `published` đổi thành `else if false` → `TestMergeLongPortKeepsExtraKeys` đỏ (`published not updated`, `host_ip` vẫn còn), đã trả lại.
+- **Go 1.27.5 (2026-12-20):** `go/go.mod` nâng từ 1.26.0 lên 1.27.5 (ổn định mới nhất; 1.28 còn rc, không dùng). Toolchain tự tải. `go test ./...` và `go vet ./...` không có chỗ phải sửa — không hạ version. yaml vẫn `go.yaml.in/yaml/v4` v4.0.0 (tag mới nhất).
