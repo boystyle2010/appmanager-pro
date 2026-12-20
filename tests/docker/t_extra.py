@@ -4,7 +4,7 @@ from app.core.database import init_db, set_setting
 init_db(); set_setting("health_wait_seconds", "8"); set_setting("backup_before_update", "true")
 from ruamel.yaml import YAML
 from app.core.compose_manager import get_compose_state, save_and_apply_compose
-from app.core.updater import update_app_stream
+from app.core.updater import update_app_stream, _UPDATE_LOCKS
 from app.core.app_backup import list_backups, restore_backup
 from app.core.docker_client import get_docker_client
 c = get_docker_client(); R = []; S = os.environ["S"]
@@ -17,7 +17,18 @@ def yd(d):
 def svc(d): return next(iter(d["services"].values()))
 async def log(t): pass
 async def edit(name, fn):
-    d = yl((await get_compose_state(name))["raw_yaml"]); fn(svc(d)); return await save_and_apply_compose(name, yd(d))
+    # Lúc cập nhật, container bị đổi tên thành <tên>-amp-old trong vài giây. get_compose_state
+    # khi đó ném FileNotFoundError dù khoá cập nhật vẫn đang giữ — đó vẫn là "đang cập nhật".
+    try:
+        raw = (await get_compose_state(name))["raw_yaml"]
+    except FileNotFoundError:
+        lock = _UPDATE_LOCKS.get(name)
+        if lock is not None and lock.locked():
+            return {"ok": False, "error": "This app is being updated or changed right now. Please wait for it to finish."}
+        raise
+    d = yl(raw)
+    fn(svc(d))
+    return await save_and_apply_compose(name, yd(d))
 
 async def main():
     # X1 sửa cấu hình trong lúc đang cập nhật
