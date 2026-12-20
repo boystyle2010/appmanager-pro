@@ -265,7 +265,9 @@ func isDigits(s string) bool {
 }
 
 // digitsInt64 = int(s) cho chuỗi isdigit, trần 2^40 (cùng bản 64-bit).
+// Nhân trước khi kẹp sẽ tràn int64 nếu chuỗi dài (v*10 bọc vòng thành số âm). Kẹp trước khi nhân.
 func digitsInt64(s string) int64 {
+	const cap = int64(1) << 40
 	var v int64
 	for _, r := range s {
 		d := 0
@@ -283,9 +285,12 @@ func digitsInt64(s string) int64 {
 				}
 			}
 		}
+		if v > cap/10 {
+			return cap
+		}
 		v = v*10 + int64(d)
-		if v > int64(1)<<40 {
-			v = int64(1) << 40
+		if v > cap {
+			return cap
 		}
 	}
 	return v

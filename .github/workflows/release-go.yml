@@ -28,6 +28,9 @@ jobs:
     name: Update Go libs, build & push beta
     if: github.ref == 'refs/heads/beta' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_ENABLED: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,22 +78,41 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@v4
+        if: env.DOCKERHUB_ENABLED == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: App version
         id: appver
-        run: echo "v=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' app/core/docker_client.py)" >> "$GITHUB_OUTPUT"
+        run: |
+          base=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' app/core/docker_client.py)
+          # Kênh thử nghiệm bị ẩn nếu phiên bản không cao hơn latest (so sánh từng số trước dấu -).
+          beta=$(python3 -c 'a,b,c=input().split("."); print(f"{a}.{b}.{int(c)+1}-beta.1")' <<<"$base")
+          echo "v=$beta" >> "$GITHUB_OUTPUT"
+          echo "base=$base beta=$beta"
 
       - name: Tags
         id: tags
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           SHORT=$(git rev-parse --short=7 HEAD)
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          if [ "$DOCKERHUB_ENABLED" = "true" ]; then
+            HUB="docker.io/${DOCKERHUB_USER,,}/${GITHUB_REPOSITORY#*/}"
+            echo "hub=$HUB" >> "$GITHUB_OUTPUT"
+          fi
           {
-            echo "image=$IMAGE"
             echo "list<<EOF"
             echo "$IMAGE:beta"
             echo "$IMAGE:go"
             echo "$IMAGE:build-$SHORT"
+            if [ "$DOCKERHUB_ENABLED" = "true" ]; then
+              echo "$HUB:beta"
+              echo "$HUB:go"
+              echo "$HUB:build-$SHORT"
+            fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -117,6 +139,15 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-name: ${{ steps.tags.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Sign Docker Hub image
+        if: env.DOCKERHUB_ENABLED == 'true'
+        continue-on-error: true
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.tags.outputs.hub }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 

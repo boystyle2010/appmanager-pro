@@ -52,7 +52,9 @@ COPY --from=build /out/amp /usr/local/bin/amp
 COPY scripts/python-shim.sh /usr/local/bin/python
 RUN chmod 755 /usr/local/bin/python /usr/local/bin/amp /usr/local/bin/docker
 
-COPY app/ ./app/
+COPY app/templates ./app/templates
+COPY app/static ./app/static
+COPY app/core/docker_client.py ./app/core/docker_client.py
 COPY --from=css /out/tailwind.css ./app/static/css/tailwind.css
 COPY --from=vendor /src/app/static/vendor ./app/static/vendor
 COPY assets/ ./assets/
