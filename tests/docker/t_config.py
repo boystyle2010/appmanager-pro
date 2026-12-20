@@ -4,17 +4,18 @@ thông báo, máy chủ, SSO, registry -> Docker, quy tắc từng app, cài đ�
 phải file sao lưu, khôi phục một phần, bản tự lưu trước khi khôi phục (tải về + mở được), luôn có Quản trị, quyền."""
 import atexit, base64, json, os, subprocess, sys, time
 import httpx
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 A, Bm = "http://localhost:8778", "http://localhost:8777"
 def sh(x): return subprocess.run(x, shell=True, capture_output=True, text=True).stdout.strip()
 def check(n, cond, d=""):
     R.append(bool(cond)); print(("PASS" if cond else "FAIL"), n, ("" if cond else f":: {str(d)[:600]}"), flush=True)
-sh('pkill -f "app.main:app --port 877[78]"'); time.sleep(1)
+sh('pkill -f "app.main:app --port 877[78]"; pkill -f "amp -listen 127.0.0.1:877[78]"'); time.sleep(1)
 procs = []
 atexit.register(lambda: [p.terminate() for p in procs])
 def start(port, data):
     sh(f"rm -rf {data} && mkdir -p {data}")
-    procs.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)], env={**os.environ, "APP_DATA_DIR": data},
+    procs.append(subprocess.Popen(amp_argv(port), env={**os.environ, "APP_DATA_DIR": data},
                                   stdout=open(f"{data}.log", "w"), stderr=subprocess.STDOUT))
 def wait(url):
     for _ in range(60):

@@ -1,9 +1,10 @@
 """0.18 nhiều máy chủ: máy chính (uvicorn :8793) quản lý máy phụ (uvicorn :8792, HTTP) và máy phụ HTTPS tự ký (:8791)
 qua REST API + API Token. Cùng Docker trong sandbox (setup.sh: bb-none, bb-fail...). Thêm máy giả (phiên bản cũ /
 chuyển hướng) ở :8790 và địa chỉ không có gì ở :8799."""
-import json, os, subprocess, sys, threading, time
+import json, os, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import httpx
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 MAIN, REM, REMS = "http://localhost:8793", "http://127.0.0.1:8792", "https://127.0.0.1:8791"
 def sh(x): return subprocess.run(x, shell=True, capture_output=True, text=True).stdout.strip()
@@ -12,9 +13,7 @@ def check(n, cond, d=""):
 procs = []
 def start(port, data, ssl=False):
     sh(f"rm -rf {data} && mkdir -p {data}")
-    args = [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)]
-    if ssl:
-        args += ["--ssl-keyfile", f"{S}/srv.key", "--ssl-certfile", f"{S}/srv.crt"]
+    args = amp_argv(port, f"{S}/srv.key", f"{S}/srv.crt") if ssl else amp_argv(port)
     procs.append(subprocess.Popen(args, env={**os.environ, "APP_DATA_DIR": data}, stdout=open(f"{data}.log", "w"), stderr=subprocess.STDOUT))
 def wait(url):
     for _ in range(60):

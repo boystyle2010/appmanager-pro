@@ -1,4 +1,5 @@
 import os, subprocess, sys, time, signal
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 def sh(x): return subprocess.run(x, shell=True, capture_output=True, text=True).stdout.strip()
 def check(n, c, d=""):
@@ -19,7 +20,7 @@ def state(n):
 def startup_recovery():
     """Khởi động AppManager (lifespan chạy phục hồi) rồi tắt."""
     port = "8799"
-    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", port], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(amp_argv(port), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     for _ in range(40):
         time.sleep(1)
         if sh(f"curl -s -o /dev/null -w '%{{http_code}}' localhost:{port}/login") == "200": break

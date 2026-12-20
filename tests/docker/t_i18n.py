@@ -3,6 +3,7 @@ chỗ trống {x}, ngôn ngữ lạ bị từ chối, file dịch hỏng không 
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 import httpx
+from amp import argv as amp_argv
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -67,7 +68,7 @@ check("scripts/i18n.py missing de: nothing missing", miss.returncode == 0 and al
 # API: lưu ngôn ngữ tin nhắn + trang có danh sách ngôn ngữ
 PORT = 8759; B = f"http://127.0.0.1:{PORT}"; H = {"Origin": B}
 env = {**os.environ, "APP_DATA_DIR": tempfile.mkdtemp(prefix="amp_i18n_api_"), "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
-proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+proc = subprocess.Popen(amp_argv(PORT), cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     for _ in range(60):
         try:

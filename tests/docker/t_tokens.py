@@ -2,6 +2,7 @@
 /api/health, /docs + /openapi.json, audit log. AppManager chạy bằng uvicorn từ repo ở :8795 (cần setup.sh: bb-none, bb-fail)."""
 import json, os, subprocess, sys, time
 import httpx
+from amp import argv as amp_argv
 sys.path.insert(0, ".")
 B = "http://localhost:8795"; S = os.environ["S"]; R = []; H = {"Origin": B}
 D = os.environ["APP_DATA_DIR"]
@@ -11,7 +12,7 @@ def check(n, cond, d=""):
 def T(tok): return {"Authorization": f"Bearer {tok}"}
 api = httpx.Client(base_url=B, timeout=60)   # như script / Home Assistant: KHÔNG có cookie, KHÔNG có Origin
 
-srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8795"], stdout=open(f"{S}/uvtok.log", "w"), stderr=subprocess.STDOUT)
+srv = subprocess.Popen(amp_argv(8795), stdout=open(f"{S}/uvtok.log", "w"), stderr=subprocess.STDOUT)
 try:
     for _ in range(40):
         try:

@@ -1,14 +1,15 @@
 """Tạo Quản trị đầu tiên chỉ được khi máy CHƯA có tài khoản (mới cài, hoặc sau RESET_AUTH): 12 yêu cầu cùng lúc -> đúng 1
 thành công; sau đó luôn bị từ chối (kể cả khi đã đăng nhập); trang đăng nhập chỉ có form tạo Quản trị lúc chưa có tài khoản."""
-import asyncio, os, subprocess, sys, time
+import asyncio, os, subprocess, time
 import httpx
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 PORT = 8767; B = f"http://127.0.0.1:{PORT}"; H = {"Origin": B}
 def check(n, cond, d=""):
     R.append(bool(cond)); print(("PASS" if cond else "FAIL"), n, ("" if cond else f":: {str(d)[:400]}"), flush=True)
 data = f"{S}/setup_t"; subprocess.run(["rm", "-rf", data]); os.makedirs(data)
 def start(extra=None):
-    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)], env={**os.environ, "APP_DATA_DIR": data, **(extra or {})},
+    p = subprocess.Popen(amp_argv(PORT), env={**os.environ, "APP_DATA_DIR": data, **(extra or {})},
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(60):
         try:

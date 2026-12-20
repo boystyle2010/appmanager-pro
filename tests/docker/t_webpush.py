@@ -8,6 +8,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
+from amp import argv as amp_argv
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 S = os.environ["S"]; R = []
@@ -64,9 +65,9 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(f"{S}/push.cr
 srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-sh('pkill -f "app.main:app --port 877[4]"'); time.sleep(1)
+sh('pkill -f "app.main:app --port 877[4]"; pkill -f "amp -listen 127.0.0.1:877[4]"'); time.sleep(1)
 data = f"{S}/wp_data"; sh(f"rm -rf {data} && mkdir -p {data}")
-proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8774"],
+proc = subprocess.Popen(amp_argv(8774),
                         env={**os.environ, "APP_DATA_DIR": data, "SSL_CERT_FILE": f"{S}/push.crt", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"},
                         stdout=open(f"{data}.log", "w"), stderr=subprocess.STDOUT)
 atexit.register(proc.terminate)

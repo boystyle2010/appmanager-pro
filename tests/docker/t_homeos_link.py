@@ -3,6 +3,7 @@ chọn. Kiểm tra: vé đúng, dùng lại, hết hạn, sai chữ ký (tính v
 hiệu lực, next an toàn (không chuyển ra ngoài / vào /api), quyền (Token / Cập nhật không xem được cấu hình)."""
 import atexit, json, os, subprocess, sys, time, secrets
 import httpx
+from amp import argv as amp_argv
 sys.path.insert(0, os.getcwd())
 from app.core.homeos_link import sign  # noqa: E402
 
@@ -11,9 +12,9 @@ B = "http://localhost:8779"
 def sh(x): return subprocess.run(x, shell=True, capture_output=True, text=True).stdout.strip()
 def check(n, cond, d=""):
     R.append(bool(cond)); print(("PASS" if cond else "FAIL"), n, ("" if cond else f":: {str(d)[:600]}"), flush=True)
-sh('pkill -f "app.main:app --port 8779"'); time.sleep(1)
+sh('pkill -f "app.main:app --port 8779"; pkill -f "amp -listen 127.0.0.1:8779"'); time.sleep(1)
 data = f"{S}/hlink"; sh(f"rm -rf {data} && mkdir -p {data}")
-p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8779"], env={**os.environ, "APP_DATA_DIR": data},
+p = subprocess.Popen(amp_argv(8779), env={**os.environ, "APP_DATA_DIR": data},
                      stdout=open(f"{data}.log", "w"), stderr=subprocess.STDOUT)
 atexit.register(p.terminate)
 for _ in range(60):

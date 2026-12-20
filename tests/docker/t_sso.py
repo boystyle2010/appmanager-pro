@@ -5,16 +5,17 @@ client_secret_basic / post, gắn tài khoản có sẵn, tự tạo tắt, user
 import atexit, os, subprocess, sys, time
 from urllib.parse import parse_qs, urlparse
 import httpx
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 B = "http://localhost:8780"; MOCK = "http://127.0.0.1:8790"; MOCKS = "https://127.0.0.1:8789"
 HERE = os.path.dirname(os.path.abspath(__file__))
 def sh(x): return subprocess.run(x, shell=True, capture_output=True, text=True).stdout.strip()
 def check(n, cond, d=""):
     R.append(bool(cond)); print(("PASS" if cond else "FAIL"), n, ("" if cond else f":: {str(d)[:600]}"), flush=True)
-sh('pkill -f "oidc_mock[.]py"'); sh('pkill -f "app.main:app --port 878[0]"'); time.sleep(1)  # [x]: không tự khớp lệnh pkill
+sh('pkill -f "oidc_mock[.]py"'); sh('pkill -f "app.main:app --port 878[0]"; pkill -f "amp -listen 127.0.0.1:878[0]"'); time.sleep(1)  # [x]: không tự khớp lệnh pkill
 sh(f"openssl req -x509 -newkey rsa:2048 -nodes -keyout {S}/oidc.key -out {S}/oidc.crt -days 2 -subj /CN=127.0.0.1 2>/dev/null")
 data = f"{S}/sso_data"; sh(f"rm -rf {data} && mkdir -p {data}")
-procs = [subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8780"], env={**os.environ, "APP_DATA_DIR": data},
+procs = [subprocess.Popen(amp_argv(8780), env={**os.environ, "APP_DATA_DIR": data},
                           stdout=open(f"{data}.log", "w"), stderr=subprocess.STDOUT),
          subprocess.Popen([sys.executable, f"{HERE}/oidc_mock.py", "8790"]),
          subprocess.Popen([sys.executable, f"{HERE}/oidc_mock.py", "8789", f"{S}/oidc.crt", f"{S}/oidc.key"])]

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Các bộ test Docker chạy được trên GitHub Actions (không cần proxy / tắt-bật dockerd / trình duyệt).
+# Nhánh beta: AMP_IMPL=go và AMP_GO trỏ tới binary amp — máy chủ HTTP trong các bộ là bản Go, không phải uvicorn.
 # Thoát mã 1 nếu có dòng FAIL, Traceback thật của Python, thiếu dòng SUMMARY hoặc SUMMARY a / b với a != b. Chạy từ gốc repo, sau ci_setup.sh.
 set -uo pipefail
 : "${S:?set S}"

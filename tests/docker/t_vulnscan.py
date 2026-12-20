@@ -5,6 +5,7 @@ Cần: setup.sh (container web = nginx:1.26-alpine, bb-* = busybox), mirror.gcr.
 import json, os, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import httpx
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 PORT = 8763; B = f"http://127.0.0.1:{PORT}"; H = {"Origin": B}
 def check(n, cond, d=""):
@@ -21,7 +22,7 @@ srv = HTTPServer(("127.0.0.1", 8762), Hook); threading.Thread(target=srv.serve_f
 
 data = f"{S}/vuln_t"; subprocess.run(["rm", "-rf", data]); os.makedirs(data)
 env = {**os.environ, "APP_DATA_DIR": data, "TRIVY_IMAGE": "mirror.gcr.io/aquasec/trivy:latest", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
-proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+proc = subprocess.Popen(amp_argv(PORT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 for _ in range(60):
     try:
         if httpx.get(B + "/api/health", timeout=1).status_code == 200: break

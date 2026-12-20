@@ -58,6 +58,39 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
+  parity:
+    name: Go black-box
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install --quiet -r requirements.txt httpx
+      - name: HTTP scenarios against the Go server
+        env:
+          AMP_IMPL: go
+          AMP_WEB_DIR: ${{ github.workspace }}/app
+        run: |
+          set -uo pipefail
+          ( cd go && go build -o "$GITHUB_WORKSPACE/amp" ./cmd/amp ) || exit 1
+          export AMP_GO="$GITHUB_WORKSPACE/amp"
+          fail=0
+          # Bộ Docker thật (cần lab image) vẫn ở job Docker scenarios.
+          for t in tests/parity/t_a_auth.py tests/parity/t_a_security.py tests/parity/t_b_config.py \
+                   tests/parity/t_h_docs.py tests/parity/t_h_pages.py tests/parity/t_m_servers.py \
+                   tests/parity/t_n_notify.py tests/parity/t_n_webpush.py tests/parity/t_o_sso.py \
+                   tests/parity/t_r_matrix.py tests/parity/t_r_tokens.py tests/parity/t_r_users.py; do
+            echo "=== $t"
+            if ! python -u "$t"; then fail=1; fi
+          done
+          exit $fail
+
   docker:
     name: Docker scenarios
     needs: checks
@@ -74,7 +107,17 @@ jobs:
         run: pip install --quiet -r requirements.txt cryptography
       - name: Prepare test environment (registry, ntfy, Gotify, images)
         run: bash tests/docker/ci_setup.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+      - name: Build the Go server under test
+        working-directory: go
+        run: mkdir -p "$S" && go build -o "$S/amp" ./cmd/amp
       - name: Run scenarios
+        env:
+          AMP_IMPL: go
+          AMP_GO: ${{ github.workspace }}/.scratch/amp
+          AMP_WEB_DIR: ${{ github.workspace }}/app
         run: bash tests/docker/run_ci.sh
       - name: Upload logs
         if: failure()

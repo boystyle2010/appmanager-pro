@@ -3,6 +3,7 @@ báo máy phụ mất kết nối / kết nối lại, sự kiện mới tự b�
 (chạy từ repo, cùng Docker trong sandbox; setup.sh: bb-none busybox:1.35 chạy bằng docker run). Container log thật: lg."""
 import asyncio, atexit, json, os, subprocess, sys, tempfile, time
 import httpx
+from amp import argv as amp_argv
 S = os.environ["S"]; R = []
 MAIN, REM = "http://localhost:8783", "http://127.0.0.1:8782"
 def sh(x): return subprocess.run(x, shell=True, capture_output=True, text=True).stdout.strip()
@@ -12,7 +13,7 @@ procs = []
 atexit.register(lambda: [p.terminate() for p in procs])
 def start(port, data):
     sh(f"rm -rf {data} && mkdir -p {data}")
-    procs.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
+    procs.append(subprocess.Popen(amp_argv(port),
                                   env={**os.environ, "APP_DATA_DIR": data}, stdout=open(f"{data}.log", "w"), stderr=subprocess.STDOUT))
 def wait(url):
     for _ in range(60):

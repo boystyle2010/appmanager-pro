@@ -82,7 +82,12 @@ func serve(args []string) error {
 	}
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	fs.StringVar(&cfg.Listen, "listen", cfg.Listen, "address to listen on (host:port)")
+	tlsCert := fs.String("tls-cert", "", "PEM certificate; with -tls-key the server speaks HTTPS")
+	tlsKey := fs.String("tls-key", "", "PEM private key")
 	fs.Parse(args)
+	if (*tlsCert == "") != (*tlsKey == "") {
+		return fmt.Errorf("tls-cert and tls-key must be set together")
+	}
 
 	if err := cfg.EnsureDataDir(); err != nil {
 		return err
@@ -117,7 +122,13 @@ func serve(args []string) error {
 	srv.Start(ctx) // lịch: kiểm tra bản mới định kỳ, tự cập nhật, lấy mẫu CPU/RAM, dọn SSD…
 	defer srv.Stop()
 	errc := make(chan error, 1)
-	go func() { errc <- hs.Serve(ln) }()
+	go func() {
+		if *tlsCert != "" {
+			errc <- hs.ServeTLS(ln, *tlsCert, *tlsKey)
+			return
+		}
+		errc <- hs.Serve(ln)
+	}()
 	select {
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {

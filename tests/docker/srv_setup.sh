@@ -1,7 +1,12 @@
 # Dựng máy chính (:8793) + máy phụ (:8792) từ repo cho e2e14.js; Token quyền Cập nhật của máy phụ -> $S/srv.tok
 pkill -f "port 879[23]" ; sleep 1
 for x in 8793:srv_ui_main 8792:srv_ui_rem; do port=${x%%:*}; d=$S/${x#*:}; rm -rf $d && mkdir -p $d
-  (APP_DATA_DIR=$d nohup python -m uvicorn app.main:app --port $port > $d.log 2>&1 &); done
+  if [ "${AMP_IMPL:-python}" = "go" ]; then
+    (APP_DATA_DIR=$d AMP_WEB_DIR="${AMP_WEB_DIR:-$PWD/app}" nohup "$AMP_GO" -listen "127.0.0.1:$port" > $d.log 2>&1 &)
+  else
+    (APP_DATA_DIR=$d nohup python -m uvicorn app.main:app --port $port > $d.log 2>&1 &)
+  fi
+done
 sleep 7
 for port in 8793 8792; do curl -s -X POST localhost:$port/api/auth/setup -H 'Content-Type: application/json' -H "Origin: http://localhost:$port" \
   -d '{"username":"admin","password":"Test-Passw0rd!x","confirm_password":"Test-Passw0rd!x"}' >/dev/null; done
