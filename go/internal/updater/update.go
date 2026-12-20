@@ -44,11 +44,15 @@ func (u *Service) Update(ctx context.Context, name, mode, forceTag string, log f
 			before, haveBefore = id, true
 		}
 	}
+	// FIX-31: lần tự cập nhật thành công không gắn nhật ký ngắn "Helper launched" lên Lịch sử.
+	// Bản Python làm vậy trong finally, ghi đè nhật ký dài mà helper ghi sau (nếu collect chạy trước khi finally xong).
+	skipAttach := false
 	defer func() {
-		if haveBefore && u.DB != nil {
-			if err := u.DB.AttachUpdateLog(name, before, strings.Join(chunks, "")); err != nil {
-				slog.Error("cannot save update log", "app", name, "err", err)
-			}
+		if skipAttach || !haveBefore || u.DB == nil {
+			return
+		}
+		if err := u.DB.AttachUpdateLog(name, before, strings.Join(chunks, "")); err != nil {
+			slog.Error("cannot save update log", "app", name, "err", err)
 		}
 	}()
 	defer func() {
@@ -63,6 +67,9 @@ func (u *Service) Update(ctx context.Context, name, mode, forceTag string, log f
 		}
 	}()
 	res = u.impl(ctx, name, mode, forceTag, tee)
+	if truthy(res, "ok") && truthy(res, "self_update") {
+		skipAttach = true
+	}
 	return res
 }
 

@@ -6,6 +6,8 @@ package selfupdate
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 )
 
 const (
@@ -24,3 +26,11 @@ func ResultPath(dataDir string) string   { return path(dataDir, ResultFile) }
 func ProgressPath(dataDir string) string { return path(dataDir, ProgressFile) }
 
 func readFile(p string) ([]byte, error) { return os.ReadFile(p) }
+
+func saveJob(dataDir string, job jsonx.Ordered) error {
+	js, err := jsonx.Dumps(job, jsonx.PyDefault)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(JobPath(dataDir), []byte(js), 0o644)
+}

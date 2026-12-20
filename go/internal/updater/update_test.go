@@ -13,6 +13,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 	"github.com/boystyle2010/appmanager-pro/go/internal/snapshot"
 )
 
@@ -650,4 +651,29 @@ func mustRead(t *testing.T, p string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestSelfUpdateDoesNotClobberHelperLog(t *testing.T) {
+	u, app, _ := newUpdater(t)
+	app.Ordered = app.Ordered.Set("is_self", true)
+	u.Lookup = func(context.Context, string) (*apps.App, docker.Obj, error) {
+		return app, docker.Obj{}, nil
+	}
+	u.SelfTrigger = func(context.Context, selfupdate.Request) error {
+		before, _ := u.DB.LastUpdateHistoryID()
+		if err := u.DB.AddUpdateHistory("myapp", "My App", "1.0", "1.2", "manual", "success", "Updated"); err != nil {
+			t.Fatal(err)
+		}
+		if err := u.DB.AttachUpdateLog("myapp", before, "LONG HELPER LOG"); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	res := u.Update(context.Background(), "myapp", "manual", "", nil)
+	if !okOf(res) || !truthy(res, "self_update") {
+		t.Fatal(res)
+	}
+	if got := historyLog(t, u.DB); got != "LONG HELPER LOG" {
+		t.Fatalf("helper log overwritten: %q", got)
+	}
 }

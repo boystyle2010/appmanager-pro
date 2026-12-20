@@ -109,17 +109,51 @@ func (w *World) writeResult(job jsonx.Ordered, status, message string) {
 	_ = os.Rename(tmp, ResultPath(w.DataDir))
 }
 
-func (w *World) restoreCompose(job jsonx.Ordered) {
+// restoreCompose ghi lại compose_original. true = nội dung file thực sự đổi.
+func (w *World) restoreCompose(job jsonx.Ordered) bool {
 	v, ok := job.Get("compose_original")
 	if !ok || v == nil {
-		return
+		return false
 	}
 	text, _ := v.(string)
-	if err := os.WriteFile(job.Str("compose_path"), []byte(text), 0o644); err != nil {
+	path := job.Str("compose_path")
+	if cur, err := os.ReadFile(path); err == nil && string(cur) == text {
+		return false
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		w.log("[ERROR] Cannot restore docker-compose.yml: " + err.Error())
-		return
+		return false
 	}
 	w.log("==> docker-compose.yml restored to the previous content")
+	return true
+}
+
+// jobWindow: khoá window thiếu → 120. FIX-33: 0 là 0 (bản Python `int(x or 120)` coi 0 như thiếu).
+func jobWindow(job jsonx.Ordered) int {
+	v, ok := job.Get("window")
+	if !ok || v == nil {
+		return 120
+	}
+	n := int(job.Float("window"))
+	if n < 0 {
+		return 120
+	}
+	return n
+}
+
+// composeCmd = docker compose [-p project] [--env-file stack.env] -f file ….
+// FIX-34: helper Python không truyền -p nên stack Portainer bị tạo lại sai project.
+func composeCmd(job jsonx.Ordered, compose string, args ...string) []string {
+	cmd := []string{"docker", "compose"}
+	if p := strings.TrimSpace(job.Str("compose_project")); p != "" {
+		cmd = append(cmd, "-p", p)
+		env := filepath.Join(filepath.Dir(compose), "stack.env")
+		if st, err := os.Stat(env); err == nil && !st.IsDir() {
+			cmd = append(cmd, "--env-file", env)
+		}
+	}
+	cmd = append(cmd, "-f", compose)
+	return append(cmd, args...)
 }
 
 func (w *World) composeMode(job jsonx.Ordered) int {
@@ -136,23 +170,20 @@ func (w *World) composeMode(job jsonx.Ordered) int {
 	name := job.Str("container")
 	compose := job.Str("compose_path")
 	cwd := filepath.Dir(compose)
-	window := int(job.Float("window"))
-	if window == 0 {
-		window = 120
-	}
+	window := jobWindow(job)
 	var svc []string
 	if s := job.Str("service"); s != "" {
 		svc = []string{s}
 	}
 	if job.Str("mode") == "update" {
-		cmd := append([]string{"docker", "compose", "-f", compose, "pull"}, svc...)
+		cmd := composeCmd(job, compose, append([]string{"pull"}, svc...)...)
 		if w.run(cmd, cwd) != 0 {
 			w.restoreCompose(job)
 			w.writeResult(job, "failed", "docker compose pull failed; nothing was changed")
 			return 1
 		}
 	}
-	up := append([]string{"docker", "compose", "-f", compose, "up", "-d", "--force-recreate", "--no-deps"}, svc...)
+	up := composeCmd(job, compose, append([]string{"up", "-d", "--force-recreate", "--no-deps"}, svc...)...)
 	rc := w.run(up, cwd)
 	var ok bool
 	var reason string
@@ -176,14 +207,10 @@ func (w *World) composeMode(job jsonx.Ordered) int {
 		w.Diag(name)
 	}
 	w.log("==> Rolling back to the previous version (database is kept)...")
-	w.restoreCompose(job)
-	repo, tag := splitRef(job.Str("image_ref"))
-	if repo != "" && job.Str("old_image_id") != "" && w.Tag != nil {
-		if err := w.Tag(job.Str("old_image_id"), repo, tag); err != nil {
-			w.log("[ERROR] Cannot re-tag previous image: " + err.Error())
-		} else {
-			w.log(fmt.Sprintf("==> Previous image %s re-tagged as %s:%s", cut19(job.Str("old_image_id")), repo, tag))
-		}
+	changed := w.restoreCompose(job)
+	if upOK, why := w.retagPrevious(job, changed); !upOK {
+		w.writeResult(job, "failed", reason+"; Cannot restore previous image: "+why)
+		return 1
 	}
 	rbOK, rbReason := w.recreate(up, cwd, name, window)
 	w.log("==> Rollback: " + rbReason)
@@ -205,6 +232,39 @@ func (w *World) composeMode(job jsonx.Ordered) int {
 	}
 	w.writeResult(job, "failed", reason+"; rollback failed: "+rbReason)
 	return 1
+}
+
+// retagPrevious gắn image cũ vào tag. FIX-27 / FIX-28: gắn tag lỗi, hoặc image là digest (không gắn được),
+// mà file compose không đổi → không compose up (tag / digest vẫn trỏ vào bản hỏng).
+func (w *World) retagPrevious(job jsonx.Ordered, composeChanged bool) (bool, string) {
+	old := job.Str("old_image_id")
+	if old == "" {
+		return true, ""
+	}
+	ref := job.Str("image_ref")
+	repo, tag := splitRef(ref)
+	if repo == "" {
+		if strings.Contains(ref, "@") {
+			msg := "image is pinned by digest"
+			w.log("[ERROR] Cannot re-tag previous image: " + msg)
+			if !composeChanged {
+				return false, msg
+			}
+		}
+		return true, ""
+	}
+	if w.Tag == nil {
+		return true, ""
+	}
+	if err := w.Tag(old, repo, tag); err != nil {
+		w.log("[ERROR] Cannot re-tag previous image: " + err.Error())
+		if !composeChanged {
+			return false, err.Error()
+		}
+		return true, ""
+	}
+	w.log(fmt.Sprintf("==> Previous image %s re-tagged as %s:%s", cut19(old), repo, tag))
+	return true, ""
 }
 
 func (w *World) recreate(up []string, cwd, name string, window int) (bool, string) {
@@ -267,10 +327,7 @@ func (w *World) restoreDB(job jsonx.Ordered) {
 
 func (w *World) runMode(job jsonx.Ordered) int {
 	name := job.Str("container")
-	window := int(job.Float("window"))
-	if window == 0 {
-		window = 120
-	}
+	window := jobWindow(job)
 	ref := job.Str("run_image_ref")
 	if job.Str("mode") == "update" && ref != "" {
 		if w.run([]string{"docker", "pull", ref}, "/") != 0 {
@@ -400,10 +457,7 @@ func (w *World) recover(job jsonx.Ordered) {
 	w.log("==> The self-update was interrupted (power loss or Docker restart); recovering AppManager...")
 	cur := w.Exists != nil && w.Exists(name)
 	old := w.Exists != nil && w.Exists(backup)
-	window := int(job.Float("window"))
-	if window == 0 {
-		window = 120
-	}
+	window := jobWindow(job)
 	if cur {
 		if w.Start != nil {
 			_ = w.Start(name)
@@ -418,10 +472,10 @@ func (w *World) recover(job jsonx.Ordered) {
 		}
 		w.log("==> Current container: " + reason)
 		if !old && !hasKey(job, "run_body") {
-			w.restoreCompose(job)
-			repo, tag := splitRef(job.Str("image_ref"))
-			if repo != "" && job.Str("old_image_id") != "" && w.Tag != nil {
-				_ = w.Tag(job.Str("old_image_id"), repo, tag)
+			changed := w.restoreCompose(job)
+			if upOK, why := w.retagPrevious(job, changed); !upOK {
+				w.writeResult(job, "failed", "Interrupted; Cannot restore previous image: "+why)
+				return
 			}
 			compose := job.Str("compose_path")
 			if compose != "" {
@@ -429,7 +483,7 @@ func (w *World) recover(job jsonx.Ordered) {
 				if s := job.Str("service"); s != "" {
 					svc = []string{s}
 				}
-				cmd := append([]string{"docker", "compose", "-f", compose, "up", "-d", "--force-recreate", "--no-deps"}, svc...)
+				cmd := composeCmd(job, compose, append([]string{"up", "-d", "--force-recreate", "--no-deps"}, svc...)...)
 				_ = w.run(cmd, filepath.Dir(compose))
 			}
 			ok, why := w.healthy(name, window)

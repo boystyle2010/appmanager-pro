@@ -31,7 +31,7 @@ func nonempty(job jsonx.Ordered, k string) bool {
 }
 
 // applyEdit = edit_compose(). Dump YAML không khớp từng byte ruamel (ALLOWED_DIFF); volume / env thì khớp.
-// compose_original được điền bằng nội dung trước khi sửa nếu job chưa có (chỉ trong bộ nhớ).
+// compose_original được ghi vào file job TRƯỚC khi sửa compose (FIX-32). Dump YAML không khớp từng byte ruamel.
 func applyEdit(w *World, job jsonx.Ordered) (jsonx.Ordered, error) {
 	path := job.Str("compose_path")
 	raw, err := os.ReadFile(path)
@@ -40,6 +40,12 @@ func applyEdit(w *World, job jsonx.Ordered) (jsonx.Ordered, error) {
 	}
 	if v, ok := job.Get("compose_original"); !ok || v == nil {
 		job = job.Set("compose_original", string(raw))
+		// FIX-32: bản Python chỉ giữ bản gốc trong bộ nhớ. Helper chết sau khi sửa file thì không còn gì để trả.
+		if w != nil && w.DataDir != "" {
+			if err := saveJob(w.DataDir, job); err != nil {
+				return job, err
+			}
+		}
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {

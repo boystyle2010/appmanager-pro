@@ -48,12 +48,13 @@ func (c *Collector) collect() {
 			return
 		}
 		raw, err := os.ReadFile(claimed)
-		_ = os.Remove(claimed)
 		if err != nil {
+			_ = os.Remove(claimed)
 			return
 		}
 		obj, err := jsonx.Loads(raw)
 		if err != nil {
+			_ = os.Remove(claimed)
 			return
 		}
 		o, _ := obj.(jsonx.Ordered)
@@ -64,11 +65,18 @@ func (c *Collector) collect() {
 		msg := pyx.Cut(o.Str("message"), 300)
 		var before int64
 		if c.History != nil {
-			before, _ = c.History(container, title, o.Str("from_version"), o.Str("to_version"), mode, status, msg)
+			var herr error
+			before, herr = c.History(container, title, o.Str("from_version"), o.Str("to_version"), mode, status, msg)
+			if herr != nil {
+				// FIX-29: bản Python xoá file kết quả trước khi ghi Lịch sử. Ghi lỗi thì kết quả mất hẳn.
+				_ = os.Rename(claimed, res)
+				return
+			}
 		}
 		if c.Attach != nil {
 			_ = c.Attach(container, before, o.Str("log"))
 		}
+		_ = os.Remove(claimed)
 		if c.RemoveFinished != nil {
 			c.RemoveFinished()
 		}

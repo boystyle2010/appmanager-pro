@@ -34,6 +34,13 @@ func TestEditComposeAddsVolume(t *testing.T) {
 	if job.Str("compose_original") == "" || strings.Contains(job.Str("compose_original"), "/data:/data") {
 		t.Fatal("original should be the file before the edit")
 	}
+	saved, err := os.ReadFile(JobPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), "image: old") || strings.Contains(string(saved), "/data:/data") {
+		t.Fatalf("job file lost the pre-edit compose: %s", saved)
+	}
 }
 
 func TestWindow(t *testing.T) {
@@ -102,7 +109,7 @@ func TestTriggerJobJSONAndSpec(t *testing.T) {
 	for i, kv := range o {
 		keys[i] = kv.Key
 	}
-	wantKeys := "container,service,compose_path,compose_original,old_image_id,image_ref,mode,history_mode,title,from_version,to_version,window,prune_old_image,started,run_image_ref,db_backup,db_name"
+	wantKeys := "container,service,compose_project,compose_path,compose_original,old_image_id,image_ref,mode,history_mode,title,from_version,to_version,window,prune_old_image,started,run_image_ref,db_backup,db_name"
 	if strings.Join(keys, ",") != wantKeys {
 		t.Fatalf("keys %s", strings.Join(keys, ","))
 	}
@@ -210,12 +217,12 @@ func TestCollectOnceAndUnlinkBeforeHistory(t *testing.T) {
 	c := &Collector{
 		DataDir: dir,
 		History: func(container, title, from, to, mode, status, message string) (int64, error) {
-			if _, err := os.Stat(ResultPath(dir)); !os.IsNotExist(err) {
-				t.Fatal("result file still present during history")
-			}
 			matches, _ := filepath.Glob(ResultPath(dir) + ".*")
-			if len(matches) != 0 {
-				t.Fatalf("claimed file left: %v", matches)
+			if len(matches) != 1 {
+				t.Fatalf("claimed file should stay until history succeeds: %v", matches)
+			}
+			if _, err := os.Stat(ResultPath(dir)); !os.IsNotExist(err) {
+				t.Fatal("result path should already be renamed")
 			}
 			if container != "c" || status != "success" || message != "Updated" || from != "1" {
 				t.Fatalf("%s %s %s %s", container, status, message, from)
@@ -427,7 +434,7 @@ func TestHelperDigestNotRetagged(t *testing.T) {
 	_ = w.RunJob()
 }
 
-func TestHelperWindowZeroIs120(t *testing.T) {
+func TestHelperWindowZeroStaysZero(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("Y\n"), 0o644)
 	writeJob(t, dir, composeJob(dir, "recreate", 0))
@@ -438,7 +445,7 @@ func TestHelperWindowZeroIs120(t *testing.T) {
 		got = window
 		return true, "Web UI answers"
 	}
-	if w.RunJob() != 0 || got != 120 {
+	if w.RunJob() != 0 || got != 0 {
 		t.Fatalf("exit/window %d", got)
 	}
 }
@@ -607,5 +614,134 @@ func TestWaitHealthyNeedsThreeProbes(t *testing.T) {
 	})
 	if ok || reason != "Healthcheck reports unhealthy" {
 		t.Fatalf("%v %s", ok, reason)
+	}
+}
+
+func TestCollectHistoryFailRestoresResult(t *testing.T) {
+	dir := t.TempDir()
+	body := `{"container":"c","status":"success","message":"Updated"}`
+	os.WriteFile(ResultPath(dir), []byte(body), 0o644)
+	n := 0
+	c := &Collector{DataDir: dir, History: func(string, string, string, string, string, string, string) (int64, error) {
+		n++
+		if n == 1 {
+			return 0, fmt.Errorf("db busy")
+		}
+		return 1, nil
+	}}
+	c.Collect()
+	if _, err := os.Stat(ResultPath(dir)); err != nil {
+		t.Fatal("result was dropped after a failed history write")
+	}
+	c.Collect()
+	if n != 2 {
+		t.Fatalf("retries %d", n)
+	}
+	if _, err := os.Stat(ResultPath(dir)); !os.IsNotExist(err) {
+		t.Fatal("result left after success")
+	}
+}
+
+func TestTriggerRefusesLiveJobAndAbandonsDead(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(dir, 0o755)
+	writeJob(t, dir, jsonx.Ordered{{Key: "container", Val: "app"}, {Key: "title", Val: "T"}, {Key: "started", Val: int(time.Now().Unix())}})
+	err := Trigger(context.Background(), Request{
+		DataDir: dir, Now: time.Now(),
+		Mounts:  []Mount{{Type: "bind", Source: "/h", Destination: dir}},
+		Running: func() bool { return true },
+		Run:     func(context.Context, Spec) error { t.Fatal("ran"); return nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Fatal(err)
+	}
+	if _, statErr := os.Stat(JobPath(dir)); statErr != nil {
+		t.Fatal("live job was removed")
+	}
+	abandoned := ""
+	err = Trigger(context.Background(), Request{
+		DataDir: dir, Now: time.Now(),
+		Mounts:  []Mount{{Type: "bind", Source: "/h", Destination: dir}},
+		Running: func() bool { return false },
+		OnAbandon: func(container, title, _, _, _ string) error {
+			abandoned = container + "/" + title
+			return nil
+		},
+		Run: func(context.Context, Spec) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if abandoned != "app/T" {
+		t.Fatal(abandoned)
+	}
+}
+
+func TestHelperRetagFailUnchangedDoesNotUp(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("OLD\n"), 0o644)
+	writeJob(t, dir, composeJob(dir, "update", 30))
+	ups := 0
+	w := baseWorld(dir)
+	w.Run = func(cmd []string, _ string) int {
+		if strings.Contains(strings.Join(cmd, " "), " up ") {
+			ups++
+		}
+		return 0
+	}
+	w.Healthy = func(string, int) (bool, string) { return false, "bad" }
+	w.Tag = func(string, string, string) error { return fmt.Errorf("denied") }
+	if w.RunJob() != 1 {
+		t.Fatal("exit")
+	}
+	if ups != 1 {
+		t.Fatalf("second up ran, ups=%d", ups)
+	}
+	msg := resultOf(t, dir).Str("message")
+	if resultOf(t, dir).Str("status") != "failed" || !strings.Contains(msg, "Cannot restore previous image") {
+		t.Fatal(resultOf(t, dir).Str("status"), msg)
+	}
+}
+
+func TestHelperDigestUnchangedDoesNotUp(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("OLD\n"), 0o644)
+	job := composeJob(dir, "recreate", 30)
+	job = job.Set("image_ref", "ghcr.io/x/app@sha256:dead")
+	writeJob(t, dir, job)
+	ups := 0
+	w := baseWorld(dir)
+	w.Run = func(cmd []string, _ string) int {
+		if strings.Contains(strings.Join(cmd, " "), " up ") {
+			ups++
+		}
+		return 0
+	}
+	w.Healthy = func(string, int) (bool, string) { return false, "bad" }
+	w.Tag = func(string, string, string) error { t.Fatal("digest tagged"); return nil }
+	if w.RunJob() != 1 || ups != 1 {
+		t.Fatalf("ups %d", ups)
+	}
+	if !strings.Contains(resultOf(t, dir).Str("message"), "pinned by digest") {
+		t.Fatal(resultOf(t, dir).Str("message"))
+	}
+}
+
+func TestHelperComposeProjectFlag(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("Y\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "stack.env"), []byte("A=1\n"), 0o644)
+	job := composeJob(dir, "update", 30)
+	job = job.Set("compose_project", "portainer")
+	writeJob(t, dir, job)
+	var cmd string
+	w := baseWorld(dir)
+	w.Run = func(c []string, _ string) int {
+		cmd = strings.Join(c, " ")
+		return 1
+	}
+	w.RunJob()
+	if !strings.Contains(cmd, "-p portainer") || !strings.Contains(cmd, "--env-file "+filepath.Join(dir, "stack.env")) {
+		t.Fatal(cmd)
 	}
 }

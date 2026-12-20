@@ -522,6 +522,16 @@ func (a *Applier) listBackups(name string) []any {
 	return out
 }
 
+// ListBackups = list_backups() cho GET /compose.
+func ListBackups(dataDir, name string) []any {
+	return (&Applier{DataDir: dataDir}).listBackups(name)
+}
+
+// SaveComposeCopy = _create_backup() khi gộp file compose trùng.
+func SaveComposeCopy(dataDir, name, content string) {
+	(&Applier{DataDir: dataDir}).backup(name, content)
+}
+
 // ReadBackup = rollback_compose đọc file (chặn path traversal). Lỗi = "Backup file not found".
 func ReadBackup(dataDir, name, filename string) (string, error) {
 	dir := filepath.Join(dataDir, "backups", safeName(name))

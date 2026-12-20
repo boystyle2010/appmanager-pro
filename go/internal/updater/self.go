@@ -44,6 +44,14 @@ func (u *Service) launchSelf(ctx context.Context, r selfupdate.Request) error {
 		}
 		return u.Docker.RemoveContainer(ctx, selfupdate.HelperName)
 	}
+	r.Running = func() bool { return u.helperAlive(ctx) }
+	r.OnAbandon = func(container, title, from, to, mode string) error {
+		if u.DB == nil {
+			return nil
+		}
+		return u.DB.AddUpdateHistory(container, title, from, to, mode, "failed",
+			"Self-update was replaced before the helper reported a result")
+	}
 	r.Run = func(ctx context.Context, spec selfupdate.Spec) error {
 		if u.Docker == nil {
 			return fmt.Errorf("docker is not connected")
@@ -73,11 +81,11 @@ func (u *Service) TriggerRecreate(ctx context.Context, name, composePath, histor
 	if title == "" {
 		title = "AppManager Pro"
 	}
-	imageID, imageRef, service := selfIDs(attrs)
+	imageID, imageRef, service, project := selfIDs(attrs)
 	return u.launchSelf(ctx, selfupdate.Request{
 		ComposePath: composePath, Mode: "recreate", Title: title, From: from, To: to,
 		HistoryMode: historyMode, ComposeOriginal: original, OwnName: name, OwnImageID: imageID,
-		ImageRef: imageRef, Service: service, Mounts: selfMounts(attrs), Extra: extra,
+		ImageRef: imageRef, Service: service, ComposeProject: project, Mounts: selfMounts(attrs), Extra: extra,
 	})
 }
 
@@ -96,7 +104,7 @@ func (u *Service) TriggerRunEdit(ctx context.Context, name, yamlText, from, to s
 	if err := guardSelfMounts(built, u.DataDir); err != nil {
 		return err
 	}
-	imageID, ref, service := selfIDs(attrs)
+	imageID, ref, service, project := selfIDs(attrs)
 	extra := jsonx.Ordered{
 		{Key: "run_body", Val: built.Body},
 		{Key: "run_extra_networks", Val: built.ExtraNetworks},
@@ -104,7 +112,8 @@ func (u *Service) TriggerRunEdit(ctx context.Context, name, yamlText, from, to s
 	}
 	return u.launchSelf(ctx, selfupdate.Request{
 		Mode: "recreate", Title: "AppManager Pro", From: from, To: to, HistoryMode: "manual",
-		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, Mounts: selfMounts(attrs), Extra: extra,
+		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, ComposeProject: project,
+		Mounts: selfMounts(attrs), Extra: extra,
 	})
 }
 
@@ -119,11 +128,11 @@ func (u *Service) histBefore(container, title, from, to, mode, status, message s
 func (u *Service) selfCompose(ctx context.Context, name, title, fromVer, targetVer, mode, composePath, pre, rollback string, attrs docker.Obj, log func(string)) jsonx.Ordered {
 	log(fmt.Sprintf("==> Detected self-update for %s.\n", title))
 	log("==> Launching detached helper container to pull & recreate...\n")
-	imageID, imageRef, service := selfIDs(attrs)
+	imageID, imageRef, service, project := selfIDs(attrs)
 	err := u.launchSelf(ctx, selfupdate.Request{
 		ComposePath: composePath, Mode: "update", Title: title, From: fromVer, To: targetVer, HistoryMode: mode,
 		ComposeOriginal: &rollback, OwnName: name, OwnImageID: imageID, ImageRef: imageRef, Service: service,
-		Mounts: selfMounts(attrs),
+		ComposeProject: project, Mounts: selfMounts(attrs),
 	})
 	if err != nil {
 		_ = pyx.WriteText(composePath, pre)
@@ -171,7 +180,7 @@ func (u *Service) selfRun(ctx context.Context, name string, app *apps.App, mode,
 		u.history(name, app.Str("title"), app.Str("version"), toVer, mode, "failed", pyx.Cut(err.Error(), 300))
 		return fail(err.Error())
 	}
-	imageID, ref, service := selfIDs(attrs)
+	imageID, ref, service, project := selfIDs(attrs)
 	if ref == "" {
 		ref = app.Str("image")
 	}
@@ -182,7 +191,8 @@ func (u *Service) selfRun(ctx context.Context, name string, app *apps.App, mode,
 	}
 	err := u.launchSelf(ctx, selfupdate.Request{
 		Mode: "update", Title: "AppManager Pro", From: app.Str("version"), To: toVer, HistoryMode: mode,
-		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, Mounts: selfMounts(attrs), Extra: extra,
+		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, ComposeProject: project,
+		Mounts: selfMounts(attrs), Extra: extra,
 	})
 	if err != nil {
 		log("[ERROR] Self-update failed: " + err.Error() + "\n")
@@ -233,11 +243,12 @@ func selfMounts(attrs docker.Obj) []selfupdate.Mount {
 	return out
 }
 
-func selfIDs(attrs docker.Obj) (imageID, imageRef, service string) {
+func selfIDs(attrs docker.Obj) (imageID, imageRef, service, project string) {
 	imageID = strOf(attrs["Image"])
 	cfg, _ := attrs["Config"].(map[string]any)
 	imageRef = strOf(cfg["Image"])
 	labels, _ := cfg["Labels"].(map[string]any)
 	service = strOf(labels["com.docker.compose.service"])
-	return imageID, imageRef, service
+	project = strOf(labels["com.docker.compose.project"])
+	return imageID, imageRef, service, project
 }

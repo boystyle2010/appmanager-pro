@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,12 @@ type Request struct {
 	Now                                                      time.Time
 	// Extra được trải vào cuối job (run_body, run_extra_networks, run_image_ref).
 	Extra jsonx.Ordered
+	// ComposeProject = nhãn com.docker.compose.project. Rỗng = không thêm -p (FIX-34).
+	ComposeProject string
+	// Running: job hiện tại còn container phụ. nil + job còn non → coi như đang chạy (không ghi đè).
+	Running func() bool
+	// OnAbandon ghi Lịch sử khi helper đã chết mà job chưa hết 20 phút. nil = chỉ xoá job.
+	OnAbandon func(container, title, from, to, mode string) error
 	// Run tạo container phụ. Trả lỗi = chưa chạy được (không được báo thành công).
 	Run func(ctx context.Context, spec Spec) error
 	// BackupDB sao lưu sqlite. nil = bỏ qua (test). Lỗi = không ghi job.
@@ -68,6 +75,9 @@ func Trigger(ctx context.Context, r Request) error {
 	if r.Now.IsZero() {
 		r.Now = time.Now()
 	}
+	if err := refuseOrAbandon(r); err != nil {
+		return err
+	}
 	if r.RemoveHelper != nil {
 		_ = r.RemoveHelper(ctx)
 	}
@@ -106,6 +116,44 @@ func Trigger(ctx context.Context, r Request) error {
 	return nil
 }
 
+func refuseOrAbandon(r Request) error {
+	raw, err := os.ReadFile(JobPath(r.DataDir))
+	if err != nil {
+		return nil
+	}
+	var job map[string]any
+	if json.Unmarshal(raw, &job) != nil {
+		return nil
+	}
+	if r.Now.Unix()-int64(num(job["started"])) >= 20*60 {
+		return nil
+	}
+	// FIX-30: bấm lần hai trong 20 phút ghi đè job cũ, không có dòng Lịch sử.
+	if r.Running == nil || r.Running() {
+		return fmt.Errorf("A self-update is already running. Please wait for it to finish.")
+	}
+	container, _ := job["container"].(string)
+	title, _ := job["title"].(string)
+	from, _ := job["from_version"].(string)
+	to, _ := job["to_version"].(string)
+	mode, _ := job["history_mode"].(string)
+	if container == "" {
+		container = "appmanager-pro"
+	}
+	if title == "" {
+		title = "AppManager Pro"
+	}
+	if mode == "" {
+		mode = "manual"
+	}
+	if r.OnAbandon != nil {
+		if err := r.OnAbandon(container, title, from, to, mode); err != nil {
+			return err
+		}
+	}
+	return os.Remove(JobPath(r.DataDir))
+}
+
 func dataVolume(mounts []Mount, dataDir string) (host string, ok bool) {
 	for _, m := range mounts {
 		if m.Destination != dataDir {
@@ -129,6 +177,7 @@ func jobJSON(r Request, _ string) jsonx.Ordered {
 	o := jsonx.Ordered{
 		{Key: "container", Val: r.OwnName},
 		{Key: "service", Val: r.Service},
+		{Key: "compose_project", Val: r.ComposeProject},
 		{Key: "compose_path", Val: r.ComposePath},
 		{Key: "compose_original", Val: original},
 		{Key: "old_image_id", Val: r.OwnImageID},

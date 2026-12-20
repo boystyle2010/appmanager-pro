@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,10 @@ import (
 func (s *Server) composeRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/deploy/generate", s.apiDeployGenerate)
 	m.HandleFunc("POST /api/deploy/validate", s.apiDeployValidate)
+	m.HandleFunc("GET /api/apps/{container_name}/compose", s.apiGetCompose)
+	m.HandleFunc("POST /api/apps/{container_name}/compose/to-yaml", s.apiComposeToYAML)
+	m.HandleFunc("POST /api/apps/{container_name}/compose/to-ui", s.apiComposeToUI)
+	m.HandleFunc("POST /api/apps/{container_name}/compose/duplicates", s.apiComposeDuplicates)
 	m.HandleFunc("GET /api/apps/{container_name}/compose/apply-status", s.apiApplyStatus)
 	m.HandleFunc("POST /api/apps/{container_name}/compose/apply", s.apiApplyCompose)
 	m.HandleFunc("POST /api/apps/{container_name}/compose/validate", s.apiValidateCompose)
@@ -502,6 +507,174 @@ func (s *Server) apiConvert(w http.ResponseWriter, r *http.Request) {
 	}
 	res["log"] = log
 	writeJSON(w, 200, res)
+}
+
+func (s *Server) apiGetCompose(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	name := r.PathValue("container_name")
+	app, err := s.apps.ByName(r.Context(), name)
+	if err != nil {
+		errorJSON(w, 400, err.Error())
+		return
+	}
+	if app == nil {
+		errorJSON(w, 404, "Container not found")
+		return
+	}
+	if app.Str("manage") == "run" {
+		attrs, err := s.docker.InspectContainer(r.Context(), name)
+		if err != nil {
+			errorJSON(w, 400, err.Error())
+			return
+		}
+		imgCfg := map[string]any{}
+		if img, err := s.docker.InspectImage(r.Context(), docker.S(attrs, "Image")); err == nil {
+			imgCfg = docker.M(img, "Config")
+		}
+		gen, err := compose.GenerateCompose(docker.Name(attrs), attrs, imgCfg, s.cfg.AppDataDir)
+		if err != nil {
+			errorJSON(w, 400, err.Error())
+			return
+		}
+		yamlText, _ := gen["yaml"].(string)
+		ui, err := compose.ParseYAMLToUI(yamlText, "")
+		if err != nil {
+			errorJSON(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, jsonx.Ordered{
+			{Key: "app", Val: app.Ordered}, {Key: "compose_path", Val: ""}, {Key: "run_mode", Val: true},
+			{Key: "raw_yaml", Val: yamlText}, {Key: "ui", Val: ui}, {Key: "backups", Val: []any{}},
+			{Key: "other_compose_files", Val: []any{}}, {Key: "skipped_compose_files", Val: []any{}},
+		})
+		return
+	}
+	path := app.Str("compose_path")
+	st, sterr := os.Stat(path)
+	if path == "" || sterr != nil || st.IsDir() {
+		errorJSON(w, 404, "No docker-compose.yml found for this container")
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		errorJSON(w, 400, err.Error())
+		return
+	}
+	pref := r.URL.Query().Get("service")
+	if pref == "" {
+		pref = app.Str("service")
+	}
+	ui, err := compose.ParseYAMLToUI(string(raw), pref)
+	if err != nil {
+		errorJSON(w, 400, err.Error())
+		return
+	}
+	names := []string{app.Str("project"), name, dirBase(path)}
+	get := func(k string) string { return s.db.GetSetting(k, "") }
+	visible := compose.VisibleDuplicates(name, path, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir, get)
+	var skipped []string
+	if len(visible) == 0 {
+		skipped = compose.FindOtherComposeFiles(path, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir)
+	}
+	writeJSON(w, 200, jsonx.Ordered{
+		{Key: "app", Val: app.Ordered}, {Key: "compose_path", Val: path}, {Key: "raw_yaml", Val: string(raw)},
+		{Key: "ui", Val: ui}, {Key: "backups", Val: compose.ListBackups(s.cfg.DataDir, name)},
+		{Key: "other_compose_files", Val: strSlice(visible)}, {Key: "skipped_compose_files", Val: strSlice(skipped)},
+	})
+}
+
+func (s *Server) apiComposeToYAML(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	b, ok := readBody(w, r, []fieldSpec{{name: "base_yaml", kind: kStr, required: true}, {name: "ui", kind: kODict, required: true}})
+	if !ok {
+		return
+	}
+	out, err := compose.MergeUIIntoYAML(b.str("base_yaml"), b["ui"])
+	if err != nil {
+		errorJSON(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, jsonx.Ordered{{Key: "ok", Val: true}, {Key: "raw_yaml", Val: out}})
+}
+
+func (s *Server) apiComposeToUI(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	b, ok := readBody(w, r, []fieldSpec{{name: "raw_yaml", kind: kStr, required: true}, {name: "selected_service", kind: kStr}})
+	if !ok {
+		return
+	}
+	ui, err := compose.ParseYAMLToUI(b.str("raw_yaml"), b.str("selected_service"))
+	if err != nil {
+		errorJSON(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, jsonx.Ordered{{Key: "ok", Val: true}, {Key: "ui", Val: ui}})
+}
+
+func (s *Server) apiComposeDuplicates(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	b, ok := readBody(w, r, []fieldSpec{{name: "action", kind: kStr, required: true}})
+	if !ok {
+		return
+	}
+	name := r.PathValue("container_name")
+	app, err := s.apps.ByName(r.Context(), name)
+	in := compose.DupInput{
+		Name: name, Action: b.str("action"), Found: err == nil && app != nil,
+		CasaDir: s.cfg.CasaOSAppsDir, AppDataDir: s.cfg.AppDataDir, DataDir: s.cfg.DataDir,
+		Get:      func(k string) string { return s.db.GetSetting(k, "") },
+		Set:      func(k, v string) { _ = s.db.SetSetting(k, v) },
+		Validate: compose.ValidateCompose,
+		GetGood:  s.snap.GetGood,
+		SaveGood: func(n, path, text string) {
+			t := text
+			s.snap.SaveGood(n, path, &t)
+		},
+		Backup: func(n, content string) { compose.SaveComposeCopy(s.cfg.DataDir, n, content) },
+	}
+	if app != nil {
+		in.Project = app.Str("project")
+		in.ComposePath = app.Str("compose_path")
+	}
+	if err == nil && app != nil && s.docker != nil {
+		p, perr := updater.ProbeContainer(r.Context(), s.docker, name)
+		in.Status, in.Health, in.Restarting, in.ProbeErr = p.Status, p.Health, p.Restarting, perr
+		if attrs, aerr := s.docker.InspectContainer(r.Context(), name); aerr == nil {
+			in.Attrs = attrs
+		}
+	} else if err != nil {
+		in.ProbeErr = err
+		in.Found = false
+	}
+	res := compose.ResolveDuplicates(in)
+	s.audit(r, user.Str("username"), "compose_dup_"+b.str("action"), name, res.Str("error"), truthy(res, "ok"))
+	if !truthy(res, "ok") {
+		errorJSON(w, 400, orStr(res.Str("error"), "Failed"))
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+func dirBase(path string) string { return filepath.Base(filepath.Dir(path)) }
+
+func strSlice(ss []string) []any {
+	if ss == nil {
+		return []any{}
+	}
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
 }
 
 func (s *Server) apiRunCommand(w http.ResponseWriter, r *http.Request) {
