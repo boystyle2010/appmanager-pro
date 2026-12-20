@@ -28,11 +28,13 @@ RUN go mod download
 COPY go/ ./
 ARG TARGETOS TARGETARCH
 ARG VERSION=0.0.0-dev
+ARG GIT_SHA=
+ARG BUILD_TIME=
 RUN set -eu; \
     arm=""; \
     if [ "$TARGETARCH" = "arm" ]; then arm=7; fi; \
     CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="$arm" \
-    go build -trimpath -ldflags "-s -w -X github.com/boystyle2010/appmanager-pro/go/internal/config.Version=${VERSION}" \
+    go build -trimpath -ldflags "-s -w -X github.com/boystyle2010/appmanager-pro/go/internal/config.Version=${VERSION} -X github.com/boystyle2010/appmanager-pro/go/internal/config.Commit=${GIT_SHA} -X github.com/boystyle2010/appmanager-pro/go/internal/config.Built=${BUILD_TIME}" \
       -o /out/amp ./cmd/amp
 
 FROM alpine:3.25.1

@@ -178,6 +178,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/tokens", s.apiTokensCreate)
 	m.HandleFunc("POST /api/tokens/delete", s.apiTokensDelete)
 	m.HandleFunc("GET /api/health", s.apiHealth)
+	m.HandleFunc("GET /api/about", s.apiAbout)
 	// Tài liệu API (docs_api.go)
 	m.HandleFunc("GET /openapi.json", s.openapiHandler)
 	m.HandleFunc("GET /docs", s.apiDocsPage)

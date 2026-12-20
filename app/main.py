@@ -1433,6 +1433,14 @@ async def api_health(request: Request):
     return out
 
 
+@app.get("/api/about", include_in_schema=False)
+async def api_about(_: str = Depends(require_user)):
+    """Trang Giới thiệu. Không đưa vào OpenAPI (ảnh chụp /openapi.json không đổi)."""
+    from app.core.about_info import collect
+
+    return await asyncio.to_thread(collect)
+
+
 @app.post("/api/apps/{container_name}/update", status_code=202)
 async def api_update_job(container_name: str, request: Request, payload: Optional[UpdateJobPayload] = None,
                          user: str = Depends(require_user)):

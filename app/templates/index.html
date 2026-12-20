@@ -3962,6 +3962,27 @@
               </div>
             </div>
 
+            <p class="px-1 text-[11px] font-semibold tracking-[0.14em] text-subtle uppercase" x-text="t('aboutSoftware')"></p>
+            <div class="ios-group text-[13px]">
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutVersion')"></span><span class="font-medium text-right truncate" x-text="about.version || version || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutBuild')"></span><span class="font-mono-code text-right truncate" x-text="about.build || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutBuilt')"></span><span class="font-mono-code text-right truncate" x-text="about.built || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutImage')"></span><span class="font-mono-code text-[11px] text-right break-all" x-text="about.image || selfApp?.image || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="aboutRuntimeLabel()"></span><span class="font-medium text-right truncate" x-text="about.runtime_version ? (about.runtime === 'go' ? 'Go ' : 'Python ') + about.runtime_version : '—'"></span></div>
+            </div>
+
+            <p class="px-1 text-[11px] font-semibold tracking-[0.14em] text-subtle uppercase" x-text="t('aboutServer')"></p>
+            <div class="ios-group text-[13px]">
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutHost')"></span><span class="font-mono-code text-right truncate" x-text="about.hostname || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutPlatform')"></span><span class="font-medium text-right truncate" x-text="about.os ? `${about.os} / ${about.arch}` : '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutKernel')"></span><span class="font-mono-code text-[11px] text-right truncate" x-text="about.kernel || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutCpus')"></span><span class="font-medium text-right" x-text="about.cpus ? t('aboutCpuCores').replace('{n}', about.cpus) : '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutDocker')"></span><span class="font-medium text-right" :class="about.docker ? 'text-emerald-400' : 'text-rose-400'" x-text="about.docker ? t('aboutDockerOn') : t('aboutDockerOff')"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutLan')"></span><span class="font-mono-code text-right truncate" x-text="about.lan_ip || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutUptimeHost')"></span><span class="font-medium text-right" x-text="aboutDur(about.host_seconds)"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutUptimeApp')"></span><span class="font-medium text-right" x-text="aboutDur(about.app_seconds)"></span></div>
+            </div>
+
             <div class="ios-group text-xs font-semibold">
               <a href="https://github.com/boystyle2010/appmanager-pro" target="_blank" rel="noopener" class="ios-row">
                 <span class="flex items-center gap-3 min-w-0">
@@ -4025,7 +4046,7 @@
               </div>
             </div>
 
-            <p class="text-center text-[10.5px] text-subtle leading-relaxed px-2" x-text="t('aboutCredits')"></p>
+            <p class="text-center text-[10.5px] text-subtle leading-relaxed px-2" x-text="aboutCreditsText()"></p>
           </div>
         </template>
       </div>

@@ -29,7 +29,12 @@ type Config struct {
 }
 
 // Version được gắn lúc build: -ldflags "-X github.com/boystyle2010/appmanager-pro/go/internal/config.Version=0.35.13".
-var Version = ""
+// Commit / Built là git sha ngắn và giờ dựng (trang Giới thiệu). Để trống khi chạy từ mã nguồn.
+var (
+	Version = ""
+	Commit  = ""
+	Built   = ""
+)
 
 var embedOriginRe = regexp.MustCompile(`^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$`)
 var appVersionRe = regexp.MustCompile(`(?m)^APP_VERSION\s*=\s*"([^"]+)"`)

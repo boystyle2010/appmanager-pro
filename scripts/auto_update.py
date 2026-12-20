@@ -489,13 +489,19 @@ def build_section(version: str, prev: str, changes: list[dict], others: list[str
     base = [c for c in changes if c["group"] == "base"]
     py = [c for c in changes if c["group"] == "python"]
     fe = [c for c in changes if c["group"] == "frontend"]
+    go_skip = {"Python vendor stage", "Go build image"}
+    go_img = [c for c in changes if c["group"] == "go" and c["name"] in {"Go", "Alpine", "Docker CLI", "Docker CLI (Go image)"}]
+    go_mod = [c for c in changes if c["group"] == "go" and c not in go_img and c["name"] not in go_skip]
     lines = [f"## {version}", "", f"*Released: {date}*", "", "### 📦 Component & Version Matrix", ""]
     lines.append(f"- **App Release:** Bumped from `v{prev}` ➡️ `v{version}`")
     lines.append("- **Supported Architectures:** `linux/amd64` (x86_64), `linux/arm64` (ARM64) & `linux/arm/v7` (ARMv7 32-bit) *(Multi-arch GHCR Image)*")
-    for b in base:
-        lines.append(f"- **{b['name']}:** {_fmt(b, b['id'] + ' ')}")
+    for b in base + go_img:
+        prefix = (b["id"] + " ") if b.get("id") and "/" not in b["id"] else ""
+        lines.append(f"- **{b['name']}:** {_fmt(b, prefix)}")
     if py:
         lines.append("- **Core Python Stack:** " + " • ".join(f"{c['name']} {_fmt(c)}" if c['old'] != c['new'] else f"`{c['name']} {c['new']}`" for c in py))
+    if go_mod:
+        lines.append("- **Core Go Stack:** " + " • ".join(f"{c['name']} {_fmt(c)}" if c['old'] != c['new'] else f"`{c['name']} {c['new']}`" for c in go_mod))
     if fe:
         lines.append("- **Frontend Libraries:** " + " • ".join(f"{c['name']} {_fmt(c)}" if c['old'] != c['new'] else f"`{c['name']} {c['new']}`" for c in fe))
     lines += ["", "### 🚀 What's Changed", ""]
@@ -604,6 +610,101 @@ def cmd_check(args) -> int:
     return 0
 
 
+BETA_NOTES = [
+    "The beta image runs the Go server. The stable `:latest` image stays on Python.",
+    "Same pages: update checks, release channels, the compose editor and automatic rollback.",
+    "The compose editor keeps the original YAML text when a value does not change.",
+    "The image is about 35 MB instead of about 97 MB (Alpine, a static binary, Docker CLI and Compose).",
+]
+
+
+def _pin(text: str, pattern: str) -> str:
+    m = re.search(pattern, text)
+    return m.group(1) if m else ""
+
+
+def current_go_stack() -> list[dict]:
+    """Phiên bản đang ghim trong go.mod, Dockerfile.go và thư viện giao diện. Không ghi file."""
+    changes: list[dict] = []
+    if GO_MOD.is_file():
+        text = GO_MOD.read_text(encoding="utf-8")
+        if m := re.search(r"(?m)^go (\d+\.\d+\.\d+)\s*$", text):
+            changes.append({"group": "go", "id": "go", "name": "Go", "old": m.group(1), "new": m.group(1)})
+        block = re.search(r"(?ms)^require \(\n(.*?)^\)", text)
+        if block:
+            for line in block.group(1).splitlines():
+                mm = re.match(r"^\t([^\s]+)\s+v(\d+\.\d+\.\d+)\s*$", line)
+                if not mm:
+                    continue
+                mod, ver = mm.group(1), mm.group(2)
+                changes.append({"group": "go", "id": mod, "name": GO_NAMES.get(mod, mod), "old": ver, "new": ver})
+    if DOCKERFILE_GO.is_file():
+        dock = DOCKERFILE_GO.read_text(encoding="utf-8")
+        for repo, suffix, label in (("alpine", "", "Alpine"), ("docker", "-cli", "Docker CLI")):
+            ver = _pin(dock, rf"{re.escape(repo)}:(\d+(?:\.\d+){{1,2}}){re.escape(suffix)}")
+            if ver:
+                changes.append({"group": "go", "id": repo, "name": label, "old": ver, "new": ver})
+        blob = dock
+    else:
+        blob = ""
+    if VENDOR.is_file():
+        blob += "\n" + VENDOR.read_text(encoding="utf-8")
+    for key, (name, rx) in NPM_LIBS.items():
+        if m := re.search(rx, blob):
+            changes.append({"group": "frontend", "id": key, "name": name, "old": m.group(1), "new": m.group(1)})
+    return changes
+
+
+def _baseline_versions() -> dict[str, str]:
+    """Phiên bản trên origin/main, để What's Changed ghi đúng thứ vừa nâng. Thiếu git thì bỏ qua."""
+    out: dict[str, str] = {}
+    for spec in ("origin/main:go/go.mod", "origin/main:Dockerfile.go", "origin/main:scripts/fetch_vendor.py"):
+        r = subprocess.run(["git", "show", spec], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            continue
+        text = r.stdout
+        if m := re.search(r"(?m)^go (\d+\.\d+\.\d+)\s*$", text):
+            out["Go"] = m.group(1)
+        for line in text.splitlines():
+            mm = re.match(r"^\t([^\s]+)\s+v(\d+\.\d+\.\d+)\s*$", line)
+            if mm:
+                out[GO_NAMES.get(mm.group(1), mm.group(1))] = mm.group(2)
+        for repo, suffix, label in (("alpine", "", "Alpine"), ("docker", "-cli", "Docker CLI")):
+            if ver := _pin(text, rf"{re.escape(repo)}:(\d+(?:\.\d+){{1,2}}){re.escape(suffix)}"):
+                out[label] = ver
+        for _key, (name, rx) in NPM_LIBS.items():
+            if m := re.search(rx, text):
+                out[name] = m.group(1)
+    return out
+
+
+def cmd_beta_notes(args) -> int:
+    """Ghi release/body.md cho kênh beta: ma trận thư viện Go đang ghim + What's Changed. Không sửa CHANGELOG.md."""
+    changes = current_go_stack()
+    base = _baseline_versions()
+    for c in changes:
+        old = base.get(c["name"])
+        if old and old != c["new"]:
+            c["old"] = old
+    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    section = build_section(args.version, args.prev, changes, BETA_NOTES + read_next_notes(), date)
+    block = (
+        "### 🔐 Package Integrity (GHCR Multi-Arch)\n\n"
+        f"- **Image:** `{args.image.split('/', 1)[-1]}:beta`\n"
+        f"- **Digest:** `{args.digest[:19]}…`\n"
+        f"- **Provenance:** ✅ Signed by GitHub · [View attestation](https://github.com/{args.repo}/attestations)\n"
+        + (f"- **Vulnerability Scan (Trivy):** {args.scan}\n" if args.scan else "")
+        + "\n"
+    )
+    if "### 🚀 What's Changed" in section:
+        section = section.replace("### 🚀 What's Changed", block + "### 🚀 What's Changed", 1)
+    body = re.sub(r"^## .*\n+", "", section, count=1).strip() + "\n"
+    OUT_DIR.mkdir(exist_ok=True)
+    (OUT_DIR / "body.md").write_text(body, encoding="utf-8")
+    print(body)
+    return 0
+
+
 def cmd_integrity(args) -> int:
     text = CHANGELOG.read_text(encoding="utf-8")
     m = re.search(rf"^## {re.escape(args.version)}\n(.*?)(?=^## |\Z)", text, re.S | re.M)
@@ -640,8 +741,19 @@ def main() -> int:
     p.add_argument("--version", required=True)
     p.add_argument("--repo", required=True)
     p.add_argument("--scan", default="")
+    b = sub.add_parser("beta-notes")
+    b.add_argument("--image", required=True)
+    b.add_argument("--digest", required=True)
+    b.add_argument("--version", required=True)
+    b.add_argument("--prev", required=True)
+    b.add_argument("--repo", required=True)
+    b.add_argument("--scan", default="")
     args = ap.parse_args()
-    return cmd_check(args) if args.cmd == "check" else cmd_integrity(args)
+    if args.cmd == "check":
+        return cmd_check(args)
+    if args.cmd == "beta-notes":
+        return cmd_beta_notes(args)
+    return cmd_integrity(args)
 
 
 if __name__ == "__main__":

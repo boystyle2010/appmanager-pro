@@ -69,6 +69,7 @@
         taskModal: { open: false, connected: false, data: null, ws: null },
         taskSort: 'cpu',
         settingsModal: { open: false, tab: 'home' },
+        about: {},
         settingsBase: null,
         // Giao diện theo thiết bị (localStorage amp_ui): xem trước ngay, Lưu / Huỷ ở thanh thay đổi
         ui: (() => { const d = { accent: 'sky', text: 'm', radius: 'soft', icons: 'tint', appIcon: 'default', blur: 40, opacity: 10, splash: true, zoom: false };
@@ -2752,7 +2753,27 @@
           else if (tab === 'config') this.loadConfigBackup();
           else if (tab === 'cache' && this.isAdmin()) this.loadCaches();
           else if (tab === 'vuln') this.loadVulns();
+          else if (tab === 'about') this.loadAbout();
         },
+        async loadAbout() {
+          try {
+            const res = await fetch('/api/about');
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            this.about = data;
+          } catch (err) { this.showToast(err.message); }
+        },
+        aboutDur(sec) {
+          sec = Math.max(0, Math.floor(Number(sec) || 0));
+          const d = Math.floor(sec / 86400);
+          const h = Math.floor((sec % 86400) / 3600);
+          const parts = [];
+          if (d) parts.push(`${d} ${this.t(d === 1 ? 'aboutDay' : 'aboutDays')}`);
+          if (h || !d) parts.push(`${h} ${this.t(h === 1 ? 'aboutHour' : 'aboutHours')}`);
+          return parts.join(' ');
+        },
+        aboutRuntimeLabel() { return this.t(this.about.runtime === 'python' ? 'aboutRuntimePy' : 'aboutRuntimeGo'); },
+        aboutCreditsText() { return this.t(this.about.runtime === 'go' ? 'aboutCreditsGo' : 'aboutCredits'); },
 
         // ---------------- Nhiều máy chủ (0.18) ----------------
         async loadServers(withStatus = false) {
