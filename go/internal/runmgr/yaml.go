@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // BodyFromYAML = body_from_yaml(): cấu hình tạo container từ YAML (đúng 1 service).

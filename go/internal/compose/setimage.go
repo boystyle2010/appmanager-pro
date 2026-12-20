@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // SetServiceImage = phần sửa của _set_compose_image (app_backup): đặt image của một service.
@@ -14,7 +14,7 @@ import (
 //
 // Khác bản Python (ruamel dump lại CẢ file → có thể đổi thụt lề danh sách / dấu ngoặc): bản Go chỉ thay đúng giá trị
 // image trên dòng của nó (giữ kiểu ngoặc cũ) hoặc thêm 1 dòng "image: …" cuối service; chỉ khi giá trị cũ là chuỗi
-// nhiều dòng / service dạng { … } mới dựng lại cả file bằng yaml.v3.
+// nhiều dòng / service dạng { … } mới dựng lại cả file bằng yaml.v4.
 func SetServiceImage(text, service, ref string) (string, bool) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil || len(doc.Content) == 0 {
@@ -193,7 +193,7 @@ func insertImage(lines []string, svc *yaml.Node, ref string) (string, bool) {
 	return strings.Join(out, ""), true
 }
 
-// remarshal: đường lùi — sửa cây rồi viết lại cả file bằng yaml.v3 (thụt lề 2).
+// remarshal: đường lùi — sửa cây rồi viết lại cả file bằng yaml.v4 (thụt lề 2, cùng dạng v3).
 func remarshal(doc *yaml.Node, svc, own *yaml.Node, ref string) (string, bool) {
 	val := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ref}
 	if own != nil { // khoá image của chính service trỏ sang giá trị mới (node cũ có thể có anchor dùng chỗ khác)

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // op thay một đoạn dòng [start, end) bằng repl. start == end là chèn vào trước dòng start.
@@ -531,7 +531,14 @@ func mergeSplice(base string, ui any) (string, bool, error) {
 	}
 	wantPorts := uiPorts(asList(uiField(sui, "ports")))
 	if !seqSame(collectPorts(portSeq), wantPorts) {
-		if patched, ok := patchScalarItems(lines, portSeq, wantPorts); ok {
+		if patched, ok := patchPorts(lines, portSeq, asList(uiField(sui, "ports"))); ok {
+			for _, o := range patched {
+				addOp(&ops, o)
+			}
+		} else if seqHasMap(portSeq) {
+			// Thêm / bớt mục dạng map: vá chữ sẽ làm mất host_ip, mode… Dump cả file (mergeByDump giữ các khoá thừa).
+			return "", true, nil
+		} else if patched, ok := patchScalarItems(lines, portSeq, wantPorts); ok {
 			for _, o := range patched {
 				addOp(&ops, o)
 			}
@@ -548,7 +555,13 @@ func mergeSplice(base string, ui any) (string, bool, error) {
 	}
 	wantVols := uiVols(asList(uiField(sui, "volumes")))
 	if !seqSame(collectVols(volSeq), wantVols) {
-		if patched, ok := patchScalarItems(lines, volSeq, wantVols); ok {
+		if patched, ok := patchVols(lines, volSeq, asList(uiField(sui, "volumes"))); ok {
+			for _, o := range patched {
+				addOp(&ops, o)
+			}
+		} else if seqHasMap(volSeq) {
+			return "", true, nil
+		} else if patched, ok := patchScalarItems(lines, volSeq, wantVols); ok {
 			for _, o := range patched {
 				addOp(&ops, o)
 			}
@@ -561,7 +574,11 @@ func mergeSplice(base string, ui any) (string, bool, error) {
 	for _, o := range envOps(lines, svc, yGet(svc, "environment"), uiEnvs(asList(uiField(sui, "environment")))) {
 		addOp(&ops, o)
 	}
-	for _, o := range casaOps(lines, root, ui) {
+	cops, dumpCasa := casaOps(lines, root, ui)
+	if dumpCasa {
+		return "", true, nil
+	}
+	for _, o := range cops {
 		addOp(&ops, o)
 	}
 	if len(ops) == 0 {
@@ -687,14 +704,152 @@ func replaceMapEnv(lines []string, svc, envNode *yaml.Node, wants []envWant) []o
 	return []op{{at, at, b.String()}}
 }
 
-func casaOps(lines []string, root *yaml.Node, ui any) []op {
+func patchPorts(lines []string, seq *yaml.Node, list []any) ([]op, bool) {
+	if seq == nil || seq.Kind != yaml.SequenceNode || seq.Style&yaml.FlowStyle != 0 {
+		return nil, false
+	}
+	var want []any
+	for _, p := range list {
+		if _, ok := portCanon(p); ok {
+			want = append(want, p)
+		}
+	}
+	if len(seq.Content) != len(want) {
+		return nil, false
+	}
+	var ops []op
+	for i, n := range seq.Content {
+		p := want[i]
+		canon, _ := portCanon(p)
+		c := strings.TrimSpace(strOf(uiField(p, "container")))
+		h := strings.TrimSpace(strOf(uiField(p, "host")))
+		proto := strings.ToLower(strings.TrimSpace(strOf(uiField(p, "protocol"))))
+		if proto == "" {
+			proto = "tcp"
+		}
+		switch n.Kind {
+		case yaml.ScalarNode:
+			if n.Value == canon || oneCanon(portCanon(parsePort(n))) == canon {
+				continue
+			}
+			one, ok := replaceScalarLine(lines, n, canon)
+			if !ok {
+				return nil, false
+			}
+			ops = append(ops, one...)
+		case yaml.MappingNode:
+			ops = append(ops, setScalar(lines, n, "target", c, true)...)
+			if h == "" {
+				if yGet(n, "published") != nil {
+					ops = append(ops, setScalar(lines, n, "published", "", false)...)
+				}
+			} else {
+				ops = append(ops, setScalar(lines, n, "published", h, true)...)
+			}
+			cur := yStr(n, "protocol")
+			if !(cur == "" && proto == "tcp") && !strings.EqualFold(cur, proto) {
+				ops = append(ops, setScalar(lines, n, "protocol", proto, true)...)
+			}
+		default:
+			return nil, false
+		}
+	}
+	return ops, true
+}
+
+func patchVols(lines []string, seq *yaml.Node, list []any) ([]op, bool) {
+	if seq == nil || seq.Kind != yaml.SequenceNode || seq.Style&yaml.FlowStyle != 0 {
+		return nil, false
+	}
+	var want []any
+	for _, v := range list {
+		if _, ok := volCanon(v); ok {
+			want = append(want, v)
+		}
+	}
+	if len(seq.Content) != len(want) {
+		return nil, false
+	}
+	var ops []op
+	for i, n := range seq.Content {
+		v := want[i]
+		canon, _ := volCanon(v)
+		switch n.Kind {
+		case yaml.ScalarNode:
+			if oneCanon(volCanon(parseVol(n))) == canon {
+				continue
+			}
+			one, ok := replaceScalarLine(lines, n, canon)
+			if !ok {
+				return nil, false
+			}
+			ops = append(ops, one...)
+		case yaml.MappingNode:
+			if strings.TrimSpace(strOf(uiField(v, "flags"))) != "" {
+				return nil, false
+			}
+			src := strings.TrimSpace(strOf(uiField(v, "source")))
+			dst := strings.TrimSpace(strOf(uiField(v, "target")))
+			ops = append(ops, setScalar(lines, n, "source", src, src != "")...)
+			ops = append(ops, setScalar(lines, n, "target", dst, true)...)
+			ro := truthAny(uiField(v, "read_only"))
+			if yBool(n, "read_only") != ro {
+				ops = append(ops, setScalar(lines, n, "read_only", "true", ro)...)
+			}
+		default:
+			return nil, false
+		}
+	}
+	return ops, true
+}
+
+func seqHasMap(seq *yaml.Node) bool {
+	if seq == nil {
+		return false
+	}
+	for _, n := range seq.Content {
+		if n.Kind == yaml.MappingNode {
+			return true
+		}
+	}
+	return false
+}
+
+func oneCanon(s string, ok bool) string {
+	if !ok {
+		return ""
+	}
+	return s
+}
+
+func replaceScalarLine(lines []string, n *yaml.Node, rendered string) ([]op, bool) {
+	if n.Line < 1 || n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || n.Anchor != "" {
+		return nil, false
+	}
+	tmp := append([]string{}, lines...)
+	out, ok := replaceValue(tmp, n, rendered)
+	if !ok {
+		return nil, false
+	}
+	nl := splitKeep(out)
+	li := n.Line - 1
+	if li < 0 || li >= len(nl) || li >= len(lines) {
+		return nil, false
+	}
+	if nl[li] == lines[li] {
+		return nil, true
+	}
+	return []op{{li, li + 1, nl[li]}}, true
+}
+
+func casaOps(lines []string, root *yaml.Node, ui any) ([]op, bool) {
 	cui, _ := uiField(ui, "casaos")
 	title := strings.TrimSpace(strOf(uiField(cui, "title")))
 	icon := strings.TrimSpace(strOf(uiField(cui, "icon")))
 	x := yMap(root, "x-casaos")
 	if x == nil {
 		if title == "" && icon == "" {
-			return nil
+			return nil, false
 		}
 		var b strings.Builder
 		b.WriteString("x-casaos:\n")
@@ -708,10 +863,13 @@ func casaOps(lines []string, root *yaml.Node, ui any) []op {
 			b.WriteString(scalarText(icon))
 			b.WriteString("\n")
 		}
-		return []op{{insertAt(lines, root), insertAt(lines, root), b.String()}}
+		return []op{{insertAt(lines, root), insertAt(lines, root), b.String()}}, false
 	}
 	if x.Style&yaml.FlowStyle != 0 {
-		return nil
+		if casaDirty(x, cui, title) {
+			return nil, true
+		}
+		return nil, false
 	}
 	var ops []op
 	if t := yGet(x, "title"); t != nil {
@@ -757,7 +915,34 @@ func casaOps(lines []string, root *yaml.Node, ui any) []op {
 		}
 		ops = append(ops, setScalar(lines, x, spec.key, val, true)...)
 	}
-	return ops
+	return ops, false
+}
+
+func casaDirty(x *yaml.Node, cui any, title string) bool {
+	if t := yGet(x, "title"); t != nil {
+		if title != "" && title != localized(t) {
+			return true
+		}
+	} else if title != "" {
+		return true
+	}
+	for _, spec := range []struct{ key, def string }{
+		{"icon", ""}, {"port_map", ""}, {"scheme", "http"}, {"index", "/"}, {"category", "Utilities"},
+	} {
+		raw, has := uiField(cui, spec.key)
+		if !has {
+			continue
+		}
+		val := strings.TrimSpace(strOf(raw, true))
+		if spec.key == "index" && val == "" {
+			val = "/"
+		}
+		_, same, _ := absentOr(yGet(x, spec.key), val, spec.def)
+		if !same {
+			return true
+		}
+	}
+	return false
 }
 
 func patchTitle(lines []string, title *yaml.Node, want string) []op {

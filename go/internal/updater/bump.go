@@ -9,7 +9,7 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/compose"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // bumpResult = _bump_compose_image_tag: đã đổi, image mới, đường dẫn .bak, câu lỗi.

@@ -8,7 +8,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/snapshot"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // VisibleDuplicates = visible_duplicate_files().

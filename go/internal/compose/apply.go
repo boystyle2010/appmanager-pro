@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const (

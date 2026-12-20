@@ -119,7 +119,8 @@ func TestEditComposeTextKeepsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(logs, "\n"), "==> Added volume /extra:/extra") || !strings.Contains(strings.Join(logs, "\n"), "==> Set environment PLAIN=false") {
+	joined := strings.Join(logs, "\n")
+	if !strings.Contains(joined, "==> Added volume /extra:/extra") || !strings.Contains(joined, "==> Set environment PLAIN=false") {
 		t.Fatal(logs)
 	}
 	if !strings.Contains(got, "/extra:/extra") || !strings.Contains(got, "PLAIN=false") {
@@ -127,6 +128,92 @@ func TestEditComposeTextKeepsTheRest(t *testing.T) {
 	}
 	if !strings.Contains(got, "# keep") || !strings.Contains(got, "# tail") || !strings.Contains(got, "image: \"nginx:1\"") || !strings.Contains(got, "/data:/data:ro,Z") || !strings.Contains(got, "\n      - DEBUG\n") {
 		t.Fatalf("rewrote too much\n%s", got)
+	}
+}
+
+func TestMergeLongPortKeepsExtraKeys(t *testing.T) {
+	const raw = "" +
+		"services:\n" +
+		"  web:\n" +
+		"    image: nginx\n" +
+		"    ports:\n" +
+		"      - target: 80\n" +
+		"        published: \"8080\"\n" +
+		"        protocol: tcp\n" +
+		"        host_ip: 127.0.0.1\n" +
+		"    volumes:\n" +
+		"      - type: bind\n" +
+		"        source: /data\n" +
+		"        target: /data\n" +
+		"        read_only: true\n" +
+		"# keep\n"
+	ui, err := ParseYAMLToUI(raw, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := MergeUIIntoYAML(raw, ui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same != raw {
+		t.Fatalf("round trip\n%s", same)
+	}
+	svc := mustGet(ui, "service").(jsonx.Ordered)
+	ports, _ := svc.Get("ports")
+	plist := ports.([]any)
+	p0 := plist[0].(jsonx.Ordered).Set("host", "90")
+	plist[0] = p0
+	vols, _ := svc.Get("volumes")
+	vlist := vols.([]any)
+	v0 := vlist[0].(jsonx.Ordered).Set("read_only", false)
+	vlist[0] = v0
+	svc = svc.Set("ports", plist).Set("volumes", vlist)
+	ui = ui.Set("service", svc)
+	got, err := MergeUIIntoYAML(raw, ui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"host_ip: 127.0.0.1", "type: bind", "source: /data", "# keep", "image: nginx"} {
+		if !strings.Contains(got, s) {
+			t.Fatalf("lost %q\n%s", s, got)
+		}
+	}
+	if !strings.Contains(got, "published: \"90\"") && !strings.Contains(got, "published: '90'") && !strings.Contains(got, "published: 90") {
+		t.Fatalf("published not updated\n%s", got)
+	}
+	if strings.Contains(got, "read_only") {
+		t.Fatalf("read_only should be removed\n%s", got)
+	}
+	if n := changedLines(raw, got); n != 3 {
+		t.Fatalf("changed %d lines, want 3 (published, dropped read_only, shifted tail)\n%s", n, got)
+	}
+}
+
+func TestMergeAddingLongPortKeepsHostIP(t *testing.T) {
+	const raw = "" +
+		"services:\n" +
+		"  web:\n" +
+		"    image: nginx\n" +
+		"    ports:\n" +
+		"      - target: 80\n" +
+		"        published: \"8080\"\n" +
+		"        host_ip: 127.0.0.1\n"
+	ui, err := ParseYAMLToUI(raw, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := mustGet(ui, "service").(jsonx.Ordered)
+	ports, _ := svc.Get("ports")
+	plist := append(ports.([]any), jsonx.Ordered{
+		{Key: "host", Val: "90"}, {Key: "container", Val: "81"}, {Key: "protocol", Val: "tcp"},
+	})
+	ui = ui.Set("service", svc.Set("ports", plist))
+	got, err := MergeUIIntoYAML(raw, ui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "host_ip") || !strings.Contains(got, "127.0.0.1") || !strings.Contains(got, "81") {
+		t.Fatalf("lost long-form fields\n%s", got)
 	}
 }
 

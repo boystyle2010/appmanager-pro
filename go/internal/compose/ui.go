@@ -7,7 +7,7 @@ import (
 	"unicode"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 var secretWords = []string{"PASS", "SECRET", "TOKEN", "API_KEY", "APIKEY", "AUTH_KEY", "PRIVATE_KEY"}
@@ -103,7 +103,7 @@ func ParseYAMLToUI(raw, preferred string) (jsonx.Ordered, error) {
 
 // MergeUIIntoYAML = merge_ui_into_yaml().
 // File dạng khối: chỉ vá đúng khoá vừa đổi (FIX-35). Khứ hồi form không đổi một byte (C-yaml-02).
-// Service viết một dòng `{…}` thì yaml.v3 không có chỗ để vá — dump cả file (ALLOWED_DIFF).
+// Service viết một dòng `{…}` thì không có chỗ để vá — dump cả file (ALLOWED_DIFF).
 func MergeUIIntoYAML(base string, ui any) (string, error) {
 	out, dumped, err := mergeSplice(base, ui)
 	if err != nil || !dumped {

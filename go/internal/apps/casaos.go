@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Meta = thông tin app CasaOS (load_casaos_metadata): đọc từ <CASAOS_APPS_DIR>/<app>/docker-compose.yml (khối x-casaos).
