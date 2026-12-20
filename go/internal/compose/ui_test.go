@@ -49,8 +49,8 @@ func TestParseAndMergeUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(merged, "nginx:1") || !strings.Contains(merged, "# keep") {
-		t.Fatalf("lost comment or image:\n%s", merged)
+	if merged != raw {
+		t.Fatalf("round trip changed the file:\n%s", merged)
 	}
 	ui2 := jsonx.Ordered{
 		{Key: "selected_service", Val: "web"},

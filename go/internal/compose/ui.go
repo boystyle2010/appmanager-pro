@@ -101,8 +101,19 @@ func ParseYAMLToUI(raw, preferred string) (jsonx.Ordered, error) {
 	}, nil
 }
 
-// MergeUIIntoYAML = merge_ui_into_yaml(). Byte không khớp ruamel (ALLOWED_DIFF); dữ liệu thì khớp.
+// MergeUIIntoYAML = merge_ui_into_yaml().
+// File dạng khối: chỉ vá đúng khoá vừa đổi (FIX-35). Khứ hồi form không đổi một byte (C-yaml-02).
+// Service viết một dòng `{…}` thì yaml.v3 không có chỗ để vá — dump cả file (ALLOWED_DIFF).
 func MergeUIIntoYAML(base string, ui any) (string, error) {
+	out, dumped, err := mergeSplice(base, ui)
+	if err != nil || !dumped {
+		return out, err
+	}
+	return mergeByDump(base, ui)
+}
+
+// mergeByDump là đường cũ: sửa cây rồi viết lại cả file. Chỉ khi mergeSplice không vá được.
+func mergeByDump(base string, ui any) (string, error) {
 	doc, root, err := loadDoc(base)
 	if err != nil {
 		return "", err
@@ -129,7 +140,9 @@ func MergeUIIntoYAML(base string, ui any) (string, error) {
 		ySet(svc, "image", yScalar(img))
 	}
 	setOrDel(svc, "container_name", strings.TrimSpace(strOf(uiField(sui, "container_name"))))
-	setOrDel(svc, "restart", strings.TrimSpace(strOf(uiField(sui, "restart"))))
+	if r := strings.TrimSpace(strOf(uiField(sui, "restart"))); yGet(svc, "restart") != nil || (r != "" && r != "unless-stopped") {
+		setOrDel(svc, "restart", r)
+	}
 	setOrDel(svc, "network_mode", strings.TrimSpace(strOf(uiField(sui, "network_mode"))))
 	if truthAny(uiField(sui, "privileged")) {
 		ySet(svc, "privileged", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
@@ -216,8 +229,8 @@ func MergeUIIntoYAML(base string, ui any) (string, error) {
 			if src != "" {
 				s = src + ":" + dst
 			}
-			if ro {
-				s += ":ro"
+			if mode := joinFlags(strOf(uiField(v, "flags")), ro); mode != "" {
+				s += ":" + mode
 			}
 			cleanV = append(cleanV, yScalar(s))
 		}
@@ -249,7 +262,11 @@ func MergeUIIntoYAML(base string, ui any) (string, error) {
 			if k == "" {
 				continue
 			}
-			seq.Content = append(seq.Content, yScalar(k+"="+envVal(e)))
+			item := k + "=" + envVal(e)
+			if truthAny(uiField(e, "from_host")) && envVal(e) == "" && !truthAny(uiField(e, "is_bool")) {
+				item = k
+			}
+			seq.Content = append(seq.Content, yScalar(item))
 		}
 		if len(seq.Content) > 0 {
 			ySet(svc, "environment", seq)
@@ -266,8 +283,18 @@ func MergeUIIntoYAML(base string, ui any) (string, error) {
 		}
 		if title := strings.TrimSpace(strOf(uiField(cui, "title"))); title != "" {
 			if cur := yGet(x, "title"); cur != nil && cur.Kind == yaml.MappingNode {
-				ySet(cur, "en_US", yScalar(title))
-			} else {
+				lang := "en_US"
+				if yGet(cur, "en_US") == nil {
+					if yGet(cur, "en_us") != nil {
+						lang = "en_us"
+					} else if len(cur.Content) >= 2 {
+						lang = cur.Content[0].Value
+					}
+				}
+				if localized(cur) != title {
+					ySet(cur, lang, yScalar(title))
+				}
+			} else if cur == nil || cur.Kind != yaml.ScalarNode || cur.Value != title {
 				m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 				ySet(m, "en_US", yScalar(title))
 				ySet(x, "title", m)
@@ -281,7 +308,7 @@ func MergeUIIntoYAML(base string, ui any) (string, error) {
 				}
 			}
 		}
-		if sch := strings.TrimSpace(strOf(uiField(cui, "scheme"))); sch != "" {
+		if sch := strings.TrimSpace(strOf(uiField(cui, "scheme"))); sch != "" && (yGet(x, "scheme") != nil || sch != "http") {
 			ySet(x, "scheme", yScalar(sch))
 		}
 		if _, ok := uiField(cui, "index"); ok {
@@ -289,9 +316,11 @@ func MergeUIIntoYAML(base string, ui any) (string, error) {
 			if idx == "" {
 				idx = "/"
 			}
-			ySet(x, "index", yScalar(idx))
+			if yGet(x, "index") != nil || idx != "/" {
+				ySet(x, "index", yScalar(idx))
+			}
 		}
-		if cat := strings.TrimSpace(strOf(uiField(cui, "category"))); cat != "" {
+		if cat := strings.TrimSpace(strOf(uiField(cui, "category"))); cat != "" && (yGet(x, "category") != nil || cat != "Utilities") {
 			ySet(x, "category", yScalar(cat))
 		}
 	}
@@ -472,11 +501,15 @@ func parsePort(n *yaml.Node) jsonx.Ordered {
 
 func parseVol(n *yaml.Node) jsonx.Ordered {
 	if n.Kind == yaml.MappingNode {
-		return jsonx.Ordered{{Key: "source", Val: yStr(n, "source")}, {Key: "target", Val: yStr(n, "target")}, {Key: "read_only", Val: yBool(n, "read_only")}}
+		return jsonx.Ordered{
+			{Key: "source", Val: yStr(n, "source")}, {Key: "target", Val: yStr(n, "target")},
+			{Key: "read_only", Val: yBool(n, "read_only")}, {Key: "flags", Val: ""},
+		}
 	}
 	s := strings.TrimSpace(n.Value)
 	parts := strings.Split(s, ":")
-	src, dst, ro := "", "", false
+	src, dst, flags := "", "", ""
+	ro := false
 	switch len(parts) {
 	case 1:
 		dst = parts[0]
@@ -484,13 +517,20 @@ func parseVol(n *yaml.Node) jsonx.Ordered {
 		src, dst = parts[0], parts[1]
 	default:
 		src, dst = parts[0], parts[1]
-		ro = strings.Contains(strings.ToLower(parts[2]), "ro")
+		flags, ro = splitVolFlags(strings.Join(parts[2:], ":"))
 	}
-	return jsonx.Ordered{{Key: "source", Val: src}, {Key: "target", Val: dst}, {Key: "read_only", Val: ro}}
+	return jsonx.Ordered{
+		{Key: "source", Val: src}, {Key: "target", Val: dst},
+		{Key: "read_only", Val: ro}, {Key: "flags", Val: flags},
+	}
 }
 
 func parseEnv(n *yaml.Node, desc map[string]string) []any {
-	var pairs [][2]string
+	type pair struct {
+		k, v     string
+		fromHost bool
+	}
+	var pairs []pair
 	if n == nil {
 		return []any{}
 	}
@@ -500,34 +540,51 @@ func parseEnv(n *yaml.Node, desc map[string]string) []any {
 			if n.Content[i+1].Tag != "!!null" {
 				v = n.Content[i+1].Value
 			}
-			pairs = append(pairs, [2]string{n.Content[i].Value, v})
+			pairs = append(pairs, pair{n.Content[i].Value, v, false})
 		}
 	} else if n.Kind == yaml.SequenceNode {
 		for _, e := range n.Content {
 			s := e.Value
 			if i := strings.Index(s, "="); i >= 0 {
-				pairs = append(pairs, [2]string{strings.TrimSpace(s[:i]), s[i+1:]})
+				pairs = append(pairs, pair{strings.TrimSpace(s[:i]), s[i+1:], false})
 			} else {
-				pairs = append(pairs, [2]string{strings.TrimSpace(s), ""})
+				pairs = append(pairs, pair{strings.TrimSpace(s), "", true})
 			}
 		}
 	}
 	out := []any{}
 	for _, p := range pairs {
-		if p[0] == "" {
+		if p.k == "" {
 			continue
 		}
-		low := strings.ToLower(strings.TrimSpace(p[1]))
-		isBool := low == "true" || low == "false"
-		ku := strings.ToUpper(p[0])
-		secret := !isBool && hasSecret(ku)
+		low := strings.ToLower(strings.TrimSpace(p.v))
+		// FIX-38: khoá mật có giá trị đúng chữ true/false vẫn là mật khẩu, không thành ô tick.
+		secret := hasSecret(strings.ToUpper(p.k))
+		isBool := !secret && (low == "true" || low == "false")
 		out = append(out, jsonx.Ordered{
-			{Key: "key", Val: p[0]}, {Key: "value", Val: p[1]}, {Key: "is_bool", Val: isBool},
-			{Key: "bool_val", Val: low == "true"}, {Key: "is_secret", Val: secret},
-			{Key: "reveal", Val: false}, {Key: "description", Val: desc[p[0]]},
+			{Key: "key", Val: p.k}, {Key: "value", Val: p.v}, {Key: "from_host", Val: p.fromHost},
+			{Key: "is_bool", Val: isBool}, {Key: "bool_val", Val: low == "true"},
+			{Key: "is_secret", Val: secret}, {Key: "reveal", Val: false}, {Key: "description", Val: desc[p.k]},
 		})
 	}
 	return out
+}
+
+// splitVolFlags tách cờ sau destination. "ro" (đúng một token) là read-only; Z, z, cached, rw… giữ nguyên (FIX-37).
+func splitVolFlags(mode string) (flags string, ro bool) {
+	var keep []string
+	for _, t := range strings.Split(mode, ",") {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if strings.EqualFold(t, "ro") {
+			ro = true
+			continue
+		}
+		keep = append(keep, t)
+	}
+	return strings.Join(keep, ","), ro
 }
 
 func hasSecret(ku string) bool {

@@ -3,10 +3,9 @@ package selfupdate
 import (
 	"fmt"
 	"os"
-	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/compose"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
-	"gopkg.in/yaml.v3"
 )
 
 func hasEdit(job jsonx.Ordered) bool {
@@ -30,8 +29,8 @@ func nonempty(job jsonx.Ordered, k string) bool {
 	}
 }
 
-// applyEdit = edit_compose(). Dump YAML không khớp từng byte ruamel (ALLOWED_DIFF); volume / env thì khớp.
-// compose_original được ghi vào file job TRƯỚC khi sửa compose (FIX-32). Dump YAML không khớp từng byte ruamel.
+// applyEdit = edit_compose(). Chỉ vá dòng volume / env (FIX-35), không dump cả file.
+// compose_original được ghi vào file job TRƯỚC khi sửa compose (FIX-32).
 func applyEdit(w *World, job jsonx.Ordered) (jsonx.Ordered, error) {
 	path := job.Str("compose_path")
 	raw, err := os.ReadFile(path)
@@ -47,120 +46,23 @@ func applyEdit(w *World, job jsonx.Ordered) (jsonx.Ordered, error) {
 			}
 		}
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return job, err
-	}
-	root := &doc
-	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
-		root = root.Content[0]
-	}
-	svc := findService(root, job.Str("service"), job.Str("container"))
-	if svc == nil || svc.Kind != yaml.MappingNode {
-		return job, fmt.Errorf("Cannot find the AppManager service in docker-compose.yml")
-	}
-	vols := ensureSeq(svc, "volumes")
-	existing := map[string]bool{}
-	for _, n := range vols.Content {
-		existing[volSource(n)] = true
-	}
-	remove := strSet(job, "remove_volumes")
-	if len(remove) > 0 {
-		var keep []*yaml.Node
-		for _, n := range vols.Content {
-			src := volSource(n)
-			if remove[src] {
-				delete(existing, src)
-				w.log("==> Removed volume " + src)
-				continue
-			}
-			keep = append(keep, n)
-		}
-		vols.Content = keep
-	}
-	for _, p := range strList(job, "add_volumes") {
-		if !existing[p] {
-			vols.Content = append(vols.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: p + ":" + p})
-			existing[p] = true
-			w.log("==> Added volume " + p + ":" + p)
+	var env [][2]string
+	if o, ok := envMap(job); ok {
+		for _, kv := range o {
+			env = append(env, [2]string{kv.Key, fmt.Sprint(kv.Val)})
 		}
 	}
-	if env, ok := envMap(job); ok {
-		node := ensureEnv(svc)
-		for _, kv := range env {
-			setEnv(node, kv.Key, fmt.Sprint(kv.Val))
-			w.log("==> Set environment " + kv.Key + "=" + fmt.Sprint(kv.Val))
-		}
-	}
-	out, err := yaml.Marshal(root)
+	out, logs, err := compose.EditComposeText(string(raw), job.Str("service"), job.Str("container"), strList(job, "remove_volumes"), strList(job, "add_volumes"), env)
 	if err != nil {
 		return job, err
 	}
-	if err := os.WriteFile(path, out, 0o644); err != nil {
+	for _, l := range logs {
+		w.log(l)
+	}
+	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
 		return job, err
 	}
 	return job, nil
-}
-
-func findService(root *yaml.Node, service, container string) *yaml.Node {
-	svcs := yGet(root, "services")
-	if svcs == nil || svcs.Kind != yaml.MappingNode {
-		return nil
-	}
-	if service != "" {
-		if n := yGet(svcs, service); n != nil {
-			return n
-		}
-	}
-	for i := 0; i+1 < len(svcs.Content); i += 2 {
-		n := svcs.Content[i+1]
-		if n.Kind == yaml.MappingNode && yStr(n, "container_name") == container && container != "" {
-			return n
-		}
-	}
-	if len(svcs.Content) == 2 {
-		return svcs.Content[1]
-	}
-	return nil
-}
-
-func yGet(n *yaml.Node, key string) *yaml.Node {
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i+1]
-		}
-	}
-	return nil
-}
-
-func yStr(n *yaml.Node, key string) string {
-	v := yGet(n, key)
-	if v == nil {
-		return ""
-	}
-	return v.Value
-}
-
-func ensureSeq(svc *yaml.Node, key string) *yaml.Node {
-	if n := yGet(svc, key); n != nil && n.Kind == yaml.SequenceNode {
-		return n
-	}
-	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-	svc.Content = append(svc.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, n)
-	return n
-}
-
-func volSource(n *yaml.Node) string {
-	if n.Kind == yaml.ScalarNode {
-		return strings.Split(n.Value, ":")[0]
-	}
-	if n.Kind == yaml.MappingNode {
-		return yStr(n, "source")
-	}
-	return ""
 }
 
 func strList(job jsonx.Ordered, key string) []string {
@@ -200,34 +102,4 @@ func envMap(job jsonx.Ordered) (jsonx.Ordered, bool) {
 		o = o.Set(k, val)
 	}
 	return o, true
-}
-
-func ensureEnv(svc *yaml.Node) *yaml.Node {
-	if n := yGet(svc, "environment"); n != nil {
-		return n
-	}
-	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-	svc.Content = append(svc.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "environment"}, n)
-	return n
-}
-
-func setEnv(n *yaml.Node, key, val string) {
-	if n.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			if n.Content[i].Value == key {
-				n.Content[i+1].Value = val
-				return
-			}
-		}
-		n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, &yaml.Node{Kind: yaml.ScalarNode, Value: val})
-		return
-	}
-	item := key + "=" + val
-	for _, c := range n.Content {
-		if strings.SplitN(c.Value, "=", 2)[0] == key {
-			c.Value = item
-			return
-		}
-	}
-	n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: item})
 }
