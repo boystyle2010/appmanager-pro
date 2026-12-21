@@ -583,11 +583,13 @@ html[data-radius="round"] :is(button, a):is(.rounded-lg, .rounded-xl, .rounded-2
 html[data-radius="round"] :is(input, select).glass-input { border-radius: 9999px; }
 html[data-radius="round"] textarea.glass-input { border-radius: 20px; }
 html[data-radius="round"] :is(.glass-inset, .glass-card, .glass-panel):is(.rounded-xl, .rounded-2xl, .rounded-\[20px\], .rounded-\[18px\]),
-html[data-radius="round"] div.rounded-2xl:not(.glass-btn) { border-radius: 26px; }
+html[data-radius="round"] div.rounded-2xl:not(.glass-btn),
+html[data-radius="round"] .stack-box { border-radius: 26px; }
 html[data-radius="round"] :is(.rounded-\[28px\], .rounded-\[26px\]) { border-radius: 32px; }
 html[data-radius="crisp"] { --radius-lg: .25rem; --radius-xl: .3125rem; --radius-2xl: .4375rem; --radius-3xl: .5rem; }
 html[data-radius="crisp"] :is(.rounded-\[28px\], .rounded-\[26px\], .rounded-\[20px\], .rounded-\[18px\], .rounded-\[16px\]) { border-radius: 9px; }
-html[data-radius="crisp"] :is(.rounded-\[12px\], .rounded-\[13px\], .rounded-\[14px\], .rounded-\[10px\]) { border-radius: 5px; }
+html[data-radius="crisp"] :is(.rounded-\[12px\], .rounded-\[13px\], .rounded-\[14px\], .rounded-\[10px\]),
+html[data-radius="crisp"] .stack-box { border-radius: 5px; }
 html[data-radius="crisp"] .rounded-full:not(.w-2):not(.w-1\.5):not(.keep-round) { border-radius: 6px; }
 
 /* Cửa sổ dạng sheet trên điện thoại: nổi cách mép 8px, bo cả 2 góc dưới. Màn hình iPhone có góc cong
