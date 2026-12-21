@@ -120,7 +120,7 @@
         updateAllExcluded: [],
         updateAllPicker: { open: false, selected: [], saving: false },
         tagMenu: { open: false, loading: false, items: [], error: '', image: '' },
-        restoreRun: { open: false, running: false, title: '', version: '', status: '', message: '', log: [], elapsed: 0, timer: null },
+        restoreRun: { open: false, running: false, title: '', version: '', icon: '', status: '', message: '', log: [], elapsed: 0, timer: null, showLog: false, shown: 0, tick: 0, runId: 0 },
         histOpen: {},
         histData: {},
         histTotalOpen: false,
@@ -3729,17 +3729,31 @@
           if (b) this.restoreBackup(b, p.server);
         },
 
-        // Khôi phục có cửa sổ tiến trình: đang chạy (đếm giây) -> kết quả + các bước đã làm
+        // Khôi phục có cửa sổ tiến trình: vòng + các bước (dừng → file → image → chạy lại) và log đầy đủ.
         async restoreBackup(b, server = null) {
           const app = server ? this.restorePicker.app : this.apps.find(a => a.name === b.app);
           if (this.restoreRun.timer) clearInterval(this.restoreRun.timer);
-          this.restoreRun = { open: true, running: true, title: (server ? server.name + ' · ' : '') + (app?.title || b.app), version: b.version || '', run: app?.manage === 'run', status: '', message: '', log: [], elapsed: 0, timer: null };
-          this.restoreRun.timer = setInterval(() => { this.restoreRun.elapsed += 1; }, 1000);
+          const runId = Date.now();
+          this.restoreRun = {
+            open: true, running: true, title: (server ? server.name + ' · ' : '') + (app?.title || b.app),
+            version: b.version || '', icon: app?.icon || '', run: app?.manage === 'run',
+            status: '', message: '', log: [], elapsed: 0, timer: null, showLog: false, shown: 0, tick: 0, runId,
+          };
+          this.restoreRun.timer = setInterval(() => { this.restoreRun.elapsed += 1; this.restoreRun.tick++; }, 1000);
+          this._rstAnimate();
           this.backupsState.busyFile = b.file;
           try {
             const url = server ? `/api/servers/${server.id}/backups/restore` : '/api/backups/restore';
             const { res, data } = await this._postJson(url, { app: b.app, file: b.file });
+            if (this.restoreRun.runId !== runId) return;
             this.restoreRun.log = data.log || [];
+            this.restoreRun.logAt = Date.now();
+            this.restoreRun.tick++;
+            if (this.restoreRun.showLog) this._scrollRef('restoreLogBox');
+            const marks = this._rstMarks((data.log || []).join('\n'));
+            const wait = Math.min(3200, Math.max(750, Math.max(1, marks.length) * 550));
+            await new Promise(r => setTimeout(r, wait));
+            if (this.restoreRun.runId !== runId) return;
             if (!res.ok) {
               this.restoreRun.status = 'error';
               this.restoreRun.message = data.detail || 'Restore failed';
@@ -3750,14 +3764,117 @@
             if (server) this.reloadRemote(); else this.loadApps();
             if (this.settingsModal.open) this.loadBackups();
           } catch (err) {
+            if (this.restoreRun.runId !== runId) return;
             this.restoreRun.status = 'error';
             this.restoreRun.message = err.message;
           } finally {
-            clearInterval(this.restoreRun.timer);
-            this.restoreRun.timer = null;
-            this.restoreRun.running = false;
-            this.backupsState.busyFile = '';
+            if (this.restoreRun.runId === runId) {
+              clearInterval(this.restoreRun.timer);
+              this.restoreRun.timer = null;
+              this.restoreRun.running = false;
+              this.restoreRun.tick++;
+              this.backupsState.busyFile = '';
+            }
           }
+        },
+
+        // Dòng log của Python và Go cùng câu chữ. Gom thành các mốc: dừng → file → image → chạy lại.
+        _rstMarks(logText) {
+          const marks = [];
+          const push = (stage, pct, line) => {
+            const clean = line.replace(/^==>\s*/, '').replace(/^\$\s*/, '$ ');
+            const last = marks[marks.length - 1];
+            if (last && last.stage === stage) { last.pct = Math.max(last.pct, pct); last.line = clean; }
+            else marks.push({ stage, pct, line: clean });
+          };
+          for (const raw of String(logText || '').split('\n')) {
+            const line = raw.trim();
+            if (!line || /^[-=\s]*$/.test(line)) continue;
+            let stage = '', pct = 0;
+            if (/Stopping container/.test(line)) { stage = 'stop'; pct = 18; }
+            if (/Restoring config files|Backup contains image/.test(line)) { stage = 'files'; pct = 36; }
+            if (/Config files restored/.test(line)) { stage = 'files'; pct = 50; }
+            if (/^Pulling |^Tagged |^Image |docker-compose\.yml|already match|settings differ|Previous image|recreating with/.test(line)) { stage = 'image'; pct = 68; }
+            if (/^\$ docker compose |^Starting container|^Container recreated/.test(line)) { stage = 'start'; pct = 88; }
+            if (stage) push(stage, pct, line);
+          }
+          return marks;
+        },
+        // Bước khôi phục: lúc đang chờ thì nhích theo thời gian; khi có log thì phát lại từng mốc, không nhảy tới bước cuối.
+        rstProg() {
+          const m = this.restoreRun;
+          void m.tick;
+          const log = (m.log || []).join('\n');
+          let stage = 'stop', pct = 8, detail = '';
+          if (!log) {
+            const el = m.elapsed || 0;
+            if (el < 2) { stage = 'stop'; pct = 8 + el * 6; }
+            else if (el < 8) { stage = 'files'; pct = 24 + (el - 2) * 3.5; }
+            else if (el < 16) { stage = 'image'; pct = 48 + (el - 8) * 2; }
+            else { stage = 'start'; pct = Math.min(90, 68 + (el - 16)); }
+          } else {
+            const marks = this._rstMarks(log);
+            const final = marks.length ? marks[marks.length - 1] : { stage: 'files', pct: 40, line: '' };
+            if (m.running && m.logAt) {
+              const since = (Date.now() - m.logAt) / 1000;
+              const i = Math.min(Math.max(0, marks.length - 1), Math.floor(since / 0.55));
+              const cur = marks.length ? marks[i] : final;
+              stage = cur.stage; pct = cur.pct; detail = cur.line || '';
+            } else {
+              stage = final.stage; pct = final.pct; detail = final.line || '';
+            }
+          }
+          let outcome = '';
+          if (!m.running && m.status) {
+            outcome = m.status === 'error' ? 'failed' : m.status === 'warning' ? 'warn' : 'success';
+            if (outcome !== 'failed') stage = 'done';
+            pct = 100;
+          }
+          if (!detail) {
+            const lines = (m.log || []).map(l => String(l).trim()).filter(l => l && !/^[-=\s]*$/.test(l));
+            detail = (lines[lines.length - 1] || '').replace(/^==>\s*/, '').replace(/^\$\s*/, '$ ');
+          }
+          if (detail.length > 140) detail = detail.slice(0, 137) + '…';
+          const order = ['stop', 'files', 'image', 'start', 'done'];
+          const idx = { stop: 0, files: 1, image: 2, start: 3, done: 4 }[stage] ?? 0;
+          return { stage, pct: Math.min(100, pct), idx, order, outcome, detail,
+                   failedAt: outcome === 'failed' ? idx : -1 };
+        },
+        _rstAnimate() {
+          const run = this.restoreRun.runId;
+          this.restoreRun.shown = 0;
+          let last = performance.now();
+          const frame = (now) => {
+            const m = this.restoreRun;
+            if (!m || m.runId !== run) return;
+            const dt = Math.min(0.1, (now - last) / 1000); last = now;
+            const p = this.rstProg();
+            if (p.stage !== m._visStage) { m._visStage = p.stage; m.tick++; }
+            const target = p.outcome ? 100 : p.pct;
+            let v = m.shown;
+            if (v < target) v += Math.min(target - v, Math.max(5, Math.min(42, (target - v) * 2.2)) * dt);
+            else if (!p.outcome) {
+              const soft = Math.min(92, target + 7);
+              if (v < soft) v += (soft - v) * 0.1 * dt;
+            }
+            if (v !== m.shown) m.shown = v;
+            if (p.outcome && v >= 99.6) { m.shown = 100; return; }
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        },
+        rstStepState(i) {
+          const p = this.rstProg();
+          if (p.outcome === 'success' || p.outcome === 'warn') return 'done';
+          if (p.failedAt === i) return 'failed';
+          if (i < p.idx) return 'done';
+          if (i === p.idx) return p.outcome ? 'pending' : 'active';
+          return 'pending';
+        },
+        rstStageText() {
+          const p = this.rstProg();
+          if (p.outcome) return this.t('rst_out_' + p.outcome);
+          return this.t('rst_st_' + p.stage);
         },
 
         confirmDeleteBackup(b) {

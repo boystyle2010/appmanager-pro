@@ -89,7 +89,7 @@ jobs:
         run: |
           base=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' app/core/docker_client.py)
           # Kênh thử nghiệm bị ẩn nếu phiên bản không cao hơn latest (so sánh từng số trước dấu -).
-          beta=$(python3 -c 'a,b,c=input().split("."); print(f"{a}.{b}.{int(c)+1}-beta.2")' <<<"$base")
+          beta=$(python3 -c 'a,b,c=input().split("."); print(f"{a}.{b}.{int(c)+1}-beta.3")' <<<"$base")
           echo "v=$beta" >> "$GITHUB_OUTPUT"
           echo "base=$base beta=$beta"
 

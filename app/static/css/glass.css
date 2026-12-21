@@ -724,5 +724,19 @@ html.light .upd-ring-track { stroke: rgba(15, 23, 42, .1); }
 html.light .upd-orbit-arc { stroke: rgba(14, 116, 144, .35); }
 html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
 @media (prefers-reduced-motion: reduce) {
-  .upd-orbit, .upd-orb-out, .upd-orb-in, .upd-glow, .upd-pop, .upd-draw, .upd-fade, .upd-shimmer { animation: none; }
+  .upd-orbit, .upd-orb-out, .upd-orb-in, .upd-glow, .upd-pop, .upd-draw, .upd-fade, .upd-shimmer,
+  .rst-orb-out, .rst-orb-in, .rst-sweep, .rst-glow, .rst-spin { animation: none; }
 }
+/* Khôi phục: tua NGƯỢC (trả về bản cũ), màu hổ phách — khác quỹ đạo thuận/ngược của cập nhật. */
+.rst-orb-out, .rst-sweep { transform-origin: 68px 68px; transform-box: view-box; }
+.rst-orb-out { animation: upd-spin 9s linear infinite reverse; }
+.rst-sweep { animation: upd-spin 2.4s linear infinite reverse; }
+.rst-spin { animation: upd-spin 1s linear infinite reverse; }
+.rst-orb-path { stroke: rgba(251, 191, 36, .4); }
+.rst-orb-sat { fill: #fbbf24; filter: drop-shadow(0 0 4px #f59e0b); }
+.rst-orb-trail { opacity: .45; }
+.rst-sweep-arc { stroke: rgba(251, 191, 36, .8); }
+html.light .rst-orb-path { stroke: rgba(180, 83, 9, .35); }
+html.light .rst-orb-sat { fill: #d97706; filter: drop-shadow(0 0 3px rgba(217, 119, 6, .7)); }
+html.light .rst-sweep-arc { stroke: rgba(180, 83, 9, .7); }
+.rst-glow { animation: upd-pulse 2.8s ease-in-out infinite; }
