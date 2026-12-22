@@ -316,6 +316,7 @@
             <div>
               <label class="block text-xs font-semibold text-[#a3a8b6] mb-1.5 ml-1" x-text="t('otpLabel')"></label>
               <input type="text" x-model="otp" x-ref="otpInput" inputmode="numeric" autocomplete="one-time-code"
+                     @input="maybeVerifyOtp()"
                      class="glass-input w-full rounded-2xl px-4 py-3 text-lg tracking-[0.35em] text-center font-semibold" placeholder="123456" />
               <p class="text-[11px] text-[#6b7180] mt-1.5 ml-1" x-text="t('otpHint')"></p>
             </div>
@@ -565,7 +566,14 @@
         },
         // Đang tạo tài khoản Quản trị đầu tiên (máy chưa có tài khoản, tab Đăng ký)
         creating() { return this.isSetup && this.mode === 'signup'; },
+        // Mã 6 số (ứng dụng xác thực hoặc tự điền của điện thoại): gửi luôn, không cần bấm Xác minh.
+        // Mã dự phòng có chữ nên không tự gửi.
+        maybeVerifyOtp() {
+          if (!this.otpStep || this.loading) return;
+          if (/^\d{6}$/.test(String(this.otp || '').replace(/\s/g, ''))) this.submit();
+        },
         async submit() {
+          if (this.loading) return;
           this.error = '';
           if (this.isSetup && this.mode === 'signin') { this.error = this.t('noAccountYet'); return; }
           if (this.creating() && this.password !== this.confirmPassword) {
@@ -587,7 +595,13 @@
               this.isSetup = false; this.mode = 'signup'; this.password = this.confirmPassword = '';
               throw new Error(this.t('adminExists'));
             }
-            if (!res.ok) throw new Error(res.status === 403 && /disabled/.test(data.detail || '') ? this.t('accountDisabled') : (data.detail || 'Authentication failed'));
+            if (!res.ok) {
+              if (this.otpStep) {
+                this.otp = '';
+                this.$nextTick(() => this.$refs.otpInput && this.$refs.otpInput.focus());
+              }
+              throw new Error(res.status === 403 && /disabled/.test(data.detail || '') ? this.t('accountDisabled') : (data.detail || 'Authentication failed'));
+            }
             if (data.otp_required) {
               this.otpStep = true;
               this.$nextTick(() => this.$refs.otpInput && this.$refs.otpInput.focus());
