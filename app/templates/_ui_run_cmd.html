@@ -1,0 +1,32 @@
+  <!-- POPUP: lệnh docker run tương đương -->
+  <div x-show="runCmd.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-[57] flex items-center justify-center p-4 sm:p-5 bg-black/70 backdrop-blur-md"
+       @click.self="runCmd.open = false" @keydown.escape.window="if (!confirmModal.open) runCmd.open = false">
+    <div class="glass-panel w-full max-w-md rounded-[26px] p-5 space-y-4 shadow-2xl max-h-[88dvh] flex flex-col">
+      <div class="flex items-center gap-3 shrink-0">
+        <template x-if="runCmd.app && runCmd.app.icon">
+          <div class="w-11 h-11 rounded-2xl shrink-0 overflow-hidden flex items-center justify-center shadow-md glass-icon-box p-1.5">
+            <img :src="runCmd.app.icon" class="w-full h-full object-contain rounded-xl" />
+          </div>
+        </template>
+        <template x-if="runCmd.app && !runCmd.app.icon">
+          <div class="w-11 h-11 rounded-2xl shrink-0 flex items-center justify-center text-white font-bold text-sm uppercase"
+               :class="avatarGradient(runCmd.app.title)" x-text="runCmd.app.title.slice(0, 2)"></div>
+        </template>
+        <div class="min-w-0">
+          <h3 class="font-bold text-[15px] leading-tight truncate" x-text="runCmd.app?.title"></h3>
+          <p class="text-[11px] text-muted font-mono-code truncate mt-0.5" x-text="shortImage(runCmd.app?.image)"></p>
+        </div>
+      </div>
+      <div class="overflow-y-auto min-h-0 space-y-2.5 text-[11.5px]">
+        <div class="flex items-end justify-between gap-2">
+          <p class="text-muted leading-relaxed" x-text="t('runCommandHelp')"></p>
+          <button type="button" @click="copyText(runCmd.text)" :disabled="!runCmd.text" class="glass-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold shrink-0 disabled:opacity-50" x-text="t('copy')"></button>
+        </div>
+        <div x-show="runCmd.loading" class="text-xs text-muted" x-text="t('loadingDetails')"></div>
+        <pre x-show="runCmd.text" class="glass-terminal font-mono-code rounded-xl p-3 text-[10.5px] text-emerald-300 whitespace-pre-wrap break-all" x-text="runCmd.text"></pre>
+        <div x-show="runCmd.error" class="rounded-xl px-3 py-2 bg-rose-500/12 border border-rose-500/30 text-[11px] text-rose-300" x-text="runCmd.error"></div>
+      </div>
+      <button @click="runCmd.open = false" class="glass-btn w-full py-2.5 rounded-xl text-xs font-semibold shrink-0" x-text="t('close')"></button>
+    </div>
+  </div>

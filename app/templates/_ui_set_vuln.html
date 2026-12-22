@@ -1,0 +1,131 @@
+        <!-- Quét lỗ hổng (0.26, Trivy): giải thích, cài Trivy, bật / lịch / mức báo, quét ngay, kết quả từng app -->
+        <template x-if="settingsModal.tab === 'vuln'">
+          <div class="space-y-5 pb-2">
+            <div class="glass-inset rounded-[20px] p-3.5 flex gap-3">
+              <span class="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 border bg-emerald-500/15 border-emerald-400/35 text-emerald-400">
+                <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>
+              </span>
+              <div class="min-w-0">
+                <p class="text-[13.5px] font-semibold" x-text="t('vulnIntroTitle')"></p>
+                <p class="text-[11.5px] text-muted leading-relaxed mt-0.5" x-text="t('vulnIntro')"></p>
+              </div>
+            </div>
+            <!-- Trivy -->
+            <section>
+              <p class="px-3.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-subtle">Trivy</p>
+              <div class="glass-inset rounded-[20px] p-3.5 space-y-2.5" data-vuln="trivy">
+                <template x-if="vuln.data?.state?.installing">
+                  <div class="flex items-center gap-2.5 text-[12.5px]">
+                    <svg class="w-4 h-4 animate-spin text-sky-400" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" opacity=".25"/><path d="M21 12a9 9 0 00-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                    <span x-text="t('vulnStep_' + (vuln.data.state.install_step || 'start'))"></span>
+                  </div>
+                </template>
+                <template x-if="!vuln.data?.state?.installing && !vuln.data?.trivy?.installed">
+                  <div class="space-y-2.5">
+                    <p class="text-[11.5px] text-muted leading-relaxed" x-text="t('vulnNotInstalled')"></p>
+                    <p x-show="vuln.data?.state?.install_error" class="text-[11.5px] text-rose-300 leading-snug" x-text="t('vulnInstallFailed') + ': ' + vuln.data?.state?.install_error"></p>
+                    <button type="button" @click="installTrivy()" class="glass-btn-primary w-full py-2.5 rounded-xl text-[12.5px] font-semibold" x-text="t('vulnInstall')"></button>
+                  </div>
+                </template>
+                <template x-if="!vuln.data?.state?.installing && vuln.data?.trivy?.installed">
+                  <div class="flex items-center gap-3">
+                    <p class="flex-1 min-w-0 text-[11.5px] text-muted leading-snug"
+                       x-text="t('vulnVersion').replace('{v}', vuln.data.trivy.version || '?').replace('{d}', vuln.data.trivy.db_updated || '?').replace('{s}', fmtBytes(vuln.data.trivy.size))"></p>
+                    <button type="button" @click="installTrivy()" class="glass-btn shrink-0 px-3 py-2 rounded-xl text-[12px] font-semibold" x-text="t('vulnUpdateTrivy')"></button>
+                    <button type="button" @click="uninstallTrivy()" class="glass-btn shrink-0 px-3 py-2 rounded-xl text-[12px] font-semibold text-rose-300" x-text="t('vulnUninstall')"></button>
+                  </div>
+                </template>
+              </div>
+            </section>
+            <!-- Cài đặt -->
+            <section x-show="vuln.data?.trivy?.installed">
+              <div class="glass-inset rounded-[20px] overflow-hidden divide-y divide-[var(--glass-border)]">
+                <div class="flex items-center gap-3 px-3.5 py-3">
+                  <div class="min-w-0 flex-1"><p class="text-[13.5px] font-semibold" x-text="t('vulnEnable')"></p><p class="text-[11.5px] text-muted leading-snug mt-0.5" x-text="t('vulnEnableDesc')"></p></div>
+                  <button type="button" role="switch" :aria-checked="vuln.data?.settings?.enabled" @click="saveVulnSettings({ enabled: !vuln.data.settings.enabled })"
+                        class="w-11 h-6 rounded-full relative shrink-0 transition" :class="vuln.data?.settings?.enabled ? 'bg-emerald-500' : 'bg-slate-500/50'">
+                  <span class="keep-round absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" :class="vuln.data?.settings?.enabled && 'translate-x-5'"></span>
+                </button>
+                </div>
+                <div x-show="vuln.data?.settings?.enabled" class="px-3.5 py-3 space-y-2.5">
+                  <p class="text-[13px] font-semibold" x-text="t('vulnSchedule')"></p>
+                  <div class="glass-dock p-0.5 rounded-xl grid grid-cols-3 gap-0.5 text-[11.5px] font-semibold">
+                    <template x-for="sc in ['daily', 'weekly', 'manual']" :key="sc">
+                      <button type="button" @click="saveVulnSettings({ schedule: sc })" class="py-1.5 rounded-[10px] transition"
+                              :class="vuln.data?.settings?.schedule === sc ? 'bg-sky-500/25 text-sky-300' : 'text-muted'" x-text="t('vulnSched_' + sc)"></button>
+                    </template>
+                  </div>
+                  <div x-show="vuln.data?.settings?.schedule !== 'manual'" class="grid grid-cols-2 gap-2">
+                    <label class="space-y-1"><span class="block text-[11px] text-muted" x-text="t('vulnTime')"></span>
+                      <input type="time" :value="vuln.data?.settings?.time" @change="saveVulnSettings({ time: $event.target.value })" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code text-center" /></label>
+                    <label x-show="vuln.data?.settings?.schedule === 'weekly'" class="space-y-1"><span class="block text-[11px] text-muted" x-text="t('vulnWeekday')"></span>
+                      <select @change="saveVulnSettings({ weekday: +$event.target.value })" class="glass-input w-full rounded-xl px-3 py-2 text-xs">
+                        <template x-for="(d, idx) in t('weekdays')" :key="idx"><option :value="idx" :selected="vuln.data?.settings?.weekday === idx" x-text="d"></option></template>
+                      </select></label>
+                  </div>
+                </div>
+                <div x-show="vuln.data?.settings?.enabled" class="flex items-center gap-3 px-3.5 py-3">
+                  <div class="min-w-0 flex-1"><p class="text-[13.5px] font-semibold" x-text="t('vulnAfterUpdate')"></p><p class="text-[11.5px] text-muted leading-snug mt-0.5" x-text="t('vulnAfterUpdateDesc')"></p></div>
+                  <button type="button" role="switch" :aria-checked="vuln.data?.settings?.after_update" @click="saveVulnSettings({ after_update: !vuln.data.settings.after_update })"
+                        class="w-11 h-6 rounded-full relative shrink-0 transition" :class="vuln.data?.settings?.after_update ? 'bg-emerald-500' : 'bg-slate-500/50'">
+                  <span class="keep-round absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" :class="vuln.data?.settings?.after_update && 'translate-x-5'"></span>
+                </button>
+                </div>
+                <div class="px-3.5 py-3 space-y-2">
+                  <p class="text-[13.5px] font-semibold" x-text="t('vulnSeverities')"></p>
+                  <p class="text-[11.5px] text-muted leading-snug" x-text="t('vulnSeveritiesDesc')"></p>
+                  <div class="flex flex-wrap gap-1.5 pt-0.5">
+                    <template x-for="sv in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']" :key="sv">
+                      <button type="button" class="px-2.5 h-7 rounded-lg text-[11.5px] font-semibold border transition"
+                              :class="vuln.data?.settings?.severities?.includes(sv) ? vulnSevCls(sv) : 'border-[var(--glass-border)] text-muted'"
+                              @click="const cur = vuln.data.settings.severities; saveVulnSettings({ severities: cur.includes(sv) ? cur.filter(x => x !== sv) : [...cur, sv] })"
+                              x-text="vulnSevLabel(sv)"></button>
+                    </template>
+                  </div>
+                </div>
+                <div class="flex items-center gap-3 px-3.5 py-3">
+                  <div class="min-w-0 flex-1"><p class="text-[13.5px] font-semibold" x-text="t('vulnFixable')"></p><p class="text-[11.5px] text-muted leading-snug mt-0.5" x-text="t('vulnFixableDesc')"></p></div>
+                  <button type="button" role="switch" :aria-checked="vuln.data?.settings?.fixable_only" @click="saveVulnSettings({ fixable_only: !vuln.data.settings.fixable_only })"
+                        class="w-11 h-6 rounded-full relative shrink-0 transition" :class="vuln.data?.settings?.fixable_only ? 'bg-emerald-500' : 'bg-slate-500/50'">
+                  <span class="keep-round absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" :class="vuln.data?.settings?.fixable_only && 'translate-x-5'"></span>
+                </button>
+                </div>
+                <div class="flex items-center gap-3 px-3.5 py-3">
+                  <div class="min-w-0 flex-1"><p class="text-[13.5px] font-semibold" x-text="t('vulnCardBadge')"></p><p class="text-[11.5px] text-muted leading-snug mt-0.5" x-text="t('vulnCardBadgeDesc')"></p></div>
+                  <button type="button" role="switch" data-vuln-card-badge :aria-checked="vuln.data?.settings?.card_badge !== false" @click="saveVulnSettings({ card_badge: vuln.data.settings.card_badge === false })"
+                        class="w-11 h-6 rounded-full relative shrink-0 transition" :class="vuln.data?.settings?.card_badge !== false ? 'bg-emerald-500' : 'bg-slate-500/50'">
+                  <span class="keep-round absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" :class="vuln.data?.settings?.card_badge !== false && 'translate-x-5'"></span>
+                </button>
+                </div>
+              </div>
+            </section>
+            <!-- Quét ngay + kết quả -->
+            <section x-show="vuln.data?.trivy?.installed">
+              <div class="flex items-center justify-between px-3.5 mb-1.5">
+                <p class="text-[10.5px] font-bold uppercase tracking-[0.12em] text-subtle" x-text="t('vulnResults')"></p>
+                <button type="button" @click="scanVulns('')" :disabled="vuln.data?.state?.running" class="text-[12px] font-semibold text-sky-400 disabled:opacity-50" x-text="t('vulnScanAll')"></button>
+              </div>
+              <p x-show="vuln.data?.state?.running" class="px-3.5 mb-2 text-[11.5px] text-sky-300"
+                 x-text="t('vulnScanning').replace('{d}', vuln.data?.state?.done).replace('{t}', vuln.data?.state?.total).replace('{c}', vuln.data?.state?.current || '…')"></p>
+              <div class="glass-inset rounded-[20px] overflow-hidden divide-y divide-[var(--glass-border)]">
+                <p x-show="!vulnApps().length" class="px-3.5 py-3 text-[12px] text-muted" x-text="t('vulnNoResults')"></p>
+                <template x-for="row in vulnApps()" :key="row.name">
+                  <button type="button" @click="openVulns(row.app)" class="w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-white/[0.03]">
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-[13px] font-semibold truncate" x-text="row.app.title || row.name"></span>
+                      <span class="block text-[11px] text-muted truncate" x-text="row.r.error ? t('vulnError') : (vulnBadge(row.app) ? (row.r.accepted ? t('vulnAcceptedN').replace('{n}', row.r.accepted) : '') : (row.r.accepted ? t('vulnAllAccepted').replace('{n}', row.r.accepted) : t('vulnClean')))"></span>
+                    </span>
+                    <span class="flex items-center gap-1 shrink-0">
+                      <template x-for="sv in ['CRITICAL', 'HIGH', 'MEDIUM']" :key="sv">
+                        <span x-show="(row.r.open || row.r.counts)?.[sv]" class="px-1.5 h-5 inline-flex items-center rounded-md text-[10px] font-bold border" :class="vulnSevCls(sv)"
+                              x-text="(row.r.open || row.r.counts)?.[sv] + ' ' + vulnSevLabel(sv).charAt(0)"></span>
+                      </template>
+                    </span>
+                    <svg class="w-4 h-4 text-subtle shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                  </button>
+                </template>
+              </div>
+            </section>
+          </div>
+        </template>
+

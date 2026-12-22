@@ -1,0 +1,41 @@
+        <!-- TRANG ĐẦU (kiểu Cài đặt iOS): tiêu đề lớn, thẻ nhanh, nhóm có nhãn chữ in hoa, mỗi dòng có icon màu + giá trị hiện tại -->
+        <template x-if="settingsModal.tab === 'home'">
+          <div class="space-y-5 pb-2">
+            <p class="text-[13px] text-muted" x-text="t('setHero')"></p>
+            <!-- thẻ nhanh: chế độ tối -->
+            <button type="button" @click="setTheme(theme === 'dark' ? 'light' : 'dark')" role="switch" :aria-checked="theme === 'dark'"
+                    class="glass-inset w-full rounded-[20px] flex items-center gap-3 px-3.5 py-3.5 text-left active:scale-[.99] transition">
+              <span class="w-10 h-10 rounded-[13px] flex items-center justify-center shrink-0 border" :class="iconCls('bg-indigo-500/15 border-indigo-400/35 text-indigo-300')">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-[14px] font-semibold" x-text="t('darkMode')"></span>
+                <span class="block text-[11.5px] text-muted" x-text="t('darkModeDesc')"></span>
+              </span>
+              <span class="w-11 h-6 rounded-full relative shrink-0 transition" :class="theme === 'dark' ? 'bg-emerald-500' : 'bg-slate-500/50'">
+                <span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform" :class="theme === 'dark' && 'translate-x-5'"></span>
+              </span>
+            </button>
+            <template x-for="group in settingsMenu()" :key="group.id">
+              <section>
+                <p class="px-3.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-subtle" x-text="group.label"></p>
+                <div class="glass-inset rounded-[20px] overflow-hidden divide-y divide-[var(--glass-border)]">
+                  <template x-for="item in group.items" :key="item.tab">
+                    <button type="button" @click="item.action ? item.action() : openSettingsSection(item.tab)"
+                            class="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-white/[0.03] active:bg-white/[0.06] transition">
+                      <span class="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 border" :class="iconCls(item.color)">
+                        <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="item.icon"/></svg>
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="block text-[13.5px] font-semibold" x-text="item.title"></span>
+                        <span class="block text-[11.5px] truncate" :class="item.warn ? 'text-amber-300' : 'text-muted'" x-text="item.desc"></span>
+                      </span>
+                      <svg class="w-4 h-4 text-subtle shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                    </button>
+                  </template>
+                </div>
+              </section>
+            </template>
+          </div>
+        </template>
+

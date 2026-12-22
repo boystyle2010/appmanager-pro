@@ -1,0 +1,56 @@
+  <!-- MODAL 5: Cài đặt — toàn màn hình (kiểu Cài đặt iOS): trang đầu tiêu đề lớn ngang nút X, trang con tiêu đề ở giữa -->
+  <div x-show="settingsModal.open" x-cloak x-transition.opacity.duration.200ms
+       class="fixed inset-0 z-50 flex flex-col settings-screen"
+       @keydown.escape.window="if (!confirmModal.open) settingsModal.open = false">
+    <div class="w-full h-full flex flex-col" style="padding-top: var(--sat); padding-bottom: var(--sab);">
+      <!-- Thanh trên -->
+      <div class="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 pb-3 shrink-0" :class="settingsModal.tab !== 'home' && 'border-b border-[var(--glass-border)]'">
+        <div x-show="settingsModal.tab === 'home'" class="flex items-center justify-between gap-3">
+          <h2 class="text-[36px] font-extrabold leading-tight tracking-tight" x-text="t('settingsTitle')"></h2>
+          <button @click="settingsModal.open = false" :aria-label="t('close')"
+                  class="glass-btn w-11 h-11 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div x-show="settingsModal.tab !== 'home'" class="grid grid-cols-[2.75rem_1fr_2.75rem] items-center gap-2">
+          <button @click="settingsBack()" :aria-label="t('back')"
+                  class="glass-btn w-11 h-11 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)]">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+          </button>
+          <h3 class="font-bold text-[18px] text-center truncate" x-text="settingsSectionTitle()"></h3>
+          <button @click="settingsModal.open = false" :aria-label="t('close')"
+                  class="glass-btn w-11 h-11 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)]">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto overscroll-contain" x-ref="settingsScroll">
+      <div class="w-full max-w-2xl mx-auto px-4 sm:px-6 space-y-3.5 pb-6" :class="settingsModal.tab === 'home' ? 'pt-0' : 'pt-4'">
+{% include "_ui_set_home.html" %}
+{% include "_ui_set_appearance.html" %}
+{% include "_ui_set_vuln.html" %}
+{% include "_ui_set_cache.html" %}
+{% include "_ui_set_lang.html" %}
+{% include "_ui_set_schedule.html" %}
+{% include "_ui_set_storage.html" %}
+{% include "_ui_set_security.html" %}
+{% include "_ui_set_backup.html" %}
+{% include "_ui_set_sso.html" %}
+{% include "_ui_set_users.html" %}
+{% include "_ui_set_notify.html" %}
+{% include "_ui_set_servers.html" %}
+{% include "_ui_set_tokens.html" %}
+{% include "_ui_set_about.html" %}
+      </div>
+      <!-- Thay đổi chưa lưu (Giao diện / Cài đặt chung / Lưu trữ): kiểu "N thay đổi · Huỷ · Lưu" -->
+      <div x-show="settingsChanges() > 0" x-cloak x-transition.opacity.duration.200ms
+           class="w-[calc(100%-2rem)] max-w-[calc(42rem-3rem)] mx-auto mb-3 mt-1 glass-dock rounded-[20px] pl-4 pr-1.5 py-1.5 flex items-center gap-2 shrink-0">
+        <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0 shadow-[0_0_8px_rgba(251,191,36,.8)]"></span>
+        <span class="flex-1 min-w-0 text-[12.5px] font-semibold truncate"
+              x-text="settingsChanges() === 1 ? t('pendChange') : t('pendChanges').replace('{n}', settingsChanges())"></span>
+        <button type="button" @click="discardSettings()" class="px-3 py-2 rounded-xl text-[12.5px] font-semibold text-muted hover:text-[var(--text-primary)] transition" x-text="t('discardBtn')"></button>
+        <button type="button" @click="saveSettings()" class="glass-btn-primary px-4 py-2 rounded-[14px] text-[12.5px] font-semibold" x-text="t('saveBtn')"></button>
+      </div>
+    </div>
+  </div>

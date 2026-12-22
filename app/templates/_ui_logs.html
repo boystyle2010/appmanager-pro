@@ -1,0 +1,64 @@
+  <!-- MODAL 6: Live Logs -->
+  <div x-show="logModal.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-md"
+       @click.self="closeLogs()" @keydown.escape.window="closeLogs()">
+    <div class="glass-panel w-full max-w-4xl rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col h-[82dvh] sm:max-h-[84vh]"
+         style="padding-bottom: calc(1.25rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
+      <div class="sheet-handle sm:hidden"></div>
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--glass-border)]">
+        <div class="min-w-0">
+          <h3 class="font-bold text-sm sm:text-base truncate" x-text="`Logs — ${logModal.title}`"></h3>
+          <p class="text-[11px] text-muted font-mono-code truncate" x-text="(logModal.server ? logModal.server.name + ' · ' : '') + logModal.containerName"></p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button @click="downloadLogs()" :aria-label="t('logDownload')" :title="t('logDownload')"
+                  class="glass-btn h-8 px-2.5 rounded-xl text-xs font-semibold text-sky-400 flex items-center gap-1">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+            <span x-text="t('logDownloadShort')"></span>
+          </button>
+          <button @click="closeLogs()" aria-label="Close"
+                  class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <!-- Bộ lọc: thời gian, mức, tìm -->
+      <div class="pt-3 space-y-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <select class="glass-input rounded-xl py-1.5 pl-2.5 text-xs w-auto shrink-0" :value="logModal.mode" @change="setLogMode($event.target.value)">
+            <template x-if="!logModal.server"><option value="live" x-text="t('logRange_live')"></option></template>
+            <template x-for="r in ['15m', '1h', '6h', '24h', '7d', 'all']" :key="r">
+              <option :value="r" x-text="t('logRange_' + r)" :selected="logModal.mode === r"></option>
+            </template>
+          </select>
+          <div class="glass-inset rounded-xl p-0.5 flex flex-1 min-w-0">
+            <template x-for="lv in ['', 'warn', 'error']" :key="lv">
+              <button @click="setLogLevel(lv)" class="flex-1 min-w-0 py-1 rounded-lg text-[11px] font-semibold truncate transition"
+                      :class="logModal.level === lv ? (lv === 'error' ? 'bg-rose-500/25 text-rose-200' : lv === 'warn' ? 'bg-amber-500/25 text-amber-200' : 'bg-sky-500/25 text-sky-200') : 'text-muted'"
+                      x-text="t('logLevel_' + (lv || 'all'))"></button>
+            </template>
+          </div>
+          <button x-show="logModal.mode !== 'live'" @click="fetchLogs()" :disabled="logModal.loading" :aria-label="t('logRefresh')"
+                  class="glass-btn w-8 h-8 rounded-xl flex items-center justify-center text-sky-400 shrink-0 disabled:opacity-50">
+            <svg class="w-4 h-4" :class="logModal.loading && 'animate-spin'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+          </button>
+          <button x-show="logModal.mode === 'live'" @click="logModal.lines = ''" class="glass-btn h-8 px-2.5 rounded-xl text-[11px] shrink-0" x-text="t('clear')"></button>
+        </div>
+        <div class="relative">
+          <svg class="w-4 h-4 absolute z-10 left-2.5 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+          <input type="search" x-model="logModal.q" @input="onLogQuery()" :placeholder="t('logSearch')" :title="t('logSearchHelp')" autocapitalize="off" autocorrect="off" spellcheck="false"
+                 class="glass-input w-full rounded-xl py-1.5 pl-8 pr-8 text-xs" />
+          <button x-show="logModal.q" @click="logModal.q = ''; onLogQuery()" aria-label="Clear"
+                  class="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-muted">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <p class="text-[10.5px] leading-snug" :class="logModal.error ? 'text-rose-300' : 'text-subtle'" x-text="logModal.error || logInfoText()"></p>
+      </div>
+      <pre x-ref="logBox"
+           class="glass-terminal font-mono-code rounded-2xl p-4 mt-2 flex-1 overflow-auto text-[11px] sm:text-xs text-emerald-300/95 leading-relaxed whitespace-pre-wrap break-all"
+           x-html="logHtml() || _ansiToHtml(logModal.loading ? t('logLoading') : logModal.mode === 'live' && !logModal.lines ? t('connectingLogs') : t('logNoMatch'))"></pre>
+    </div>
+  </div>

@@ -1,0 +1,117 @@
+  <!-- MODAL: Tiến trình khôi phục (cùng kiểu cập nhật, animation quay ngược) -->
+  <div x-show="restoreRun.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-[56] flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-md"
+       @click.self="if (!restoreRun.running) restoreRun.open = false"
+       @keydown.escape.window="if (!restoreRun.running && !confirmModal.open) restoreRun.open = false">
+    <div class="glass-panel w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col gap-3 max-h-[92dvh] shadow-2xl"
+         style="padding-bottom: calc(1.25rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
+          </svg>
+        </div>
+        <div class="min-w-0 flex-1">
+          <h3 class="font-bold text-[15px] leading-tight truncate" x-text="`${t('restore')}: ${restoreRun.title}`"></h3>
+          <p class="text-[11px] text-muted font-mono-code mt-0.5" x-text="`${restoreRun.version ? restoreRun.version + ' • ' : ''}${restoreRun.elapsed}s`"></p>
+        </div>
+      </div>
+
+      <div x-show="!restoreRun.showLog" class="glass-inset rounded-3xl px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3 upd-fade shrink-0">
+        <div class="relative w-[136px] h-[136px] shrink-0">
+          <div class="absolute inset-5 rounded-full blur-2xl"
+               :class="[rstProg().outcome ? '' : 'rst-glow',
+                        {success: 'bg-emerald-400/35', warn: 'bg-amber-400/40', failed: 'bg-rose-500/35'}[rstProg().outcome] || 'bg-amber-400/35']"></div>
+          <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 136 136" aria-hidden="true">
+            <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" class="upd-ring-track"></circle>
+            <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" stroke-linecap="round" class="upd-ring-prog"
+                    :class="{success: 'stroke-emerald-400', warn: 'stroke-amber-400', failed: 'stroke-rose-500'}[rstProg().outcome] || 'stroke-amber-400'"
+                    stroke-dasharray="376.99" :stroke-dashoffset="(376.99 * (1 - restoreRun.shown / 100)).toFixed(2)"></circle>
+          </svg>
+          <svg x-show="!rstProg().outcome" x-transition.opacity.duration.400ms class="absolute inset-0 w-full h-full overflow-visible pointer-events-none" viewBox="0 0 136 136" aria-hidden="true">
+            <g class="rst-orb-out">
+              <circle cx="68" cy="68" r="68" fill="none" stroke-width="1.2" stroke-dasharray="2 6" class="rst-orb-path"></circle>
+              <circle cx="68" cy="0" r="3.2" class="rst-orb-sat"></circle>
+              <circle cx="68" cy="0" r="1.7" class="rst-orb-sat rst-orb-trail" transform="rotate(20 68 68)"></circle>
+            </g>
+            <g class="rst-sweep">
+              <circle cx="68" cy="68" r="50" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="54 260" class="rst-sweep-arc"></circle>
+            </g>
+          </svg>
+          <div class="absolute inset-[24px] rounded-full upd-disc flex items-center justify-center">
+            <template x-if="restoreRun.icon">
+              <img :src="restoreRun.icon" class="w-[62%] h-[62%] object-contain rounded-[22%] drop-shadow-md" alt="" />
+            </template>
+            <template x-if="!restoreRun.icon">
+              <svg class="w-9 h-9 text-amber-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
+              </svg>
+            </template>
+          </div>
+          <template x-if="rstProg().outcome">
+            <div class="absolute bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center text-white shadow-lg ring-4 ring-black/25 upd-pop"
+                 :class="{success: 'bg-emerald-500', warn: 'bg-amber-500', failed: 'bg-rose-500'}[rstProg().outcome]">
+              <svg x-show="rstProg().outcome === 'success'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path class="upd-draw" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+              <svg x-show="rstProg().outcome === 'warn'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v5m0 3.5h.01"/></svg>
+              <svg x-show="rstProg().outcome === 'failed'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
+            </div>
+          </template>
+        </div>
+        <div class="min-w-0 w-full space-y-1.5">
+          <div class="flex items-center justify-center gap-2">
+            <p class="font-bold text-[15px]" x-text="rstStageText()"></p>
+            <span x-show="!rstProg().outcome" class="font-mono-code text-[11px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 tabular-nums" x-text="Math.floor(restoreRun.shown) + '%'"></span>
+          </div>
+          <div x-show="rstProg().outcome === 'success' && restoreRun.version" class="flex items-center justify-center upd-fade">
+            <span class="font-mono-code text-[11px] px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 font-semibold" x-text="restoreRun.version"></span>
+          </div>
+          <p x-show="rstProg().outcome === 'success'" class="text-[12px] text-emerald-300 leading-snug" x-text="restoreRun.message"></p>
+          <p x-show="rstProg().outcome && rstProg().outcome !== 'success'" class="text-[12px] leading-snug"
+             :class="rstProg().outcome === 'failed' ? 'text-rose-300' : 'text-amber-200'"
+             x-text="restoreRun.message || (rstProg().outcome === 'failed' ? t('rst_failed_sub') : '')"></p>
+          <p x-show="!rstProg().outcome" class="text-[11px] text-muted font-mono-code leading-snug line-clamp-2 break-all min-h-[2.2em]" x-text="rstProg().detail || t('rst_connecting')"></p>
+        </div>
+        <div x-show="!rstProg().outcome" class="w-full h-1.5 rounded-full upd-bar-track overflow-hidden">
+          <div class="h-full rounded-full bg-linear-to-r from-amber-500 to-amber-300 relative overflow-hidden upd-bar" :style="`width: ${restoreRun.shown.toFixed(2)}%`">
+            <span class="absolute inset-0 upd-shimmer"></span>
+          </div>
+        </div>
+      </div>
+
+      <ol x-show="!restoreRun.showLog" class="glass-inset rounded-2xl px-3.5 py-2 shrink-0">
+        <template x-for="(s, i) in rstProg().order" :key="s">
+          <li class="flex items-center gap-3 py-1.5">
+            <span class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300"
+                  :class="{done: 'bg-emerald-500/20 text-emerald-400', active: 'bg-amber-500/20 text-amber-300', failed: 'bg-rose-500/20 text-rose-400', pending: 'bg-white/5 text-subtle'}[rstStepState(i)]">
+              <svg x-show="rstStepState(i) === 'done'" class="w-3.5 h-3.5 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+              <svg x-show="rstStepState(i) === 'active'" class="w-3.5 h-3.5 rst-spin" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M21 12a9 9 0 00-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+              <svg x-show="rstStepState(i) === 'failed'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
+              <span x-show="rstStepState(i) === 'pending'" class="w-1.5 h-1.5 rounded-full bg-current"></span>
+            </span>
+            <span class="text-[12.5px] flex-1 min-w-0 truncate"
+                  :class="rstStepState(i) === 'pending' ? 'text-subtle' : rstStepState(i) === 'active' ? 'font-semibold' : ''"
+                  x-text="t('rst_step_' + s)"></span>
+          </li>
+        </template>
+      </ol>
+
+      <pre x-show="restoreRun.showLog" x-ref="restoreLogBox"
+           class="glass-terminal font-mono-code rounded-2xl p-4 h-72 overflow-auto text-[11px] text-amber-200/90 leading-relaxed whitespace-pre-wrap break-all"
+           x-text="(restoreRun.log || []).join('\n') || t('rst_connecting')"></pre>
+
+      <button type="button"
+              @click="restoreRun.showLog = !restoreRun.showLog; if (restoreRun.showLog) _scrollRef('restoreLogBox')"
+              class="self-center glass-btn rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5 text-muted hover:text-[var(--text-primary)] shrink-0">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+          <path x-show="!restoreRun.showLog" stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3M5.25 20.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/>
+          <path x-show="restoreRun.showLog" stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm0 5.25h.007v.008H3.75V12zm0 5.25h.007v.008H3.75v-.008z"/>
+        </svg>
+        <span x-text="restoreRun.showLog ? t('upr_hide_log') : t('upr_show_log')"></span>
+      </button>
+
+      <button @click="restoreRun.open = false" :disabled="restoreRun.running"
+              class="w-full py-3 rounded-2xl text-xs font-semibold disabled:opacity-40 shrink-0"
+              :class="(rstProg().outcome === 'success' || rstProg().outcome === 'warn') ? 'glass-btn-primary' : 'glass-btn'"
+              x-text="(rstProg().outcome === 'success' || rstProg().outcome === 'warn') ? t('upr_done_btn') : t('close')"></button>
+    </div>
+  </div>

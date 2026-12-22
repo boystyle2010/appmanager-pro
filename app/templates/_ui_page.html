@@ -1,0 +1,561 @@
+  <div class="page-layer safe-bottom">
+    <!-- Slim Sticky Glass Header -->
+    <header class="glass-header sticky top-0 z-40">
+      <div class="max-w-7xl mx-auto px-3.5 sm:px-4 h-[68px] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button x-show="embedded" x-cloak type="button" @click="leaveEmbed()" data-embed-back
+                  class="glass-btn w-9 h-9 -ml-0.5 rounded-full flex items-center justify-center text-sky-400 shrink-0"
+                  aria-label="Home OS" title="Home OS">
+            <svg class="w-[18px] h-[18px] -ml-0.5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="brand-squircle w-[42px] h-[42px] shrink-0">
+            <img src="/assets/icon.png?v=2" :src="appIconSrc()" alt="App Manager Pro" />
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h1 class="font-bold text-[17px] leading-6 tracking-tight whitespace-nowrap">App Manager</h1>
+              <span class="pro-badge relative top-[1px]">PRO</span>
+            </div>
+            <p class="text-[12px] text-muted flex items-center gap-1.5 h-[18px] leading-[18px]">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399] shrink-0 relative top-[1px]"></span>
+              <span class="leading-none whitespace-nowrap" x-text="`${summary.running}/${summary.total} ${t('running')}`"></span>
+              <span x-show="lastChecked" class="hidden sm:inline text-subtle leading-4" x-text="`• ${formatRelativeTime(lastChecked)}`"></span>
+            </p>
+          </div>
+        </div>
+
+        <div class="hidden md:block flex-1 max-w-md mx-3">
+          <div class="relative">
+            <svg class="w-[18px] h-[18px] text-muted absolute z-10 left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
+            </svg>
+            <input x-ref="searchInput" type="text" x-model="search" :placeholder="t('searchPlaceholder')"
+                   class="glass-input w-full rounded-2xl pl-10 pr-10 py-2 text-xs" />
+            <kbd class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono-code px-1.5 py-0.5 rounded-md bg-[var(--glass-surface)] border border-[var(--glass-border)] text-subtle">/</kbd>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Desktop only: Deploy + Check (mobile có ở hàng tìm kiếm) -->
+          <button x-show="isAdmin()" @click="openDeployModal()" :title="t('deployApp')"
+                  class="hidden md:inline-flex glass-btn-primary h-9 px-3 rounded-xl text-xs font-semibold items-center justify-center gap-1.5">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+            <span x-text="t('deployShort')"></span>
+          </button>
+          <button x-show="canUpdate()" @click="checkUpdates(false)" :disabled="checkingUpdates" :title="t('checkShort')"
+                  class="hidden md:inline-flex glass-btn h-9 w-9 rounded-xl items-center justify-center text-sky-400 disabled:opacity-70">
+            <svg class="w-4 h-4" :class="checkingUpdates ? 'animate-spin' : ''" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M20.49 9A9 9 0 005.64 5.64L4 9m16 6l-1.64 3.36A9 9 0 013.51 15"/></svg>
+          </button>
+
+          <div class="glass-btn hdr-pill h-[42px] rounded-full flex items-center px-1">
+            <button @click="openTaskManager()" :title="t('taskManager')" class="w-10 h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition">
+              <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5h3.75l2.25-7.5 4.5 12 2.25-4.5H21"/></svg>
+            </button>
+            <span class="hdr-sep"></span>
+            <button @click="openSettings()" :title="t('settings')"
+                    class="w-10 h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition">
+              <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.343 3.94c.09-.542.56-.94 1.11-.94h1.093c.55 0 1.02.398 1.11.94l.149.894c.07.424.384.764.78.93.398.164.855.142 1.205-.108l.737-.527a1.125 1.125 0 011.45.12l.773.774c.39.389.44 1.002.12 1.45l-.527.737c-.25.35-.272.806-.107 1.204.165.397.505.71.93.78l.893.15c.543.09.94.56.94 1.109v1.094c0 .55-.397 1.02-.94 1.11l-.893.149c-.425.07-.765.383-.93.78-.165.398-.143.854.107 1.204l.527.738c.32.447.269 1.06-.12 1.45l-.774.773a1.125 1.125 0 01-1.449.12l-.738-.527c-.35-.25-.806-.272-1.203-.107-.397.165-.71.505-.781.929l-.149.894c-.09.542-.56.94-1.11.94h-1.094c-.55 0-1.019-.398-1.11-.94l-.148-.894c-.071-.424-.384-.764-.781-.93-.398-.164-.854-.142-1.204.108l-.738.527c-.447.32-1.06.269-1.45-.12l-.773-.774a1.125 1.125 0 01-.12-1.45l.527-.737c.25-.35.273-.806.108-1.204-.165-.397-.505-.71-.93-.78l-.894-.15c-.542-.09-.94-.56-.94-1.109v-1.094c0-.55.398-1.02.94-1.11l.894-.149c.424-.07.765-.383.93-.78.165-.398.143-.854-.107-1.204l-.527-.738a1.125 1.125 0 01.12-1.45l.773-.773a1.125 1.125 0 011.45-.12l.737.527c.35.25.807.272 1.204.107.397-.165.71-.505.78-.929l.15-.894z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+            <span class="hdr-sep"></span>
+            <button @click="logout()" :title="t('logout')"
+                    class="w-10 h-full flex items-center justify-center text-rose-400/90 hover:text-rose-400 transition">
+              <svg class="w-[19px] h-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 pt-4">
+      <!-- Chọn máy chủ (0.18): chỉ hiện khi đã thêm máy khác -->
+      <div x-show="srv.list.length" x-cloak class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 mb-3">
+        <button @click="selectServer('')" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold transition"
+                :class="!remote.id ? 'glass-btn-primary' : 'glass-btn text-muted'">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span x-text="t('svThis')"></span>
+          <span x-show="summary.updates" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-amber-500/25 text-amber-300" x-text="summary.updates"></span>
+        </button>
+        <button @click="selectServer('*')" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold transition"
+                :class="remote.id === '*' ? 'glass-btn-primary' : 'glass-btn text-muted'">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+          <span x-text="t('svAll')"></span>
+        </button>
+        <template x-for="sv in srv.list" :key="sv.id">
+          <button @click="selectServer(sv.id)" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold transition"
+                  :class="remote.id === sv.id ? 'glass-btn-primary' : 'glass-btn text-muted'">
+            <span class="w-1.5 h-1.5 rounded-full" :class="!sv.status?.checked ? 'bg-slate-500' : sv.status.ok ? 'bg-emerald-400' : 'bg-rose-400'"></span>
+            <span x-text="sv.name"></span>
+            <span x-show="sv.status?.apps?.updates" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-amber-500/25 text-amber-300" x-text="sv.status?.apps?.updates"></span>
+          </button>
+        </template>
+      </div>
+
+      <!-- App của máy khác -->
+      <template x-if="remote.id">
+        <div class="space-y-3.5">
+          <!-- Gộp mọi máy (0.21) -->
+          <div x-show="remote.id === '*'" class="glass-panel rounded-[22px] p-4 space-y-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="font-bold text-[15px] truncate" x-text="t('svAllTitle')"></h2>
+                <p class="text-[11px] text-muted mt-0.5" x-text="remote.data ? t('svAllSummary').replace('{n}', remote.data.summary.total).replace('{u}', remote.data.summary.updates).replace('{s}', remote.data.servers) : t('svLoading')"></p>
+              </div>
+              <button @click="reloadRemote()" :disabled="remote.loading" :aria-label="t('logRefresh')"
+                      class="glass-btn w-9 h-9 rounded-xl flex items-center justify-center text-sky-400 shrink-0 disabled:opacity-50">
+                <svg class="w-4 h-4" :class="remote.loading && 'animate-spin'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+              </button>
+            </div>
+            <div class="relative">
+              <svg class="w-4 h-4 absolute z-10 left-2.5 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+              <input type="search" x-model="remote.q" :placeholder="t('svAllSearch')" autocapitalize="off" autocorrect="off" spellcheck="false"
+                     class="glass-input w-full rounded-xl py-2 pl-8 pr-3 text-xs" />
+            </div>
+            <template x-for="e in (remote.data?.errors || [])" :key="e.name">
+              <div class="rounded-xl px-3 py-2 bg-rose-500/12 border border-rose-500/30 text-[11px] text-rose-300 break-words">
+                <span class="font-semibold" x-text="e.name + ': '"></span><span x-text="e.error"></span>
+              </div>
+            </template>
+            <p class="text-[10.5px] text-subtle leading-snug" x-text="t('svAllNote')"></p>
+          </div>
+          <div x-show="remote.id !== '*'" class="glass-panel rounded-[22px] p-4 space-y-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="font-bold text-[15px] truncate" x-text="currentServer()?.name"></h2>
+                <p class="font-mono-code text-[11px] text-subtle break-all" x-text="currentServer()?.url"></p>
+                <p class="text-[11px] text-muted mt-0.5" x-text="currentServer() ? serverStatusText(currentServer()) : ''"></p>
+              </div>
+              <a :href="currentServer()?.url" target="_blank" rel="noopener" class="glass-btn px-3 py-2 rounded-xl text-[11px] font-semibold text-sky-400 shrink-0" x-text="t('svOpenWeb')"></a>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button x-show="canUpdate()" @click="remoteCheck()" :disabled="remote.checking || remote.loading" class="glass-btn py-2.5 rounded-xl text-xs font-semibold disabled:opacity-50"
+                      x-text="remote.checking ? t('svCheckingUpdates') : t('svCheck')"></button>
+              <button x-show="canUpdate()" @click="confirmRemoteUpdateAll()" :disabled="!remote.data?.summary?.updates" class="glass-btn-update py-2.5 rounded-xl text-xs font-semibold disabled:opacity-40"
+                      x-text="t('svUpdateAll') + (remote.data?.summary?.updates ? ' (' + remote.data.summary.updates + ')' : '')"></button>
+            </div>
+          </div>
+          <div x-show="remote.error" class="glass-panel rounded-2xl p-3.5 border-rose-500/40 bg-rose-500/15 text-xs text-rose-300 break-words" x-text="remote.error"></div>
+          <div x-show="remote.loading && !remote.data" class="glass-panel rounded-[22px] p-10 text-center text-sm text-muted" x-text="t('svLoading')"></div>
+          <div x-show="remote.data" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            <template x-for="ra in remoteApps()" :key="(ra._server ?? '') + '/' + ra.name">
+              <div class="glass-card rounded-[22px] p-4 space-y-3" :class="ra.has_update ? 'glass-card-update' : ''">
+                <div class="flex items-center gap-3">
+                  <template x-if="ra.icon">
+                    <div class="w-11 h-11 rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center glass-icon-box p-1.5">
+                      <img :src="ra.icon" :alt="ra.title" class="w-full h-full object-contain rounded-lg" @error="ra.icon = ''" />
+                    </div>
+                  </template>
+                  <template x-if="!ra.icon">
+                    <div class="w-11 h-11 rounded-[14px] shrink-0 flex items-center justify-center text-white font-bold text-xs uppercase ring-1 ring-white/20"
+                         :class="avatarGradient(ra.title)" x-text="ra.title.slice(0, 2)"></div>
+                  </template>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-semibold text-[15px] leading-tight truncate" x-text="ra.title"></h3>
+                    <p class="text-[11px] text-muted truncate flex items-center gap-1.5">
+                      <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="ra.status === 'running' ? 'bg-emerald-400' : 'bg-slate-500'"></span>
+                      <span x-text="ra.name"></span>
+                    </p>
+                    <p x-show="remote.id === '*'" class="mt-1 inline-flex items-center gap-1 max-w-full text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
+                       :class="ra._server ? 'bg-violet-500/12 text-violet-300 border border-violet-400/25' : 'bg-emerald-500/12 text-emerald-300 border border-emerald-400/25'">
+                      <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.25 14.25h13.5m-13.5 0a3 3 0 01-3-3m3 3a3 3 0 100 6h13.5a3 3 0 100-6m-16.5-3a3 3 0 013-3h13.5a3 3 0 013 3m-19.5 0a4.5 4.5 0 01.9-2.7L5.737 5.1a3.375 3.375 0 012.7-1.35h7.126c1.062 0 2.062.5 2.7 1.35l2.587 3.45a4.5 4.5 0 01.9 2.7m0 0a3 3 0 01-3 3m0 3h.008v.008h-.008v-.008zm0-6h.008v.008h-.008v-.008zm-3 6h.008v.008h-.008v-.008zm0-6h.008v.008h-.008v-.008z"/></svg>
+                      <span class="truncate" x-text="ra._serverName"></span>
+                    </p>
+                  </div>
+                  <span class="h-6 inline-flex items-center text-[9.5px] px-2 rounded-lg font-semibold uppercase tracking-wider border leading-none shrink-0"
+                        :class="ra.manage === 'run' ? 'bg-teal-500/12 text-teal-300 border-teal-400/25' : ra.source === 'casaos' ? 'bg-indigo-500/12 text-indigo-300 border-indigo-400/20' : 'bg-sky-500/12 text-sky-300 border-sky-400/20'"
+                        x-text="ra.manage === 'run' ? 'run' : ra.source"></span>
+                </div>
+                <p class="text-[11.5px] font-mono-code truncate" :class="ra.has_update ? 'text-amber-300' : 'text-muted'"
+                   x-text="ra.has_update ? `${ra.version || '?'} → ${ra.remote_version || '?'}` : (ra.version || ra.image_tag || '')"></p>
+                <!-- App của máy này trong danh sách gộp: dùng cửa sổ cập nhật + menu thao tác như trang chính -->
+                <div x-show="ra._server === ''" class="flex gap-2">
+                  <button x-show="ra.has_update && ra.can_update && canUpdate()" @click="openUpdateModal(ra)" class="glass-btn-update flex-1 h-9 rounded-xl text-xs font-semibold" x-text="t('svUpdate')"></button>
+                  <button @click="openLogs(ra)" class="glass-btn flex-1 h-9 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/></svg>
+                    <span x-text="t('svLogs')"></span>
+                  </button>
+                  <button @click="openActionSheet(ra)" class="glass-btn h-9 px-3 rounded-xl text-xs font-semibold" :aria-label="t('svMore')">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                  </button>
+                </div>
+                <template x-if="ra._server !== ''">
+                  <div class="space-y-2">
+                    <div class="flex gap-2">
+                      <button x-show="ra.has_update && ra.can_update && canUpdate()" @click="confirmRemoteUpdate(ra)" class="glass-btn-update flex-1 h-9 rounded-xl text-xs font-semibold" x-text="t('svUpdate')"></button>
+                      <button x-show="ra.status === 'running' && canUpdate()" @click="remoteAction(ra, 'restart')" :disabled="remote.busy === rkey(ra)"
+                              class="glass-btn flex-1 h-9 rounded-xl text-xs font-semibold disabled:opacity-50" x-text="remote.busy === rkey(ra) ? '…' : t('restart')"></button>
+                      <button x-show="ra.status === 'running' && !ra.is_self && canUpdate()" @click="remoteAction(ra, 'stop')" :disabled="remote.busy === rkey(ra)"
+                              class="glass-btn h-9 px-3 rounded-xl text-xs font-semibold text-rose-400 disabled:opacity-50" x-text="t('stop')"></button>
+                      <button x-show="ra.status !== 'running' && canUpdate()" @click="remoteAction(ra, 'start')" :disabled="remote.busy === rkey(ra)"
+                              class="glass-btn flex-1 h-9 rounded-xl text-xs font-semibold text-emerald-300 disabled:opacity-50" x-text="remote.busy === rkey(ra) ? '…' : t('start')"></button>
+                    </div>
+                    <div class="flex gap-2">
+                      <button @click="openLogs(ra, currentServerOf(ra))" class="glass-btn flex-1 h-8 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/></svg>
+                        <span x-text="t('svLogs')"></span>
+                      </button>
+                      <button x-show="!ra.is_self && canUpdate()" @click="confirmRemoteRestore(ra)" :disabled="remote.busy === rkey(ra)" class="glass-btn flex-1 h-8 rounded-xl text-[11px] font-semibold text-amber-300 flex items-center justify-center gap-1.5 disabled:opacity-50">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
+                        <span x-text="t('restore')"></span>
+                      </button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+          <p x-show="remote.id !== '*'" class="text-center text-[10.5px] text-subtle" x-text="t('svRemoteNote')"></p>
+        </div>
+      </template>
+
+      <div x-show="!remote.id">
+      <!-- Dismissible Update Notification Banner + Update All -->
+      <div x-show="showUpdateBanner" x-cloak x-transition
+           class="glass-panel rounded-[22px] p-4 mb-4 border-amber-400/35 bg-linear-to-r from-amber-500/12 via-orange-500/8 to-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 relative">
+        <div class="flex items-start sm:items-center justify-between gap-3 min-w-0 flex-1">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center text-amber-400 shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-amber-300 leading-snug"
+                 x-text="`${summary.updates} ${t('updatesAvailable')}`"></p>
+              <p class="text-[11px] text-muted mt-0.5" x-show="lastChecked"
+                 x-text="`${t('lastChecked')}: ${formatRelativeTime(lastChecked)}`"></p>
+            </div>
+          </div>
+
+          <button @click="dismissUpdateBanner()" :title="t('dismissBanner')" aria-label="Dismiss"
+                  class="sm:hidden glass-btn w-7 h-7 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-[auto_1fr_auto] sm:flex items-center gap-2 shrink-0">
+          <button @click="filter = (filter === 'updates' ? 'all' : 'updates')"
+                  class="glass-btn h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+            <span x-text="filter === 'updates' ? t('showAll') : t('viewUpdates')"></span>
+          </button>
+          <button x-show="canUpdate()" @click="confirmBatchUpdate()"
+                  class="glass-btn-update h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+            </svg>
+            <span class="whitespace-nowrap" x-text="`${t('updateAll')} (${updateAllTargets.length}${updateAllTargets.length !== updatableApps.length ? '/' + updatableApps.length : ''})`"></span>
+          </button>
+          <button x-show="canUpdate()" @click="openUpdateAllPicker()" :title="t('customizeUpdateAll')" :aria-label="t('customizeUpdateAll')"
+                  class="h-9 w-10 rounded-xl inline-flex items-center justify-center border transition"
+                  :class="updateAllTargets.length !== updatableApps.length
+                    ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                    : 'glass-btn text-muted'">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/>
+            </svg>
+          </button>
+          <button @click="dismissUpdateBanner()" :title="t('dismissBanner')" aria-label="Dismiss"
+                  class="hidden sm:flex glass-btn w-8 h-8 rounded-full items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0 ml-1">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile: Search + Check + Deploy -->
+      <div class="md:hidden mb-3 flex items-center gap-2">
+        <div class="relative flex-1 min-w-0">
+          <svg class="w-[18px] h-[18px] text-muted absolute z-10 left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/>
+          </svg>
+          <input type="text" x-model="search" :placeholder="t('searchPlaceholder')"
+                 class="glass-input w-full h-11 rounded-2xl pl-10 pr-9 text-sm" />
+          <button x-show="search" x-cloak @click="search = ''" aria-label="Clear search"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-subtle hover:text-[var(--text-primary)]">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <button x-show="canUpdate()" @click="checkUpdates(false)" :disabled="checkingUpdates" :title="t('checkShort')" aria-label="Check updates"
+                class="glass-btn h-11 w-11 rounded-2xl shrink-0 flex items-center justify-center text-sky-400 disabled:opacity-70">
+          <svg class="w-[18px] h-[18px]" :class="checkingUpdates ? 'animate-spin' : ''" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M20.49 9A9 9 0 005.64 5.64L4 9m16 6l-1.64 3.36A9 9 0 013.51 15"/></svg>
+        </button>
+        <button x-show="isAdmin()" @click="openDeployModal()" :title="t('deployApp')" aria-label="Deploy"
+                class="glass-btn-primary h-11 w-11 rounded-2xl shrink-0 flex items-center justify-center">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+        </button>
+      </div>
+
+      <!-- Sort + Filter Pills -->
+      <div class="flex items-stretch gap-2 mb-4">
+      <div class="relative shrink-0 flex pb-1" @click.outside="sortMenuOpen = false" @keydown.escape.window="sortMenuOpen = false">
+        <button @click="sortMenuOpen = !sortMenuOpen" :aria-label="t('sortBy')"
+                class="h-full inline-flex items-center justify-center gap-1.5 px-3.5 rounded-2xl text-xs font-semibold transition"
+                :class="sortMode !== 'smart' ? 'glass-btn-primary' : 'glass-btn text-muted'">
+          <svg class="w-[18px] h-[18px] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7h12M3 12h8M3 17h4m10-9v12m0 0l-3-3m3 3l3-3"/></svg>
+          <span class="hidden sm:inline" x-text="t('sort_' + sortMode)"></span>
+        </button>
+        <div x-show="sortMenuOpen" x-cloak x-transition.opacity
+             class="absolute left-0 top-full mt-2 z-30 w-52 glass-panel rounded-2xl p-1.5 shadow-xl">
+          <p class="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-subtle" x-text="t('sortBy')"></p>
+          <template x-for="opt in sortOptions" :key="opt">
+            <button @click="setSort(opt)"
+                    class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs text-left transition hover:bg-[var(--glass-surface-hover)]"
+                    :class="sortMode === opt ? 'text-sky-400 font-semibold' : ''">
+              <span x-text="t('sort_' + opt)"></span>
+              <svg x-show="sortMode === opt" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            </button>
+          </template>
+        </div>
+      </div>
+      <div class="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <template x-for="tab in filterTabs" :key="tab.id">
+          <button @click="filter = tab.id"
+                  class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all"
+                  :class="filter === tab.id
+                    ? (tab.id === 'updates' ? 'glass-btn-update' : 'glass-btn-primary')
+                    : 'glass-btn text-muted'">
+            <span x-text="t(tab.labelKey)"></span>
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] leading-none"
+                  :class="filter === tab.id
+                    ? 'bg-white/25 text-white'
+                    : (tab.id === 'updates' && summary.updates > 0 ? 'bg-amber-500/25 text-amber-300' : 'bg-[var(--glass-surface)] text-subtle')"
+                  x-text="countForTab(tab.id)"></span>
+          </button>
+        </template>
+      </div>
+      </div>
+
+      <!-- Error Banner -->
+      <div x-show="error" x-cloak
+           class="glass-panel rounded-2xl p-3.5 mb-4 border-rose-500/40 bg-rose-500/15 text-xs text-rose-400 flex items-center justify-between gap-3">
+        <span x-text="error"></span>
+        <button @click="error = ''" class="glass-btn px-2.5 py-1 rounded-lg text-xs">OK</button>
+      </div>
+
+      <!-- App Grid -->
+      <div x-show="filteredApps.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+        <template x-for="app in filteredApps" :key="app.full_id">
+          <div class="glass-card rounded-[22px] p-4 flex flex-col justify-between gap-3"
+               :class="app.has_update ? 'glass-card-update' : ''">
+
+            <div @click="openUpdateModal(app)" class="cursor-pointer group space-y-3">
+              <div class="flex items-center gap-3">
+                <template x-if="app.icon">
+                  <div class="w-11 h-11 rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center shadow-xs"
+                       :class="app.is_self ? 'brand-squircle' : 'glass-icon-box p-1.5'">
+                    <img :src="app.icon" :alt="app.title"
+                         :class="app.is_self ? '' : 'w-full h-full object-contain rounded-lg'"
+                         @error="app.icon = ''" />
+                  </div>
+                </template>
+                <template x-if="!app.icon">
+                  <div class="w-11 h-11 rounded-[14px] shrink-0 flex items-center justify-center text-white font-bold text-xs uppercase shadow-xs ring-1 ring-white/20"
+                       :class="avatarGradient(app.title)" x-text="app.title.slice(0, 2)"></div>
+                </template>
+
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <h2 class="font-semibold text-[15px] leading-tight truncate group-hover:text-sky-400 transition"
+                        :title="app.title" x-text="app.title"></h2>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span class="h-6 inline-flex items-center text-[9.5px] px-2 rounded-lg font-semibold uppercase tracking-wider border leading-none"
+                            :class="app.manage === 'run' ? 'bg-teal-500/12 text-teal-300 border-teal-400/25'
+                              : app.source === 'casaos'
+                              ? 'bg-indigo-500/12 text-indigo-300 border-indigo-400/20'
+                              : 'bg-sky-500/12 text-sky-300 border-sky-400/20'"
+                            :title="app.manage === 'run' ? t('runBadgeTitle') : ''"
+                            x-text="app.manage === 'run' ? 'run' : app.source"></span>
+                      <button @click.stop="openActionSheet(app)" :aria-label="t('moreActions')"
+                              class="h-6 w-8 rounded-lg border border-[var(--glass-border)] bg-white/5 inline-flex items-center justify-center text-muted hover:text-[var(--text-primary)] hover:bg-white/10 active:bg-white/15 transition">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                          <circle cx="5" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="19" cy="12" r="1.75"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-1.5 mt-1 text-[11px] font-medium">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0"
+                          :class="app.status === 'running' ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-slate-500'"></span>
+                    <span :class="app.status === 'running' ? 'text-emerald-400' : 'text-subtle'"
+                          x-text="app.status === 'running' ? t('statusRunning') : app.status"></span>
+                    <span x-show="app.uptime" class="text-subtle">•</span>
+                    <span x-show="app.uptime" class="text-muted truncate" x-text="app.uptime"></span>
+
+                  </div>
+                </div>
+              </div>
+
+              <div class="glass-inset rounded-2xl px-3 py-2.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <template x-if="app.has_update">
+                    <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span class="font-mono-code text-muted truncate" x-text="app.version"></span>
+                      <svg class="w-3 h-3 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/>
+                      </svg>
+                      <span class="font-mono-code font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 truncate"
+                            x-text="app.remote_version || t('newBuild')"></span>
+                    </div>
+                  </template>
+
+                  <template x-if="!app.has_update">
+                    <div class="flex items-center justify-between gap-2 min-w-0 flex-1">
+                      <span class="font-mono-code font-medium text-sky-400 truncate" x-text="app.version"></span>
+                      <span x-show="app.is_skipped"
+                            class="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-muted shrink-0"
+                            x-text="t('skippedBadge')"></span>
+                      <span x-show="!app.is_skipped && app.checked_at && !app.update_error"
+                            class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400/90 shrink-0">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
+                        </svg>
+                        <span x-text="t('upToDate')"></span>
+                      </span>
+                      <span x-show="!app.checked_at" class="text-[10px] text-subtle italic shrink-0" x-text="t('notChecked')"></span>
+                      <span x-show="app.checked_at && app.update_error && !app.is_skipped && !app.update_error.includes('rate limit')"
+                            class="text-[10px] text-subtle truncate max-w-[45%]" :title="app.update_error" x-text="app.update_error"></span>
+                    </div>
+                  </template>
+
+                  <svg class="w-3.5 h-3.5 text-subtle shrink-0 group-hover:translate-x-0.5 group-hover:text-sky-400 transition"
+                       fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
+                  </svg>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 min-w-0">
+                  <p class="font-mono-code text-[10.5px] text-subtle truncate min-w-0" :title="app.image" x-text="shortImage(app.image)"></p>
+                  <div x-show="channelBadge(app) || app.auto_update || app.dup_compose || vulnBadge(app, true)" class="flex items-center gap-1 shrink-0">
+                    <template x-if="vulnBadge(app, true)">
+                      <button type="button" @click.stop="openVulns(app)" :title="vulnBadge(app).title" :aria-label="vulnBadge(app).title"
+                              class="inline-flex items-center justify-center gap-0.5 h-[18px] px-1.5 rounded-md text-[9px] leading-none font-bold border"
+                              :class="vulnBadge(app).crit ? 'bg-rose-500/20 text-rose-300 border-rose-400/50' : 'bg-orange-500/15 text-orange-300 border-orange-400/45'">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0-10.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285zM12 15.75h.008v.008H12v-.008z"/></svg>
+                        <span x-text="vulnBadge(app).n"></span>
+                      </button>
+                    </template>
+                    <button x-show="app.dup_compose" type="button" @click.stop="app.dup_skipped ? openDupPopup(app) : openEditModal(app)"
+                            :title="t(app.dup_skipped ? 'dupComposeSkippedBadge' : 'dupComposeBadge')" :aria-label="t(app.dup_skipped ? 'dupComposeSkippedBadge' : 'dupComposeBadge')"
+                            class="inline-flex items-center justify-center gap-0.5 h-[18px] px-1.5 rounded-md text-[9px] leading-none font-bold border"
+                            :class="app.dup_skipped ? 'bg-white/5 text-muted border-[var(--glass-border)]' : 'bg-amber-500/15 text-amber-300 border-amber-400/45'">
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75"/>
+                      </svg>
+                      <span x-text="app.dup_compose + 1"></span>
+                    </button>
+                    <template x-if="channelBadge(app)">
+                      <span class="inline-flex items-center justify-center h-[18px] min-w-[38px] px-1.5 rounded-md text-[9px] leading-none font-bold uppercase tracking-wider border"
+                            :class="channelBadge(app).on ? 'bg-violet-500/25 text-violet-200 border-violet-400/50' : 'border-dashed border-violet-400/55 text-violet-300'"
+                            :title="channelBadge(app).title" x-text="channelBadge(app).label"></span>
+                    </template>
+                    <span x-show="app.auto_update"
+                          class="inline-flex items-center justify-center h-[18px] min-w-[38px] px-1.5 rounded-md text-[9px] leading-none font-bold tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-400/30">AUTO</span>
+                  </div>
+                </div>
+
+                <!-- Quy tắc tự cập nhật đang giữ bản mới lại (0.20) -->
+                <p x-show="app.auto_hold" x-cloak class="flex items-center gap-1.5 text-[10.5px] leading-snug text-sky-300/95 min-w-0">
+                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                  <span class="truncate" x-text="holdText(app.auto_hold)"></span>
+                </p>
+                <!-- Nguồn cập nhật đang bị giới hạn: trạng thái trên thẻ là lần kiểm tra trước -->
+                <p x-show="(app.update_error || '').includes('rate limit')" x-cloak
+                   class="flex items-center gap-1.5 text-[10.5px] leading-snug text-amber-300/95 min-w-0" :title="app.update_error">
+                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.25 9v6m-4.5 0V9M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                  <span class="truncate" x-text="t('apiCardPaused').replace('{t}', ((app.update_error || '').match(/until (\d{1,2}:\d{2})/) || [,'?'])[1])"></span>
+                </p>
+
+                <!-- Không dùng được compose: nói rõ lý do + cách khắc phục -->
+                <button x-show="!app.can_update && app.compose_issue && !app.is_self" type="button" @click.stop="openComposeHint(app)"
+                        class="w-full flex items-center gap-1.5 text-left text-[10.5px] leading-snug text-amber-300/95 hover:text-amber-200 min-w-0">
+                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+                  </svg>
+                  <span class="truncate" x-text="t(app.compose_issue === 'not_compose' ? 'hintCardNotCompose' : app.compose_issue === 'external' ? 'hintCardExternal' : app.compose_issue === 'autoremove' ? 'hintCardAutoRemove' : 'hintCardNotMounted')"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 pt-0.5">
+              <template x-if="app.has_update && app.manage !== 'external'">
+                <button @click="openUpdateModal(app)"
+                        class="glass-btn-update flex-1 h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+                  <svg x-show="canUpdate()" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+                  </svg>
+                  <svg x-show="!canUpdate()" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                  </svg>
+                  <span x-text="canUpdate() ? t('updateNow') : t('viewUpdate')"></span>
+                </button>
+              </template>
+
+              <template x-if="(!app.has_update || app.manage === 'external') && app.port_map && app.status === 'running'">
+                <a :href="buildWebUrl(app)" target="_blank" rel="noopener"
+                   class="glass-btn-primary flex-1 h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+                  <span x-text="t('open')"></span>
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/>
+                  </svg>
+                </a>
+              </template>
+
+              <template x-if="(!app.has_update || app.manage === 'external') && (!app.port_map || app.status !== 'running')">
+                <button @click="app.status === 'running' || !canUpdate() ? openLogs(app) : runAction(app, 'start')"
+                        :disabled="busyId === app.id"
+                        class="flex-1 h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        :class="app.status === 'running' ? 'glass-btn text-sky-400' : 'glass-btn-primary'">
+                  <svg x-show="app.status !== 'running'" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+                  <svg x-show="app.status === 'running'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z"/>
+                  </svg>
+                  <span x-text="app.status === 'running' ? t('logs') : t('start')"></span>
+                </button>
+              </template>
+
+              <button x-show="app.latest_backup && canUpdate()" @click="confirmRestoreApp(app)"
+                      :disabled="(app.backups || []).some(x => x.file === backupsState.busyFile)"
+                      :title="app.latest_backup ? `${app.latest_backup.version || ''} • ${formatTs(app.latest_backup.created)}` : ''"
+                      class="glass-btn h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 text-amber-300 shrink-0 disabled:opacity-50">
+                <svg x-show="!(app.backups || []).some(x => x.file === backupsState.busyFile)" class="w-3.5 h-3.5"
+                     fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
+                </svg>
+                <svg x-show="(app.backups || []).some(x => x.file === backupsState.busyFile)" class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" class="opacity-25"/>
+                  <path d="M21 12a9 9 0 00-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+                <span x-text="t('restore')"></span>
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div x-show="!loading && filteredApps.length === 0" x-cloak
+           class="glass-panel rounded-[22px] p-12 text-center text-sm text-muted"
+           x-text="t('noApps')"></div>
+
+      </div>
+
+      <!-- Bản quyền -->
+      <footer class="mt-10 mb-2 text-center text-[11px] leading-relaxed text-subtle">
+        <p>
+          © 2026 <a href="https://github.com/boystyle2010" target="_blank" rel="noopener" class="hover:text-[var(--text-primary)]">boystyle2010</a>
+          · AppManager Pro v{{ version }}
+        </p>
+        <p>
+          <a href="https://github.com/boystyle2010/appmanager-pro/blob/main/LICENSE" target="_blank" rel="noopener" class="hover:text-[var(--text-primary)]">MIT License</a>
+          · <a href="https://github.com/boystyle2010/appmanager-pro" target="_blank" rel="noopener" class="hover:text-[var(--text-primary)]">GitHub</a>
+        </p>
+      </footer>
+    </main>
+  </div>

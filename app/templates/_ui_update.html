@@ -1,0 +1,386 @@
+  <!-- MODAL 2: Update Details + Changelog + Skip Update -->
+  <div x-show="updateModal.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-md"
+       @click.self="closeUpdateModal()" @keydown.escape.window="if (!confirmModal.open) closeUpdateModal()">
+    <div class="glass-panel w-full max-w-2xl rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col max-h-[90dvh]"
+         style="padding-bottom: calc(1.25rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
+      <div class="sheet-handle sm:hidden"></div>
+
+      <div class="pb-4 border-b border-[var(--glass-border)]">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <template x-if="updateModal.app && updateModal.app.icon">
+            <div class="w-12 h-12 rounded-2xl shrink-0 overflow-hidden flex items-center justify-center shadow-md"
+                 :class="updateModal.app.is_self ? 'brand-squircle' : 'glass-icon-box p-1.5'">
+              <img :src="updateModal.app.icon" class="w-full h-full object-contain rounded-xl" />
+            </div>
+          </template>
+          <template x-if="updateModal.app && !updateModal.app.icon">
+            <div class="w-12 h-12 rounded-2xl shrink-0 flex items-center justify-center text-white font-bold text-base uppercase"
+                 :class="avatarGradient(updateModal.app.title)" x-text="updateModal.app.title.slice(0, 2)"></div>
+          </template>
+
+          <div class="min-w-0">
+            <h3 class="font-bold text-base sm:text-lg truncate" x-text="updateModal.app?.title"></h3>
+            <p class="text-[11px] text-muted font-mono-code truncate" x-text="updateModal.app?.image"></p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+        <button x-show="canUpdate()" @click="refreshSingleApp()" :disabled="updateModal.checking || updateModal.updating" :aria-label="t('checkOne')" :title="t('checkOne')"
+                class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-sky-400 shrink-0 disabled:opacity-50">
+          <svg class="w-4 h-4" :class="updateModal.checking ? 'animate-spin' : ''" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/>
+          </svg>
+        </button>
+        <button @click="closeUpdateModal()" aria-label="Close"
+                class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+        </div>
+      </div>
+      <!-- versions: own full-width line (not squeezed by the buttons, so "old → new" stays on one line on a phone) -->
+      <div class="flex items-center gap-1.5 mt-2 flex-wrap pl-[62px] whitespace-nowrap">
+        <span class="font-mono-code text-[11px] px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-400 border border-sky-400/25"
+              x-show="!updModalSameVersion()" x-text="updateModal.app?.version"></span>
+        <span class="text-subtle text-xs" x-show="!updModalSameVersion()">→</span>
+        <span class="font-mono-code text-[11px] px-2 py-0.5 rounded-lg border font-semibold"
+              :class="updateModal.preview
+                ? (updateModal.preview.kind === 'pre' ? 'bg-violet-500/20 text-violet-200 border-violet-400/45'
+                  : updateModal.preview.kind === 'version' ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                  : 'bg-sky-500/15 text-sky-300 border-sky-400/40')
+                : (updateModal.app?.raw_has_update
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                  : 'bg-emerald-500/15 text-emerald-400 border-emerald-400/30')"
+              x-text="updateModal.preview ? channelVersion(updateModal.preview) : (updateModal.app?.remote_version || updateModal.app?.version)"></span>
+      </div>
+      </div>
+
+      <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-4 flex flex-col gap-3.5">
+        <div x-show="updateModal.loading && !updateModal.updateLogs && !updateModal.updating" class="py-10 text-center text-xs text-muted" x-text="t('loadingDetails')"></div>
+
+        <template x-if="!updateModal.loading && !updateModal.updating && !updateModal.updateLogs">
+          <div class="flex flex-col gap-3.5 flex-1 min-h-0">
+            <div x-show="updateModal.preview?.kind === 'version'" class="rounded-2xl px-3.5 py-2.5 text-[11.5px] leading-snug border shrink-0 bg-amber-500/10 border-amber-400/35 text-amber-200 space-y-1">
+              <p x-text="t(updateModal.app?.manage === 'run' ? 'versionPreviewNoteRun' : 'versionPreviewNote').replace('{tag}', updateModal.preview?.tag || '')"></p>
+              <p x-show="updateModal.preview?.older" class="font-semibold text-amber-300" x-text="t('downgradeWarning')"></p>
+            </div>
+            <div x-show="updateModal.preview && updateModal.preview.kind !== 'version'" class="rounded-2xl px-3.5 py-2.5 text-[11.5px] leading-snug border shrink-0"
+                 :class="updateModal.preview?.kind === 'pre' ? 'bg-violet-500/12 border-violet-400/35 text-violet-200' : 'bg-sky-500/10 border-sky-400/35 text-sky-200'"
+                 x-text="t('channelPreviewNote').replaceAll('{ch}', (updateModal.preview?.label || updateModal.preview?.channel || '').toUpperCase()).replace('{tag}', updateModal.preview?.tag || '').replace('{ver}', channelVersion(updateModal.preview))"></div>
+
+            <div x-show="updateModal.app?.target_tag && !updateModal.preview"
+                 class="rounded-2xl px-3.5 py-2.5 bg-amber-500/12 border border-amber-400/30 text-[11px] text-amber-300 flex items-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/>
+              </svg>
+              <span x-text="tf(updateModal.app?.manage === 'run' ? 'pinnedTagRun' : 'pinnedTagCompose', { tag: updateModal.app?.target_tag })"></span>
+            </div>
+
+            <div x-show="updateModal.app?.manage === 'run' && !updateModal.preview" class="rounded-2xl px-3.5 py-2.5 bg-teal-500/10 border border-teal-400/30 text-[11px] text-teal-200 leading-snug" x-text="t('runUpdateNote')"></div>
+
+            <!-- Kênh phát hành: chuyển latest <-> beta... (chỉ hiện khi image có nhiều kênh) -->
+            <div x-show="canUpdate() && (updateModal.app?.channels || []).length > 1" class="glass-inset rounded-2xl p-3.5 shrink-0 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold" x-text="t('releaseChannel')"></p>
+                <span class="text-[10.5px] font-mono-code text-muted truncate" x-text="`:${updateModal.app?.image_tag || ''}`"></span>
+              </div>
+              <div class="grid gap-1.5" :style="`grid-template-columns: repeat(${Math.min((updateModal.app?.channels || []).length, 4)}, minmax(0, 1fr))`">
+                <template x-for="ch in (updateModal.app?.channels || [])" :key="ch.tag">
+                  <button type="button" @click="confirmChannelSwitch(ch)" :disabled="updateModal.updating"
+                          class="rounded-xl px-2 py-2 border text-center transition disabled:opacity-50 min-w-0"
+                          :class="updateModal.preview?.tag === ch.tag
+                            ? (ch.kind === 'pre' ? 'border-dashed border-violet-400/70 bg-violet-500/10' : 'border-dashed border-sky-400/70 bg-sky-500/10')
+                            : (ch.current || ch.tag === updateModal.app?.image_tag) && !updateModal.preview
+                            ? (ch.kind === 'pre' ? 'bg-violet-500/15 border-violet-400/50' : 'bg-sky-500/15 border-sky-400/50')
+                            : 'border-[var(--glass-border)] hover:bg-white/5'">
+                    <span class="block text-[11px] font-bold uppercase tracking-wider truncate"
+                          :class="ch.kind === 'pre' ? 'text-violet-300' : 'text-sky-300'" x-text="ch.label || ch.channel"></span>
+                    <span class="block text-[10.5px] font-mono-code text-muted truncate mt-0.5" x-text="channelVersion(ch)"></span>
+                    <span x-show="(ch.current || ch.tag === updateModal.app?.image_tag) && updateModal.preview" class="block text-[9.5px] text-subtle truncate" x-text="t('currentChannel')"></span>
+                  </button>
+                </template>
+              </div>
+              <p class="text-[10.5px] text-muted leading-snug" x-text="t('releaseChannelDesc')"></p>
+            </div>
+
+            <div x-show="canUpdate() && updateModal.app?.can_update" class="glass-inset rounded-2xl p-3.5 shrink-0 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold" x-text="t('chooseVersion')"></p>
+                <p class="text-[11px] text-muted" x-text="t('chooseVersionDesc')"></p>
+              </div>
+              <button type="button" @click="openVersionPicker()" :disabled="updateModal.updating"
+                      class="glass-btn px-3 py-2 rounded-xl text-[11.5px] font-semibold text-amber-300 shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>
+                </svg>
+                <span class="font-mono-code" x-text="updateModal.preview?.kind === 'version' ? updateModal.preview.tag : (updateModal.app?.image_tag || t('chooseVersionBtn'))"></span>
+              </button>
+            </div>
+
+            <div x-show="canUpdate()" class="glass-inset rounded-2xl p-3.5 shrink-0 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold" x-text="t('autoUpdateApp')"></p>
+                <p class="text-[11px] text-muted" x-text="t('autoUpdateAppDesc')"></p>
+              </div>
+              <label class="inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" x-model="updateModal.autoUpdate" @change="saveAppPref()" class="sr-only peer" />
+                <div class="w-11 h-6 bg-slate-600/60 rounded-full peer peer-checked:bg-emerald-500 relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+              </label>
+            </div>
+
+            <!-- Quy tắc tự cập nhật của app (0.20): chỉ hiện khi bật tự cập nhật -->
+            <template x-if="canUpdate() && updateModal.autoUpdate && updateModal.policy">
+            <div class="glass-inset rounded-2xl p-3.5 shrink-0 space-y-3 text-[11.5px]">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold" x-text="t('polTitle')"></p>
+                <span x-show="updateModal.policySaving" class="text-[10.5px] text-muted">…</span>
+              </div>
+              <div class="space-y-1.5">
+                <p class="text-[10.5px] text-subtle" x-text="t('polLevel')"></p>
+                <div class="glass-dock p-1 rounded-xl grid grid-cols-3 gap-1">
+                  <template x-for="lv in ['all', 'minor', 'patch']" :key="lv">
+                    <button type="button" @click="updateModal.policy.level = lv; saveAppPolicy()" class="py-1.5 rounded-lg text-[11px] font-semibold transition"
+                            :class="updateModal.policy?.level === lv ? 'glass-btn-primary' : 'text-muted'" x-text="t('pol_' + lv)"></button>
+                  </template>
+                </div>
+                <p class="text-[10.5px] text-muted leading-snug" x-text="t('pol_' + (updateModal.policy?.level || 'all') + '_desc')"></p>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="min-w-0">
+                  <span class="block font-semibold" x-text="t('polWait')"></span>
+                  <span class="block text-[10.5px] text-muted leading-snug" x-text="t('polWaitDesc')"></span>
+                </span>
+                <select x-model.number="updateModal.policy.min_age_days" @change="saveAppPolicy()" class="glass-input w-auto rounded-xl pl-3 py-2 text-xs shrink-0">
+                  <template x-for="d in [0, 1, 2, 3, 5, 7, 14, 30]" :key="d">
+                    <option :value="d" :selected="updateModal.policy?.min_age_days === d" x-text="d ? t('polDays').replace('{n}', d) : t('polNoWait')"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="space-y-1.5">
+                <p class="text-[10.5px] text-subtle" x-text="t('polWeekdays')"></p>
+                <div class="grid grid-cols-7 gap-1">
+                  <template x-for="d in [0, 1, 2, 3, 4, 5, 6]" :key="d">
+                    <button type="button" @click="togglePolicyDay(d)" class="py-1.5 rounded-lg text-[10.5px] font-semibold border transition"
+                            :class="!(updateModal.policy?.days || []).length || updateModal.policy.days.includes(d) ? 'border-sky-400/60 bg-sky-500/15 text-sky-200' : 'border-[var(--glass-border)] text-muted'"
+                            x-text="t('wd' + d)"></button>
+                  </template>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="min-w-0">
+                  <span class="block font-semibold" x-text="t('polTime')"></span>
+                  <span class="block text-[10.5px] text-muted leading-snug" x-text="t('polTimeDesc').replace('{t}', autoCfg.time || '03:30')"></span>
+                </span>
+                <input type="time" x-model="updateModal.policy.time" @change="saveAppPolicy()" class="glass-input w-28 rounded-xl px-2 py-2 text-xs font-mono-code text-center shrink-0" />
+              </div>
+              <p x-show="updateModal.app?.auto_hold" class="flex items-start gap-1.5 text-[10.5px] text-sky-300 leading-snug">
+                <svg class="w-3.5 h-3.5 shrink-0 mt-px" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span x-text="holdText(updateModal.app?.auto_hold)"></span>
+              </p>
+              <p x-show="!autoCfg.enabled" class="rounded-xl px-2.5 py-2 bg-amber-500/10 border border-amber-400/30 text-[10.5px] text-amber-200 leading-snug" x-text="t('polGlobalOff')"></p>
+              <p class="text-[10.5px] text-subtle leading-snug" x-text="t('polNote')"></p>
+            </div>
+            </template>
+
+            <div class="glass-inset rounded-2xl p-4 flex flex-col gap-3 min-w-0 min-h-[260px] shrink-0" :class="updateModal.changelogHtml ? 'flex-1' : ''" style="overflow:clip">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Changelog</span>
+                  <span x-show="changelogChannel() && changelogChannel().kind !== 'version'" class="inline-flex items-center h-[20px] px-2 rounded-md text-[10px] leading-none font-bold uppercase tracking-wider border"
+                        :class="changelogChannel()?.kind === 'pre' ? 'bg-violet-500/20 text-violet-200 border-violet-400/45' : 'bg-sky-500/15 text-sky-300 border-sky-400/35'"
+                        x-text="changelogChannel()?.label || changelogChannel()?.channel"></span>
+                  <span x-show="updateModal.releaseTag"
+                        class="text-[11px] font-mono-code px-2 py-0.5 rounded-md bg-white/10 text-muted"
+                        x-text="updateModal.releaseTag"></span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <a x-show="updateModal.releaseUrl" :href="updateModal.releaseUrl" target="_blank" rel="noopener"
+                     class="glass-btn px-2.5 py-1 rounded-lg text-[11px] text-sky-400">GitHub ↗</a>
+                  <button x-show="canUpdate()" @click="updateModal.showRepoInput = !updateModal.showRepoInput"
+                          class="glass-btn px-2.5 py-1 rounded-lg text-[11px] text-muted" x-text="t('repoSource')"></button>
+                  <button x-show="canUpdate()" @click="refreshSingleApp()" class="glass-btn px-2.5 py-1 rounded-lg text-[11px]" x-text="t('recheck')"></button>
+                </div>
+              </div>
+
+              <div x-show="updateModal.changelogError && !updateModal.changelogHtml" x-cloak
+                   class="rounded-xl px-3 py-2 bg-rose-500/12 border border-rose-500/30 text-[11px] text-rose-300"
+                   x-text="updateModal.changelogError"></div>
+
+              <div x-show="!updateModal.changelogHtml || updateModal.showRepoInput" x-cloak class="space-y-2">
+                <p x-show="!updateModal.changelogHtml" class="text-xs text-muted" x-text="canUpdate() ? t('noChangelog') : t('noChangelogView')"></p>
+                <div x-show="canUpdate()" class="flex gap-2">
+                  <input type="text" x-model="updateModal.customRepo" placeholder="owner/repo hoặc https://github.com/owner/repo"
+                         class="glass-input flex-1 rounded-xl px-3 py-2 text-xs font-mono-code" />
+                  <button @click="saveCustomRepo()" class="glass-btn-primary px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0" x-text="t('save')"></button>
+                </div>
+              </div>
+
+              <div x-show="updateModal.changelogHtml" class="changelog-md" x-html="updateModal.changelogHtml"></div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Tiến trình cập nhật: mặc định giao diện có animation; "Xem chi tiết" = log đầy đủ như cũ -->
+        <div x-show="updateModal.updating || updateModal.updateLogs" class="flex flex-col gap-3 shrink-0" data-upd-progress>
+          <div x-show="!updateModal.showLog" class="glass-inset rounded-3xl px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3 upd-fade"
+               :data-upd-state="updProg().outcome || 'running'">
+            <div class="relative w-[136px] h-[136px] shrink-0">
+              <div class="absolute inset-5 rounded-full blur-2xl"
+                   :class="[updProg().outcome ? '' : 'upd-glow',
+                            {success: 'bg-emerald-400/35', same: 'bg-emerald-400/35', warn: 'bg-amber-400/35', rolledback: 'bg-amber-400/35', failed: 'bg-rose-500/35'}[updProg().outcome] || 'bg-sky-400/35']"></div>
+              <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 136 136" aria-hidden="true">
+                <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" class="upd-ring-track"></circle>
+                <circle cx="68" cy="68" r="60" fill="none" stroke-width="7" stroke-linecap="round"
+                        class="upd-ring-prog"
+                        :class="{success: 'stroke-emerald-400', same: 'stroke-emerald-400', warn: 'stroke-amber-400', rolledback: 'stroke-amber-400', failed: 'stroke-rose-500'}[updProg().outcome] || 'stroke-sky-400'"
+                        stroke-dasharray="376.99" :stroke-dashoffset="(376.99 * (1 - updateModal.shown / 100)).toFixed(2)"></circle>
+              </svg>
+              <!-- quỹ đạo kép (khi đang cập nhật): vệ tinh bay chậm trên quỹ đạo chấm phía ngoài,
+                   cung mảnh bên trong quay ngược chiều nhanh hơn -->
+              <svg x-show="!updProg().outcome" x-transition.opacity.duration.400ms class="absolute inset-0 w-full h-full overflow-visible pointer-events-none" viewBox="0 0 136 136" aria-hidden="true">
+                <g class="upd-orb-out">
+                  <circle cx="68" cy="68" r="68" fill="none" stroke-width="1.2" stroke-dasharray="2 6" class="upd-orb-path"></circle>
+                  <circle cx="68" cy="0" r="3.2" class="upd-orb-sat"></circle>
+                </g>
+                <g class="upd-orb-in">
+                  <circle cx="68" cy="68" r="50" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="40 274" class="upd-orb-arc"></circle>
+                </g>
+              </svg>
+              <!-- đĩa tròn ở giữa (cùng hình với vòng tiến trình); icon giữ nguyên hình của nó, không bị cắt -->
+              <div class="absolute inset-[24px] rounded-full upd-disc flex items-center justify-center">
+                <template x-if="updateModal.app && updateModal.app.icon">
+                  <img :src="updateModal.app.icon" class="w-[62%] h-[62%] object-contain rounded-[22%] drop-shadow-md" alt="" />
+                </template>
+                <template x-if="updateModal.app && !updateModal.app.icon">
+                  <div class="w-[62%] h-[62%] rounded-[30%] flex items-center justify-center text-white font-bold text-xl uppercase shadow-md"
+                       :class="avatarGradient(updateModal.app.title)" x-text="updateModal.app.title.slice(0, 2)"></div>
+                </template>
+              </div>
+              <!-- huy hiệu kết quả -->
+              <template x-if="updProg().outcome">
+                <div class="absolute bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center text-white shadow-lg ring-4 ring-black/25 upd-pop"
+                     :class="{success: 'bg-emerald-500', same: 'bg-emerald-500', warn: 'bg-amber-500', rolledback: 'bg-amber-500', failed: 'bg-rose-500'}[updProg().outcome]">
+                  <svg x-show="updProg().outcome === 'success' || updProg().outcome === 'same'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path class="upd-draw" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                  <svg x-show="updProg().outcome === 'rolledback'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
+                  <svg x-show="updProg().outcome === 'warn'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v5m0 3.5h.01"/></svg>
+                  <svg x-show="updProg().outcome === 'failed'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
+                </div>
+              </template>
+            </div>
+
+            <div class="min-w-0 w-full space-y-1.5">
+              <div class="flex items-center justify-center gap-2">
+                <p class="font-bold text-[15px]" x-text="updStageText()"></p>
+                <span x-show="!updProg().outcome" class="font-mono-code text-[11px] px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 tabular-nums" x-text="Math.floor(updateModal.shown) + '%'"></span>
+              </div>
+              <!-- thành công: phiên bản cũ → mới -->
+              <div x-show="updProg().outcome === 'success' && updProg().from" class="flex items-center justify-center gap-1.5 flex-wrap upd-fade">
+                <span x-show="updProg().from !== updProg().to" class="font-mono-code text-[11px] px-2 py-0.5 rounded-lg bg-white/5 text-muted border border-[var(--glass-border)] line-through decoration-white/30" x-text="updProg().from"></span>
+                <svg x-show="updProg().from !== updProg().to" class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/></svg>
+                <span class="font-mono-code text-[11px] px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 font-semibold" x-text="updProg().to"></span>
+              </div>
+              <p x-show="updProg().outcome && updProg().outcome !== 'success'" class="text-[12px] leading-snug"
+                 :class="updProg().outcome === 'failed' ? 'text-rose-300' : updProg().outcome === 'same' ? 'text-muted' : 'text-amber-200'"
+                 x-text="updProg().outcome === 'failed' ? (updProg().err || t('upr_failed_sub')) : updProg().outcome === 'warn' ? tf('upr_warn_sub', { status: updProg().err }) : t('upr_' + updProg().outcome + '_sub')"></p>
+              <p x-show="!updProg().outcome" class="text-[11px] text-muted font-mono-code leading-snug line-clamp-2 break-all min-h-[2.2em]" x-text="updProg().detail || t('upr_connecting')"></p>
+            </div>
+            <!-- thanh tiến trình mảnh + ánh chạy -->
+            <div x-show="!updProg().outcome" class="w-full h-1.5 rounded-full upd-bar-track overflow-hidden">
+              <div class="h-full rounded-full bg-linear-to-r from-sky-500 to-sky-300 relative overflow-hidden upd-bar" :style="`width: ${updateModal.shown.toFixed(2)}%`">
+                <span class="absolute inset-0 upd-shimmer"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- các bước -->
+          <ol x-show="!updateModal.showLog && !updProg().self" class="glass-inset rounded-2xl px-3.5 py-2" data-upd-steps>
+            <template x-for="(s, i) in updProg().order" :key="s">
+              <li class="flex items-center gap-3 py-1.5 relative">
+                <span class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300"
+                      :class="{done: 'bg-emerald-500/20 text-emerald-400', active: 'bg-sky-500/20 text-sky-300', failed: 'bg-rose-500/20 text-rose-400', rolled: 'bg-amber-500/20 text-amber-300', pending: 'bg-white/5 text-subtle'}[updStepState(i)]">
+                  <svg x-show="updStepState(i) === 'done'" class="w-3.5 h-3.5 upd-pop" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                  <svg x-show="updStepState(i) === 'active'" class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M21 12a9 9 0 00-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                  <svg x-show="updStepState(i) === 'failed'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17"/></svg>
+                  <svg x-show="updStepState(i) === 'rolled'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
+                  <span x-show="updStepState(i) === 'pending'" class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                </span>
+                <span class="text-[12.5px] flex-1 min-w-0 truncate"
+                      :class="updStepState(i) === 'pending' ? 'text-subtle' : updStepState(i) === 'active' ? 'font-semibold' : ''"
+                      x-text="t('upr_step_' + s)"></span>
+                <span x-show="s === 'pull' && updProg().layers && updStepState(i) === 'active'" class="text-[10.5px] text-muted tabular-nums"
+                      x-text="tf('upr_layers', { n: updProg().layers })"></span>
+              </li>
+            </template>
+          </ol>
+
+          <pre x-show="updateModal.showLog" x-ref="updateLogBox"
+               class="glass-terminal font-mono-code rounded-2xl p-4 h-72 overflow-auto text-[11px] text-emerald-300 leading-relaxed whitespace-pre-wrap break-all"
+               x-text="updateModal.updateLogs"></pre>
+
+          <button type="button" data-upd-toggle
+                  @click="updateModal.showLog = !updateModal.showLog; if (updateModal.showLog) _scrollRef('updateLogBox')"
+                  class="self-center glass-btn rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5 text-muted hover:text-[var(--text-primary)]">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+              <path x-show="!updateModal.showLog" stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3M5.25 20.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/>
+              <path x-show="updateModal.showLog" stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm0 5.25h.007v.008H3.75V12zm0 5.25h.007v.008H3.75v-.008z"/>
+            </svg>
+            <span x-text="updateModal.showLog ? t('upr_hide_log') : t('upr_show_log')"></span>
+          </button>
+        </div>
+      </div>
+
+      <div x-show="!canUpdate()" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2 text-[11px] text-muted">
+        <svg class="w-4 h-4 shrink-0 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        <span x-text="t('viewOnlyNote')"></span>
+      </div>
+      <div x-show="canUpdate() && updSucceeded()" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2">
+        <button @click="closeUpdateModal()" data-upd-done
+                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold glass-btn-primary inline-flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <span x-text="t('upr_done_btn')"></span>
+        </button>
+      </div>
+      <div x-show="canUpdate() && !updSucceeded()" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2">
+        <button x-show="!updateModal.updating && updateModal.preview" @click="cancelChannelPreview()"
+                class="glass-btn py-3 px-3.5 rounded-2xl text-xs font-semibold shrink-0 text-muted" x-text="t('cancel')"></button>
+        <button x-show="!updateModal.updating && updateModal.preview" @click="startAppUpdate(updateModal.preview.tag)"
+                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
+                :class="updateModal.preview?.kind === 'pre' ? 'text-white bg-linear-to-r from-violet-500 to-fuchsia-600 shadow-lg shadow-violet-900/30' : updateModal.preview?.kind === 'version' ? 'glass-btn-update' : 'glass-btn-primary'">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+          </svg>
+          <span x-text="updateModal.preview?.kind === 'version'
+            ? t('switchVersionAndUpdate').replace('{ver}', updateModal.preview?.tag || '')
+            : t('switchAndUpdate').replace('{ch}', (updateModal.preview?.label || updateModal.preview?.channel || '').toUpperCase())"></span>
+        </button>
+
+        <button x-show="!updateModal.updating && !updateModal.preview && updateModal.app?.raw_has_update && updateModal.app?.skip_token"
+                @click="toggleSkipUpdate()"
+                class="glass-btn py-3 px-3.5 rounded-2xl text-xs font-semibold shrink-0"
+                :class="updateModal.app?.is_skipped ? 'text-sky-400' : 'text-muted'"
+                x-text="updateModal.app?.is_skipped ? t('unskipVersion') : t('skipVersion')"></button>
+
+        <button x-show="!updateModal.updating && !updateModal.preview && updateModal.app?.can_update"
+                @click="confirmAppUpdate()"
+                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
+                :class="updateModal.app?.raw_has_update ? 'glass-btn-update' : 'glass-btn-primary'">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+          </svg>
+          <span x-text="updateModal.app?.raw_has_update ? t('updateNow') : t('forcePull')"></span>
+        </button>
+
+        <div x-show="!updateModal.app?.can_update" class="text-xs text-amber-400" x-text="t('noComposeWarning')"></div>
+
+        <button x-show="updateModal.updating" @click="runUpdateInBackground()" data-upd-bg
+                class="glass-btn flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h11M4 12h7M4 17h5"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 10v8m0 0-3-3m3 3 3-3"/></svg>
+          <span x-text="t('upd_run_bg')"></span>
+        </button>
+      </div>
+      <p x-show="updateModal.updating" class="pt-2 text-center text-[11px] text-muted" x-text="t('upd_run_bg_note')"></p>
+    </div>
+  </div>

@@ -1,0 +1,183 @@
+  <!-- iOS GROUPED GLASS ACTION SHEET -->
+  <div x-show="actionSheet.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+       @click.self="closeActionSheet()" @keydown.escape.window="closeActionSheet()">
+    <div class="glass-panel w-full max-w-sm rounded-[28px] p-5 space-y-3.5 max-h-[90dvh] overflow-y-auto">
+
+      <div class="flex items-center gap-3 pb-1" x-show="actionSheet.app">
+        <template x-if="actionSheet.app?.icon">
+          <div class="w-10 h-10 rounded-xl shrink-0 overflow-hidden flex items-center justify-center"
+               :class="actionSheet.app.is_self ? 'brand-squircle' : 'glass-icon-box p-1'">
+            <img :src="actionSheet.app.icon" class="w-full h-full object-contain rounded-lg" />
+          </div>
+        </template>
+        <div class="min-w-0 flex-1">
+          <h3 class="font-bold text-sm truncate" x-text="actionSheet.app?.title"></h3>
+          <p class="text-[11px] text-muted font-mono-code truncate" x-text="actionSheet.app?.name"></p>
+        </div>
+        <!-- AppManager Pro chỉ có thao tác Restart -> đặt cạnh nút đóng thay vì một nút lẻ bên dưới -->
+        <button x-show="actionSheet.app?.is_self && canUpdate()" @click="const a = actionSheet.app; closeActionSheet(); confirmRestart(a)"
+                :aria-label="t('restart')" :title="t('restart')"
+                class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-sky-400 shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M20.49 9A9 9 0 005.64 5.64L4 9m16 6l-1.64 3.36A9 9 0 013.51 15"/>
+          </svg>
+        </button>
+        <button @click="closeActionSheet()" aria-label="Close"
+                class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="ios-group text-xs font-semibold">
+        <a x-show="actionSheet.app?.port_map && actionSheet.app?.status === 'running'"
+           :href="actionSheet.app ? buildWebUrl(actionSheet.app) : '#'" target="_blank" rel="noopener"
+           @click="closeActionSheet()" class="ios-row text-sky-400">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/>
+            </svg>
+            <span x-text="t('open')"></span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </a>
+
+        <button @click="const a = actionSheet.app; closeActionSheet(); openUpdateModal(a)" class="ios-row">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+            </svg>
+            <span x-text="t('updateAndChangelog')"></span>
+          </span>
+          <span x-show="actionSheet.app?.has_update" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">NEW</span>
+        </button>
+
+        <button x-show="vuln.data?.trivy?.installed || vuln.data?.apps?.[actionSheet.app?.name]" @click="const a = actionSheet.app; closeActionSheet(); openVulns(a)" class="ios-row">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>
+            <span x-text="t('vulnMenu')"></span>
+          </span>
+          <span x-show="actionSheet.app && vulnBadge(actionSheet.app)" class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300" x-text="actionSheet.app && vulnBadge(actionSheet.app)?.n"></span>
+        </button>
+
+        <button x-show="canUpdate()" @click="const a = actionSheet.app; closeActionSheet(); checkOneApp(a)" class="ios-row">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 text-sky-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/>
+            </svg>
+            <span x-text="t('checkOne')"></span>
+          </span>
+        </button>
+
+        <button x-show="isAdmin() && !actionSheet.app?.can_update && actionSheet.app?.compose_issue && !actionSheet.app?.is_self"
+                @click="const a = actionSheet.app; closeActionSheet(); openComposeHint(a)" class="ios-row">
+          <span class="flex items-center gap-3 min-w-0">
+            <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085"/>
+            </svg>
+            <span class="min-w-0 text-left">
+              <span class="block" x-text="t(actionSheet.app?.compose_issue === 'not_compose' ? 'convertToCompose' : actionSheet.app?.compose_issue === 'external' ? 'externalTitleShort' : actionSheet.app?.compose_issue === 'autoremove' ? 'autoRemoveTitleShort' : 'fixCompose')"></span>
+              <span class="block text-[10.5px] font-normal text-muted" x-text="t(actionSheet.app?.compose_issue === 'not_compose' ? 'hintCardNotCompose' : actionSheet.app?.compose_issue === 'external' ? 'hintCardExternal' : actionSheet.app?.compose_issue === 'autoremove' ? 'hintCardAutoRemove' : 'hintCardNotMounted')"></span>
+            </span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </button>
+
+        <button x-show="canUpdate()" :disabled="!actionSheet.app?.can_update"
+                @click="const a = actionSheet.app; closeActionSheet(); openVersionPickerFor(a)" class="ios-row disabled:opacity-45">
+          <span class="flex items-center gap-3 min-w-0">
+            <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>
+            </svg>
+            <span class="min-w-0 text-left">
+              <span class="block" x-text="t('chooseVersion')"></span>
+              <span x-show="!actionSheet.app?.can_update" class="block text-[10.5px] font-normal text-muted" x-text="t('noComposeWarning')"></span>
+            </span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </button>
+
+        <button x-show="isAdmin() && actionSheet.app?.manage === 'run'"
+                @click="const a = actionSheet.app; closeActionSheet(); openRunCommand(a)" class="ios-row">
+          <span class="flex items-center gap-3 min-w-0">
+            <svg class="w-4 h-4 text-teal-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/>
+            </svg>
+            <span class="min-w-0 text-left">
+              <span class="block" x-text="t('runCommand')"></span>
+              <span class="block text-[10.5px] font-normal text-muted" x-text="t('runCommandDesc')"></span>
+            </span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </button>
+
+        <button x-show="isAdmin() && actionSheet.app?.manage === 'run' && !actionSheet.app?.is_self"
+                @click="const a = actionSheet.app; closeActionSheet(); openComposeHint({ ...a, compose_issue: 'not_compose' })" class="ios-row">
+          <span class="flex items-center gap-3 min-w-0">
+            <svg class="w-4 h-4 text-teal-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+            </svg>
+            <span class="min-w-0 text-left">
+              <span class="block" x-text="t('convertToCompose')"></span>
+              <span class="block text-[10.5px] font-normal text-muted" x-text="t('convertOptional')"></span>
+            </span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </button>
+
+        <button x-show="isAdmin()" :disabled="!actionSheet.app?.can_edit"
+                @click="const a = actionSheet.app; closeActionSheet(); openEditModal(a)" class="ios-row disabled:opacity-45">
+          <span class="flex items-center gap-3 min-w-0">
+            <svg class="w-4 h-4 text-indigo-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z"/>
+            </svg>
+            <span class="min-w-0 text-left">
+              <span class="block" x-text="t('editCompose')"></span>
+              <span x-show="!actionSheet.app?.can_edit" class="block text-[10.5px] font-normal text-muted" x-text="t(actionSheet.app?.manage === 'run' ? 'runNoEdit' : 'noComposeWarning')"></span>
+            </span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </button>
+
+        <button @click="const a = actionSheet.app; closeActionSheet(); openLogs(a)" class="ios-row">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z"/>
+            </svg>
+            <span x-text="t('liveLogs')"></span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+        </button>
+      </div>
+
+      <div x-show="!actionSheet.app?.is_self && canUpdate()" class="grid grid-cols-2 gap-2 text-xs font-semibold">
+        <button @click="const a = actionSheet.app; closeActionSheet(); confirmRestart(a)"
+                class="glass-btn py-2.5 px-3 rounded-2xl flex items-center justify-center gap-2 text-sky-400">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M20.49 9A9 9 0 005.64 5.64L4 9m16 6l-1.64 3.36A9 9 0 013.51 15"/>
+          </svg>
+          <span x-text="t('restart')"></span>
+        </button>
+
+        <!-- Không cho tự dừng AppManager Pro (sẽ mất quyền truy cập giao diện) -->
+        <button x-show="!actionSheet.app?.is_self" @click="const a = actionSheet.app; closeActionSheet(); a.status === 'running' ? confirmStop(a) : runAction(a, 'start')"
+                class="glass-btn py-2.5 px-3 rounded-2xl flex items-center justify-center gap-2 transition"
+                :class="actionSheet.app?.status === 'running' ? 'text-amber-400' : 'text-emerald-400'">
+          <svg x-show="actionSheet.app?.status === 'running'" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+          <svg x-show="actionSheet.app?.status !== 'running'" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+          <span x-text="actionSheet.app?.status === 'running' ? t('stop') : t('start')"></span>
+        </button>
+      </div>
+
+      <button x-show="!actionSheet.app?.is_self && isAdmin()"
+              @click="const a = actionSheet.app; closeActionSheet(); openUninstallModal(a)"
+              class="w-full py-3 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 bg-rose-500/12 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/>
+        </svg>
+        <span x-text="t('uninstallApp')"></span>
+      </button>
+    </div>
+  </div>

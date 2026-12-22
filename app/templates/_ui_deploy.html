@@ -1,0 +1,178 @@
+{% from "_yaml_editor.html" import yaml_editor with context %}  <!-- MODAL 0: + DEPLOY NEW APP (Quick Form UI <-> Paste YAML + Live Terminal) -->
+  <div x-show="deployModal.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-md"
+       @click.self="closeDeployModal()">
+    <div class="glass-panel w-full max-w-3xl rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col h-[92dvh] sm:max-h-[90vh]"
+         style="padding-bottom: calc(1.25rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
+      <div class="sheet-handle sm:hidden"></div>
+
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--glass-border)]">
+        <div class="min-w-0">
+          <h3 class="font-bold text-base truncate" x-text="t('deployModalTitle')"></h3>
+          <p class="text-[11px] text-muted truncate" x-text="envMode === 'casaos' ? t('deployCasaosHint') : t('deployDockerHint')"></p>
+        </div>
+        <button @click="closeDeployModal()" :disabled="deployModal.deploying" aria-label="Close"
+                class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div x-show="!deployModal.deploying && !deployModal.logs" class="glass-dock p-1 rounded-2xl grid grid-cols-2 gap-1 mt-3 mb-3 shrink-0">
+        <button @click="switchDeployTab('yaml')" class="py-2 rounded-xl text-xs font-semibold transition"
+                :class="deployModal.tab === 'yaml' ? 'glass-btn-primary' : 'text-muted'" x-text="t('deployTabYaml')"></button>
+        <button @click="switchDeployTab('quick')" class="py-2 rounded-xl text-xs font-semibold transition"
+                :class="deployModal.tab === 'quick' ? 'glass-btn-primary' : 'text-muted'" x-text="t('deployTabQuick')"></button>
+      </div>
+
+      <div x-show="deployModal.feedback" x-cloak
+           class="mb-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium shrink-0 border"
+           :class="deployModal.feedbackOk
+             ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+             : 'bg-rose-500/15 border-rose-500/35 text-rose-300'">
+        <span x-text="deployModal.feedback"></span>
+      </div>
+
+      <!-- Body -->
+      <div class="flex-1 overflow-y-auto space-y-3 pr-0.5">
+        <!-- TAB 1: PASTE DOCKER COMPOSE YAML -->
+        <template x-if="!deployModal.deploying && !deployModal.logs && deployModal.tab === 'yaml'">
+          <div class="space-y-3 flex flex-col h-full">
+            <div class="flex items-end gap-2">
+              <div class="flex-1 min-w-0">
+                <label class="block text-[11px] font-semibold text-muted mb-1" x-text="t('deployAppIdOptional')"></label>
+                <input type="text" x-model="deployModal.appName" placeholder="my-app (auto-detected from YAML name)"
+                       class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+              </div>
+              <button type="button" @click="loadSampleCompose()"
+                      class="glass-btn h-[34px] px-3 rounded-xl text-[11px] font-semibold text-sky-400 shrink-0"
+                      x-text="t('loadSample')"></button>
+            </div>
+
+            {{ yaml_editor('deployModal', 'flex-1 min-h-[300px]', 'name: my-app&#10;services:&#10;  my-app:&#10;    image: nginx:latest&#10;    ...') }}
+          </div>
+        </template>
+
+        <!-- TAB 2: QUICK FORM UI -->
+        <template x-if="!deployModal.deploying && !deployModal.logs && deployModal.tab === 'quick'">
+          <div class="space-y-3">
+            <div class="glass-inset rounded-2xl p-4 space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-muted mb-1">App ID (Folder & Container)</label>
+                  <input type="text" x-model="deployModal.quick.app_name" placeholder="uptime-kuma"
+                         class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-muted mb-1" x-text="t('displayTitle')"></label>
+                  <input type="text" x-model="deployModal.quick.title" placeholder="Uptime Kuma"
+                         class="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-semibold text-muted mb-1">Docker Image & Tag *</label>
+                <input type="text" x-model="deployModal.quick.image" placeholder="louislam/uptime-kuma:latest"
+                       class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+              </div>
+
+              <div class="flex items-end gap-2.5">
+                <div class="flex-1 min-w-0">
+                  <label class="block text-[11px] font-semibold text-muted mb-1">Icon URL (Optional)</label>
+                  <input type="text" x-model="deployModal.quick.icon" placeholder="https://..."
+                         class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+                </div>
+                <div x-show="deployModal.quick.icon" class="w-9 h-9 rounded-xl glass-icon-box p-1 shrink-0 overflow-hidden">
+                  <img :src="deployModal.quick.icon" class="w-full h-full object-contain rounded" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Ports -->
+            <div class="glass-inset rounded-2xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-emerald-400">Ports</span>
+                <button type="button" @click="deployModal.quick.ports.push({host:'', container:'', protocol:'tcp'})"
+                        class="glass-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-sky-400">+ Add Port</button>
+              </div>
+              <template x-for="(p, idx) in deployModal.quick.ports" :key="idx">
+                <div class="grid grid-cols-[1fr_14px_1fr_54px_34px] gap-1.5 items-center">
+                  <input type="text" x-model="p.host" placeholder="Host" class="glass-input w-full rounded-xl px-2.5 py-2 text-xs font-mono-code text-center" />
+                  <span class="text-subtle text-xs text-center font-bold">:</span>
+                  <input type="text" x-model="p.container" placeholder="Container" class="glass-input w-full rounded-xl px-2.5 py-2 text-xs font-mono-code text-center" />
+                  <button type="button" @click="p.protocol = p.protocol === 'tcp' ? 'udp' : 'tcp'"
+                          class="h-[34px] rounded-xl text-[11px] font-mono-code font-bold uppercase border bg-sky-500/15 border-sky-400/30 text-sky-300"
+                          x-text="p.protocol"></button>
+                  <button type="button" @click="deployModal.quick.ports.splice(idx, 1)"
+                          class="glass-btn h-[34px] rounded-xl text-rose-400 flex items-center justify-center">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                  </button>
+                </div>
+              </template>
+            </div>
+
+            <!-- Quick Volumes -->
+            <div class="glass-inset rounded-2xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-amber-400">Volumes</span>
+                <button type="button" @click="deployModal.quick.volumes.push({source:`/DATA/AppData/${deployModal.quick.app_name || 'app'}/data`, target:'/data', read_only:false})"
+                        class="glass-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-sky-400">+ Add Volume</button>
+              </div>
+              <template x-for="(v, idx) in deployModal.quick.volumes" :key="idx">
+                <div class="glass-subcard rounded-xl p-2.5 space-y-1.5">
+                  <div class="flex items-center gap-1.5">
+                    <input type="text" x-model="v.source" placeholder="/DATA/AppData/..." class="glass-input flex-1 rounded-xl px-2.5 py-1.5 text-xs font-mono-code" />
+                    <button type="button" @click="deployModal.quick.volumes.splice(idx, 1)" class="glass-btn w-7 h-7 rounded-full text-rose-400 flex items-center justify-center shrink-0">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                  </div>
+                  <input type="text" x-model="v.target" placeholder="Container path (/data)" class="glass-input w-full rounded-xl px-2.5 py-1.5 text-xs font-mono-code" />
+                </div>
+              </template>
+            </div>
+
+            <!-- Quick Env -->
+            <div class="glass-inset rounded-2xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-violet-400">Environment</span>
+                <button type="button" @click="deployModal.quick.environment.push({key:'', value:''})"
+                        class="glass-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-sky-400">+ Add Env</button>
+              </div>
+              <template x-for="(e, idx) in deployModal.quick.environment" :key="idx">
+                <div class="flex items-center gap-1.5">
+                  <input type="text" x-model="e.key" placeholder="KEY" class="glass-input w-[42%] rounded-xl px-2.5 py-1.5 text-xs font-mono-code" />
+                  <input type="text" x-model="e.value" placeholder="Value" class="glass-input flex-1 rounded-xl px-2.5 py-1.5 text-xs font-mono-code" />
+                  <button type="button" @click="deployModal.quick.environment.splice(idx, 1)" class="glass-btn w-7 h-7 rounded-full text-rose-400 flex items-center justify-center shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- LIVE DEPLOY TERMINAL -->
+        <pre x-show="deployModal.deploying || deployModal.logs" x-ref="deployLogBox"
+             class="glass-terminal font-mono-code rounded-2xl p-4 h-80 overflow-auto text-[11px] text-emerald-300 leading-relaxed whitespace-pre-wrap break-all"
+             x-text="deployModal.logs"></pre>
+      </div>
+
+      <!-- Footer -->
+      <div class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2 shrink-0">
+        <template x-if="!deployModal.deploying && !deployModal.done">
+          <div class="flex items-center gap-2 w-full">
+            <button @click="validateDeploy()" class="glass-btn py-3 px-4 rounded-2xl text-xs font-semibold shrink-0" x-text="t('validateBtn')"></button>
+            <button @click="startDeploy()" class="glass-btn-primary flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold" x-text="t('deployNow')"></button>
+          </div>
+        </template>
+        <button x-show="deployModal.deploying" disabled
+                class="glass-btn w-full py-3 rounded-2xl text-xs font-semibold opacity-75"
+                x-text="t('deployingWait')"></button>
+        <button x-show="!deployModal.deploying && deployModal.done" @click="closeDeployModal()"
+                class="glass-btn-primary w-full py-3 rounded-2xl text-xs font-semibold"
+                x-text="t('close')"></button>
+      </div>
+    </div>
+  </div>

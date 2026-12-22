@@ -1,0 +1,43 @@
+        <!-- MÁY CHỦ (0.18): quản lý AppManager trên máy khác qua REST API + API Token -->
+        <template x-if="settingsModal.tab === 'servers'">
+          <div class="space-y-3.5">
+            <div class="glass-inset rounded-2xl p-3.5 space-y-2.5 text-[11.5px] leading-relaxed">
+              <p class="text-xs font-semibold" x-text="t('svHowTitle')"></p>
+              <template x-for="(row, i) in [['svProto', 'svProtoDesc'], ['svReq', 'svReqDesc'], ['svTok', 'svTokDesc'], ['svSec', 'svSecDesc'], ['svWork', 'svWorkDesc']]" :key="i">
+                <div class="flex gap-2.5">
+                  <span class="w-5 h-5 rounded-full bg-violet-500/15 text-violet-300 text-[10.5px] font-bold flex items-center justify-center shrink-0 mt-0.5" x-text="i + 1"></span>
+                  <p class="min-w-0"><span class="font-semibold" x-text="t(row[0]) + ': '"></span><span class="text-muted" x-text="t(row[1])"></span></p>
+                </div>
+              </template>
+              <button type="button" @click="openServerForm()" class="glass-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold" x-text="t('svAdd')"></button>
+            </div>
+
+            <div x-show="srv.list.length" class="flex items-center justify-between px-1">
+              <p class="text-[11px] font-semibold text-muted" x-text="t('svListTitle')"></p>
+              <button type="button" @click="refreshServerStatus()" :disabled="srv.statusBusy" class="text-[11px] font-semibold text-sky-400 disabled:opacity-50" x-text="srv.statusBusy ? t('svChecking') : t('svRecheck')"></button>
+            </div>
+            <template x-for="sv in srv.list" :key="sv.id">
+              <div class="glass-inset rounded-2xl p-3.5 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-[13px] font-semibold truncate flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full shrink-0" :class="!sv.status?.checked ? 'bg-slate-500' : sv.status.ok ? 'bg-emerald-400' : 'bg-rose-400'"></span>
+                      <span x-text="sv.name"></span>
+                    </p>
+                    <p class="font-mono-code text-[11px] text-subtle break-all" x-text="sv.url"></p>
+                  </div>
+                  <span x-show="!sv.https" class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-300" x-text="t('svHttp')"></span>
+                </div>
+                <p class="text-[11px] leading-snug" :class="sv.status?.checked && !sv.status.ok ? 'text-rose-300' : 'text-muted'" x-text="serverStatusText(sv)"></p>
+                <p x-show="sv.status?.scope" class="text-[10.5px] text-subtle" x-text="t('svScope') + ': ' + tokenScope(sv.status?.scope).title + ' · ' + sv.token_hint"></p>
+                <div class="grid grid-cols-3 gap-2 pt-0.5">
+                  <button type="button" @click="selectServer(sv.id)" class="glass-btn py-2 rounded-xl text-[11px] font-semibold text-sky-400" x-text="t('svOpen')"></button>
+                  <button type="button" @click="openServerForm(sv)" class="glass-btn py-2 rounded-xl text-[11px] font-semibold" x-text="t('svEdit')"></button>
+                  <button type="button" @click="confirmDeleteServer(sv)" class="glass-btn py-2 rounded-xl text-[11px] font-semibold text-rose-400" x-text="t('svDelete')"></button>
+                </div>
+              </div>
+            </template>
+            <p x-show="srv.loaded && !srv.list.length" class="text-center text-xs text-muted py-2" x-text="t('svNone')"></p>
+          </div>
+        </template>
+

@@ -1,0 +1,405 @@
+{% from "_yaml_editor.html" import yaml_editor with context %}  <!-- MODAL 3: VISUAL COMPOSE EDITOR -->
+  <div x-show="editModal.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-md"
+       @click.self="closeEditModal()">
+    <div class="glass-panel w-full max-w-3xl rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col h-[92dvh] sm:max-h-[90vh]"
+         style="padding-bottom: calc(1.25rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
+      <div class="sheet-handle sm:hidden"></div>
+
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--glass-border)]">
+        <div class="min-w-0">
+          <h3 class="font-bold text-base truncate" x-text="`${t('editTitle')} — ${editModal.app?.title || ''}`"></h3>
+          <p class="text-[11px] text-muted font-mono-code truncate" x-text="editModal.runMode ? t('runEditPath') : editModal.composePath"></p>
+        </div>
+        <button @click="closeEditModal()" :disabled="editModal.saving" aria-label="Close"
+                class="glass-btn w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-[var(--text-primary)] shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div x-show="editModal.otherComposeFiles.length" class="mt-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-3 text-[11px] text-amber-200">
+        <p class="font-semibold flex items-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+          </svg>
+          <span x-text="t('composeDuplicateTitle')"></span>
+        </p>
+        <p class="mt-1" x-text="t('composeDuplicateMsg')"></p>
+        <template x-for="f in editModal.otherComposeFiles" :key="f">
+          <p class="font-mono-code mt-1 break-all" x-text="f"></p>
+        </template>
+        <div class="grid grid-cols-2 gap-2 mt-2.5">
+          <button type="button" @click="resolveDuplicates('skip')" :disabled="!!editModal.dupBusy"
+                  class="glass-btn py-2 rounded-xl text-[11px] font-semibold text-muted disabled:opacity-50" x-text="t('dupSkip')"></button>
+          <button type="button" @click="confirmMergeDuplicates()" :disabled="!!editModal.dupBusy"
+                  class="glass-btn-danger py-2 rounded-xl text-[11px] font-semibold disabled:opacity-50"
+                  x-text="editModal.dupBusy ? '…' : t('dupMerge')"></button>
+        </div>
+      </div>
+
+      <div x-show="editModal.runMode" class="mt-3 rounded-2xl px-3.5 py-2.5 bg-teal-500/10 border border-teal-400/30 text-[11px] text-teal-200 leading-snug" x-text="t('runEditNote')"></div>
+
+      <div class="glass-dock p-1 rounded-2xl grid gap-1 mt-3 mb-3 shrink-0" :class="editModal.runMode ? 'grid-cols-2' : 'grid-cols-3'">
+        <button @click="switchEditTab('ui')" class="py-2 rounded-xl text-xs font-semibold transition"
+                :class="editModal.tab === 'ui' ? 'glass-btn-primary' : 'text-muted'" x-text="t('tabVisualUi')"></button>
+        <button @click="switchEditTab('yaml')" class="py-2 rounded-xl text-xs font-semibold transition"
+                :class="editModal.tab === 'yaml' ? 'glass-btn-primary' : 'text-muted'" x-text="t('tabYamlCode')"></button>
+        <button x-show="!editModal.runMode" @click="switchEditTab('backups')" class="py-2 rounded-xl text-xs font-semibold transition"
+                :class="editModal.tab === 'backups' ? 'glass-btn-primary' : 'text-muted'"
+                x-text="`${t('tabBackups')} (${editModal.backups.length})`"></button>
+      </div>
+
+      <div x-show="editModal.feedback" x-cloak
+           class="mb-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium shrink-0 border"
+           :class="editModal.feedbackOk
+             ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+             : 'bg-rose-500/15 border-rose-500/35 text-rose-300'">
+        <span x-text="editModal.feedback"></span>
+        <details x-show="editModal.feedbackLogs" class="mt-2">
+          <summary class="cursor-pointer font-semibold" x-text="t('viewUpdateLog')"></summary>
+          <pre x-text="editModal.feedbackLogs"
+               class="mt-1.5 font-mono-code text-[10.5px] leading-snug whitespace-pre-wrap break-words max-h-60 overflow-y-auto rounded-xl bg-black/40 p-2.5 text-slate-300"></pre>
+        </details>
+      </div>
+
+      <div x-show="editModal.app && composeWatch[editModal.app.name]" x-cloak data-compose-watch
+           class="mb-3 px-3.5 py-2.5 rounded-2xl text-xs font-medium shrink-0 border bg-sky-500/12 border-sky-400/35 text-sky-300 flex items-start gap-2">
+        <svg class="w-4 h-4 shrink-0 mt-px animate-spin" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 3a9 9 0 1 0 9 9"/></svg>
+        <span x-text="editModal.app && composeWatch[editModal.app.name]
+          ? (composeWatch[editModal.app.name].restoring ? t('composeWatchRestoring') : tf('composeWatching', { s: composeWatch[editModal.app.name].remaining }))
+          : ''"></span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+        <div x-show="editModal.loading" class="py-12 text-center text-xs text-muted" x-text="t('loadingCompose')"></div>
+
+        <template x-if="!editModal.loading && editModal.tab === 'ui' && editModal.ui">
+          <div class="space-y-2.5">
+            <div x-show="editModal.ui.services.length > 1" class="glass-inset rounded-2xl p-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <span class="text-[11px] font-semibold text-muted shrink-0" x-text="t('selectService') + ':'"></span>
+              <template x-for="svc in editModal.ui.services" :key="svc">
+                <button type="button" @click="editModal.ui.selected_service = svc; reloadServiceUi()"
+                        class="px-3 py-1.5 rounded-xl text-xs font-mono-code font-semibold shrink-0"
+                        :class="editModal.ui.selected_service === svc ? 'glass-btn-primary' : 'glass-btn text-muted'"
+                        x-text="svc"></button>
+              </template>
+            </div>
+
+            <!-- Accordion 1: Container Core -->
+            <div class="glass-inset rounded-2xl overflow-hidden">
+              <button type="button" @click="editModal.sec.container = !editModal.sec.container"
+                      class="w-full px-4 py-3.5 flex items-center justify-between text-left">
+                <span class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/></svg>
+                  </span>
+                  <span class="text-xs font-bold tracking-wide" x-text="t('secContainer')"></span>
+                </span>
+                <svg class="w-4 h-4 text-subtle transition-transform" :class="editModal.sec.container ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+              </button>
+
+              <div x-show="editModal.sec.container" class="px-4 pb-4 pt-1 space-y-3.5 border-t border-[var(--glass-border)]">
+                <div>
+                  <label class="block text-[11px] font-semibold text-muted mb-1">Image & Tag</label>
+                  <div class="relative" @click.outside="tagMenu.open = false">
+                    <input type="text" x-model="editModal.ui.service.image" @input="tagMenu.open = false"
+                           class="glass-input w-full rounded-xl pl-3 pr-11 py-2.5 text-xs font-mono-code" />
+                    <button type="button" @click="toggleTagMenu()" :aria-label="t('suggestTags')"
+                            class="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-8 rounded-lg flex items-center justify-center text-muted hover:text-[var(--text-primary)] hover:bg-white/5">
+                      <svg x-show="!tagMenu.loading" class="w-4 h-4 transition" :class="tagMenu.open ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                      </svg>
+                      <svg x-show="tagMenu.loading" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" class="opacity-25"/>
+                        <path d="M21 12a9 9 0 00-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                      </svg>
+                    </button>
+                    <div x-show="tagMenu.open" x-cloak x-transition.opacity
+                         class="absolute left-0 right-0 top-full mt-1.5 z-20 rounded-xl p-1 shadow-2xl max-h-64 overflow-y-auto border border-[var(--glass-border)] bg-[var(--bg-base)]">
+                      <p x-show="tagMenu.error" class="px-3 py-2 text-[11px] text-rose-300" x-text="tagMenu.error"></p>
+                      <template x-for="o in tagMenu.items" :key="o.tag">
+                        <button type="button" @click="pickTag(o.tag)"
+                                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left hover:bg-white/5"
+                                :class="o.current ? 'bg-sky-500/10' : ''">
+                          <span class="font-mono-code text-xs truncate" x-text="o.tag"></span>
+                          <span class="text-[9.5px] font-bold uppercase tracking-wider shrink-0 px-1.5 py-0.5 rounded"
+                                :class="o.current ? 'bg-sky-500/20 text-sky-300' : (o.kind === 'channel' ? 'bg-emerald-500/15 text-emerald-300' : 'text-subtle')"
+                                x-text="o.current ? t('currentChannel') : (o.kind === 'channel' ? t('tagRolling') : (o === tagMenu.items.find(x => x.kind === 'version') ? t('tagNewest') : ''))"></span>
+                        </button>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-muted mb-1">Container Name</label>
+                  <input type="text" x-model="editModal.ui.service.container_name"
+                         class="glass-input w-full rounded-xl px-3 py-2.5 text-xs font-mono-code" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-muted mb-1.5">Restart Policy</label>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <template x-for="opt in ['unless-stopped', 'always', 'on-failure', 'no']" :key="opt">
+                      <button type="button" @click="editModal.ui.service.restart = opt"
+                              class="py-2 px-2 rounded-xl text-[11px] font-semibold border transition"
+                              :class="editModal.ui.service.restart === opt
+                                ? 'bg-sky-500/20 border-sky-400/50 text-sky-300'
+                                : 'glass-btn text-muted'"
+                              x-text="opt"></button>
+                    </template>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-muted mb-1.5">Network Mode</label>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <template x-for="net in [{v:'', l:'Bridge (Default)'}, {v:'host', l:'Host'}, {v:'none', l:'None'}]" :key="net.v">
+                      <button type="button" @click="editModal.ui.service.network_mode = net.v"
+                              class="py-2 px-2 rounded-xl text-[11px] font-semibold border transition"
+                              :class="(editModal.ui.service.network_mode || '') === net.v
+                                ? 'bg-sky-500/20 border-sky-400/50 text-sky-300'
+                                : 'glass-btn text-muted'"
+                              x-text="net.l"></button>
+                    </template>
+                  </div>
+                </div>
+                <div class="glass-subcard rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-semibold">Privileged Mode</p>
+                    <p class="text-[10.5px] text-muted" x-text="t('privilegedDesc')"></p>
+                  </div>
+                  <label class="inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" x-model="editModal.ui.service.privileged" class="sr-only peer" />
+                    <div class="w-11 h-6 bg-slate-600/60 rounded-full peer peer-checked:bg-amber-500 relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Accordion 2: Ports -->
+            <div class="glass-inset rounded-2xl overflow-hidden">
+              <button type="button" @click="editModal.sec.ports = !editModal.sec.ports"
+                      class="w-full px-4 py-3.5 flex items-center justify-between text-left">
+                <span class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
+                  </span>
+                  <span class="text-xs font-bold tracking-wide">Ports</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-muted font-semibold"
+                        x-text="editModal.ui.service.ports.length"></span>
+                </span>
+                <svg class="w-4 h-4 text-subtle transition-transform" :class="editModal.sec.ports ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+              </button>
+
+              <div x-show="editModal.sec.ports" class="px-4 pb-4 pt-2 space-y-2.5 border-t border-[var(--glass-border)]">
+                <div x-show="editModal.ui.service.ports.length > 0"
+                     class="grid grid-cols-[1fr_14px_1fr_54px_34px] gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                  <span class="text-center indent-[0.05em]">Host</span><span></span><span class="text-center indent-[0.05em]">Container</span><span class="text-center indent-[0.05em]">Proto</span><span></span>
+                </div>
+                <div x-show="editModal.ui.service.ports.length === 0" class="text-[11px] text-subtle italic" x-text="t('noPorts')"></div>
+                <template x-for="(p, idx) in editModal.ui.service.ports" :key="idx">
+                  <div class="grid grid-cols-[1fr_14px_1fr_54px_34px] gap-1.5 items-center">
+                    <input type="text" x-model="p.host" placeholder="8098"
+                           class="glass-input w-full rounded-xl px-2.5 py-2 text-xs font-mono-code text-center" />
+                    <span class="text-subtle text-xs text-center font-bold">:</span>
+                    <input type="text" x-model="p.container" placeholder="8000"
+                           class="glass-input w-full rounded-xl px-2.5 py-2 text-xs font-mono-code text-center" />
+                    <button type="button" @click="p.protocol = p.protocol === 'tcp' ? 'udp' : 'tcp'"
+                            class="h-[34px] rounded-xl text-[11px] font-mono-code font-bold uppercase border transition"
+                            :class="p.protocol === 'udp'
+                              ? 'bg-violet-500/20 border-violet-400/40 text-violet-300'
+                              : 'bg-sky-500/15 border-sky-400/30 text-sky-300'"
+                            x-text="p.protocol"></button>
+                    <button type="button" @click="editModal.ui.service.ports.splice(idx, 1)" aria-label="Remove port"
+                            class="glass-btn h-[34px] rounded-xl text-rose-400 flex items-center justify-center">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                  </div>
+                </template>
+                <button type="button" @click="editModal.ui.service.ports.push({host:'', container:'', protocol:'tcp'})"
+                        class="glass-btn w-full py-2 rounded-xl text-xs font-semibold text-sky-400 mt-1">+ Add Port Mapping</button>
+              </div>
+            </div>
+
+            <!-- Accordion 3: Volumes -->
+            <div class="glass-inset rounded-2xl overflow-hidden">
+              <button type="button" @click="editModal.sec.volumes = !editModal.sec.volumes"
+                      class="w-full px-4 py-3.5 flex items-center justify-between text-left">
+                <span class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>
+                  </span>
+                  <span class="text-xs font-bold tracking-wide">Volumes</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-muted font-semibold"
+                        x-text="editModal.ui.service.volumes.length"></span>
+                </span>
+                <svg class="w-4 h-4 text-subtle transition-transform" :class="editModal.sec.volumes ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+              </button>
+
+              <div x-show="editModal.sec.volumes" class="px-4 pb-4 pt-2 space-y-2.5 border-t border-[var(--glass-border)]">
+                <template x-for="(v, idx) in editModal.ui.service.volumes" :key="idx">
+                  <div class="glass-subcard rounded-2xl p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-subtle" x-text="`Mount #${idx + 1}`"></span>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" @click="v.read_only = !v.read_only"
+                                class="px-2 py-0.5 rounded-lg text-[10px] font-bold border transition"
+                                :class="v.read_only
+                                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                                  : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'"
+                                x-text="v.read_only ? 'Read-Only (RO)' : 'Read/Write (RW)'"></button>
+                        <button type="button" @click="editModal.ui.service.volumes.splice(idx, 1)" aria-label="Remove volume"
+                                class="glass-btn w-6 h-6 rounded-full text-rose-400 flex items-center justify-center">
+                          <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="space-y-1.5">
+                      <div>
+                        <span class="block text-[10px] font-semibold text-muted mb-0.5 ml-1">HOST PATH</span>
+                        <input type="text" x-model="v.source" placeholder="/DATA/AppData/..."
+                               class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+                      </div>
+                      <div>
+                        <span class="block text-[10px] font-semibold text-sky-400/90 mb-0.5 ml-1">CONTAINER PATH</span>
+                        <input type="text" x-model="v.target" placeholder="/config"
+                               class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+                      </div>
+                    </div>
+                  </div>
+                </template>
+                <button type="button" @click="editModal.ui.service.volumes.push({source:'', target:'', read_only:false})"
+                        class="glass-btn w-full py-2 rounded-xl text-xs font-semibold text-sky-400">+ Add Volume Mount</button>
+              </div>
+            </div>
+
+            <!-- Accordion 4: Environment -->
+            <div class="glass-inset rounded-2xl overflow-hidden">
+              <button type="button" @click="editModal.sec.env = !editModal.sec.env"
+                      class="w-full px-4 py-3.5 flex items-center justify-between text-left">
+                <span class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-violet-500/15 text-violet-400 flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5"/></svg>
+                  </span>
+                  <span class="text-xs font-bold tracking-wide">Environment</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-muted font-semibold"
+                        x-text="editModal.ui.service.environment.length"></span>
+                </span>
+                <svg class="w-4 h-4 text-subtle transition-transform" :class="editModal.sec.env ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+              </button>
+
+              <div x-show="editModal.sec.env" class="px-4 pb-4 pt-2 space-y-2.5 border-t border-[var(--glass-border)]">
+                <template x-for="(e, idx) in editModal.ui.service.environment" :key="idx">
+                  <div class="glass-subcard rounded-2xl p-3 space-y-2">
+                    <div class="flex items-center gap-2">
+                      <input type="text" x-model="e.key" placeholder="VARIABLE_NAME"
+                             class="glass-input flex-1 rounded-xl px-2.5 py-1.5 text-xs font-mono-code font-semibold text-sky-300" />
+                      <button type="button" @click="editModal.ui.service.environment.splice(idx, 1)" aria-label="Remove variable"
+                              class="glass-btn w-7 h-7 rounded-full text-rose-400 flex items-center justify-center shrink-0">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                      </button>
+                    </div>
+                    <template x-if="e.is_bool">
+                      <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--input-bg)] border border-[var(--glass-border)]">
+                        <span class="font-mono-code text-xs font-semibold" :class="e.bool_val ? 'text-emerald-400' : 'text-subtle'"
+                              x-text="e.bool_val ? 'true' : 'false'"></span>
+                        <div class="flex items-center gap-2.5">
+                          <label class="inline-flex items-center cursor-pointer">
+                            <input type="checkbox" x-model="e.bool_val" class="sr-only peer" />
+                            <div class="w-10 h-5 bg-slate-600/60 rounded-full peer peer-checked:bg-emerald-500 relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+                          </label>
+                          <button type="button" @click="e.is_bool = false; e.value = e.bool_val ? 'true' : 'false'"
+                                  class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-muted">Aa</button>
+                        </div>
+                      </div>
+                    </template>
+                    <template x-if="!e.is_bool">
+                      <div class="relative">
+                        <input :type="(e.is_secret && !e.reveal) ? 'password' : 'text'" x-model="e.value" placeholder="Value"
+                               class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code"
+                               :class="e.is_secret ? 'pr-12' : ''" />
+                        <button x-show="e.is_secret" type="button" @click="e.reveal = !e.reveal"
+                                class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] px-2 py-1 rounded-lg bg-white/10 text-muted"
+                                x-text="e.reveal ? 'Hide' : 'Show'"></button>
+                      </div>
+                    </template>
+                    <p x-show="e.description" class="text-[10.5px] text-subtle pl-1" x-text="e.description"></p>
+                  </div>
+                </template>
+                <button type="button" @click="editModal.ui.service.environment.push({key:'', value:'', is_bool:false, bool_val:false, is_secret:false, reveal:true, description:''})"
+                        class="glass-btn w-full py-2 rounded-xl text-xs font-semibold text-sky-400">+ Add Variable</button>
+              </div>
+            </div>
+
+            <!-- Accordion 5: CasaOS Card -->
+            <div class="glass-inset rounded-2xl overflow-hidden">
+              <button type="button" @click="editModal.sec.casaos = !editModal.sec.casaos"
+                      class="w-full px-4 py-3.5 flex items-center justify-between text-left">
+                <span class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+                  </span>
+                  <span class="text-xs font-bold tracking-wide">CasaOS Dashboard Card</span>
+                </span>
+                <svg class="w-4 h-4 text-subtle transition-transform" :class="editModal.sec.casaos ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+              </button>
+
+              <div x-show="editModal.sec.casaos" class="px-4 pb-4 pt-2 space-y-3 border-t border-[var(--glass-border)]">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-muted mb-1" x-text="t('displayTitle')"></label>
+                    <input type="text" x-model="editModal.ui.casaos.title"
+                           class="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-muted mb-1">WebUI Port</label>
+                    <input type="text" x-model="editModal.ui.casaos.port_map"
+                           class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+                  </div>
+                </div>
+                <div class="flex items-end gap-2.5">
+                  <div class="flex-1 min-w-0">
+                    <label class="block text-[11px] font-semibold text-muted mb-1">Icon URL</label>
+                    <input type="text" x-model="editModal.ui.casaos.icon"
+                           class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+                  </div>
+                  <div x-show="editModal.ui.casaos.icon" class="w-9 h-9 rounded-xl glass-icon-box p-1 shrink-0 overflow-hidden">
+                    <img :src="editModal.ui.casaos.icon" class="w-full h-full object-contain rounded" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <template x-if="!editModal.loading && editModal.tab === 'yaml'">
+          {{ yaml_editor('editModal', 'h-full min-h-[380px]') }}
+        </template>
+
+        <template x-if="!editModal.loading && editModal.tab === 'backups'">
+          <div class="space-y-2.5">
+            <div x-show="editModal.backups.length === 0" class="py-10 text-center text-xs text-muted" x-text="t('noBackups')"></div>
+            <template x-for="b in editModal.backups" :key="b.filename">
+              <div class="glass-inset rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="font-mono-code text-xs font-semibold truncate" x-text="b.filename"></p>
+                  <p class="text-[11px] text-muted mt-0.5" x-text="`${b.created_at} • ${(b.size / 1024).toFixed(1)} KB`"></p>
+                </div>
+                <button @click="confirmRollback(b.filename)" :disabled="editModal.saving"
+                        class="glass-btn px-3 py-2 rounded-xl text-xs font-semibold text-amber-300 shrink-0"
+                        x-text="t('rollbackBtn')"></button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <div x-show="editModal.tab !== 'backups'" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2 shrink-0">
+        <button @click="validateCompose()" :disabled="editModal.saving"
+                class="glass-btn py-3 px-4 rounded-2xl text-xs font-semibold shrink-0" x-text="t('validateBtn')"></button>
+        <button @click="applyCompose()" :disabled="editModal.saving"
+                class="glass-btn-primary flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold disabled:opacity-60"
+                x-text="editModal.saving ? applyProgressText() : t('saveAndApply')"></button>
+      </div>
+    </div>
+  </div>

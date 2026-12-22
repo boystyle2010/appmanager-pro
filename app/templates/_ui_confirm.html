@@ -1,0 +1,35 @@
+  <!-- MODAL 7: UNIFIED GLASS CONFIRMATION DIALOG -->
+  <div x-show="confirmModal.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-[60] flex items-center justify-center p-5 bg-black/70 backdrop-blur-md"
+       @click.self="closeConfirm()" @keydown.escape.window="closeConfirm()">
+    <div class="glass-panel w-full max-w-sm rounded-[26px] p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start gap-3.5">
+        <div class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border"
+             :class="{
+               'bg-rose-500/15 border-rose-500/35 text-rose-400': confirmModal.tone === 'danger',
+               'bg-amber-500/15 border-amber-400/35 text-amber-400': confirmModal.tone === 'update',
+               'bg-sky-500/15 border-sky-400/35 text-sky-400': confirmModal.tone === 'primary'
+             }">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+          </svg>
+        </div>
+        <div class="min-w-0 flex-1">
+          <h3 class="font-bold text-[15px] leading-snug" x-text="confirmModal.title"></h3>
+          <p class="text-xs text-muted mt-1.5 leading-relaxed whitespace-pre-line" x-text="confirmModal.message"></p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button @click="closeConfirm()" class="glass-btn py-2.5 px-3 rounded-xl text-xs font-semibold" x-text="t('cancel')"></button>
+        <button @click="runConfirmedAction()"
+                class="py-2.5 px-3 rounded-xl text-xs font-semibold"
+                :class="{
+                  'glass-btn-danger': confirmModal.tone === 'danger',
+                  'glass-btn-update': confirmModal.tone === 'update',
+                  'glass-btn-primary': confirmModal.tone === 'primary'
+                }"
+                x-text="confirmModal.confirmLabel"></button>
+      </div>
+    </div>
+  </div>

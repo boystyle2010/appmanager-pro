@@ -1,0 +1,189 @@
+  <!-- MODAL 8: Task Manager (live) -->
+  <div x-show="taskModal.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-md"
+       @click.self="closeTaskManager()" @keydown.escape.window="if (!confirmModal.open) closeTaskManager()">
+    <div class="glass-panel w-full max-w-3xl rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 flex flex-col h-[88dvh] sm:h-auto sm:max-h-[86vh]"
+         style="padding-bottom: calc(1rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
+      <div class="sheet-handle sm:hidden"></div>
+
+      <div class="flex items-center justify-between gap-3 pb-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-400 flex items-center justify-center shrink-0">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5h3.75l2.25-7.5 4.5 12 2.25-4.5H21"/></svg>
+          </div>
+          <div class="min-w-0">
+            <h3 class="font-bold text-[15px] leading-5" x-text="t('taskManager')"></h3>
+            <p class="text-[11px] text-muted flex items-center gap-1.5 h-4 leading-4">
+              <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="taskModal.connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"></span>
+              <span x-text="taskModal.connected ? t('tmLive') : t('connectingLogs')"></span>
+            </p>
+          </div>
+        </div>
+        <button @click="closeTaskManager()" aria-label="Close"
+                class="glass-btn w-9 h-9 rounded-full flex items-center justify-center text-muted shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <template x-if="taskModal.data">
+        <div class="grid grid-cols-3 gap-2 pb-3">
+          <div class="glass-inset rounded-2xl px-2 py-3 flex flex-col items-center gap-2 text-center min-w-0">
+            <div class="relative w-12 h-12 shrink-0 rounded-full"
+                 :style="`background: conic-gradient(#38bdf8 ${Math.min(100, taskModal.data.host.containers_cpu_pct / Math.max(1, taskModal.data.host.cpus))*3.6}deg, var(--glass-surface-hover) 0deg)`">
+              <div class="absolute inset-[5px] rounded-full bg-[var(--glass-bg-elevated)] flex items-center justify-center">
+                <span class="text-[10px] font-bold font-mono-code" x-text="`${Math.round(taskModal.data.host.containers_cpu_pct / Math.max(1, taskModal.data.host.cpus))}%`"></span>
+              </div>
+            </div>
+            <div class="min-w-0 w-full">
+              <p class="text-[10.5px] font-semibold text-muted uppercase tracking-wide leading-none" x-text="t('tmCpu')"></p>
+              <p class="text-[10px] font-mono-code text-subtle leading-tight mt-1" x-text="`${taskModal.data.host.containers_cpu_pct}% / ${taskModal.data.host.cpus} vCPU`"></p>
+            </div>
+          </div>
+
+          <div class="glass-inset rounded-2xl px-2 py-3 flex flex-col items-center gap-2 text-center min-w-0">
+            <div class="relative w-12 h-12 shrink-0 rounded-full"
+                 :style="`background: conic-gradient(#a78bfa ${Math.min(100, taskModal.data.host.containers_mem_pct)*3.6}deg, var(--glass-surface-hover) 0deg)`">
+              <div class="absolute inset-[5px] rounded-full bg-[var(--glass-bg-elevated)] flex items-center justify-center">
+                <span class="text-[10px] font-bold font-mono-code" x-text="`${Math.round(taskModal.data.host.containers_mem_pct)}%`"></span>
+              </div>
+            </div>
+            <div class="min-w-0 w-full">
+              <p class="text-[10.5px] font-semibold text-muted uppercase tracking-wide leading-none" x-text="t('tmRam')"></p>
+              <p class="text-[10px] font-mono-code text-subtle leading-tight mt-1" x-text="`${taskModal.data.host.containers_mem_text} / ${taskModal.data.host.mem_total_text}`"></p>
+            </div>
+          </div>
+
+          <div class="glass-inset rounded-2xl px-2 py-3 flex flex-col items-center gap-2 text-center min-w-0">
+            <div class="relative w-12 h-12 shrink-0 rounded-full"
+                 :style="`background: conic-gradient(#34d399 ${Math.min(100, taskModal.data.host.total ? taskModal.data.host.running / taskModal.data.host.total * 100 : 0)*3.6}deg, var(--glass-surface-hover) 0deg)`">
+              <div class="absolute inset-[5px] rounded-full bg-[var(--glass-bg-elevated)] flex items-center justify-center">
+                <span class="text-[10px] font-bold font-mono-code" x-text="`${taskModal.data.host.running}/${taskModal.data.host.total}`"></span>
+              </div>
+            </div>
+            <div class="min-w-0 w-full">
+              <p class="text-[10.5px] font-semibold text-muted uppercase tracking-wide leading-none" x-text="t('tmContainers')"></p>
+              <p class="text-[10px] font-mono-code text-subtle leading-tight mt-1" x-text="`${taskModal.data.host.running} ${t('running')}`"></p>
+            </div>
+          </div>
+
+        </div>
+      </template>
+
+      <!-- Sort chips -->
+      <div class="flex items-center gap-1.5 pb-2.5 overflow-x-auto no-scrollbar">
+        <button @click="toggleHistory('')" class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition"
+                :class="histTotalOpen ? 'glass-btn-update' : 'glass-btn text-muted'" x-text="t('tm24h')"></button>
+        <template x-for="opt in [['cpu','CPU'],['mem','RAM'],['name', t('tmName')]]" :key="opt[0]">
+          <button @click="taskSort = opt[0]"
+                  class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition"
+                  :class="taskSort === opt[0] ? 'glass-btn-primary' : 'glass-btn text-muted'"
+                  x-text="opt[1]"></button>
+        </template>
+      </div>
+
+      <div class="flex-1 overflow-y-auto -mx-1 px-1 space-y-2.5 min-h-0">
+        <div x-show="!taskModal.data" class="py-10 text-center text-xs text-muted" x-text="t('connectingLogs')"></div>
+        <template x-if="histTotalOpen">
+        <div class="glass-inset rounded-2xl p-3 space-y-2">
+          <p class="text-[11px] font-semibold" x-text="t('tmTotal24h')"></p>
+          <template x-if="(histData['__total__'] || []).length < 2"><p class="text-[11px] text-subtle" x-text="t('tmNoHistory')"></p></template>
+          <template x-if="(histData['__total__'] || []).length >= 2">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <p class="text-[10px] text-muted flex justify-between"><span>CPU</span><span class="font-mono-code" x-text="`avg ${histStats(histData['__total__'], 'cpu_pct').avg.toFixed(1)}% • max ${histStats(histData['__total__'], 'cpu_pct').max.toFixed(1)}%`"></span></p>
+                <svg viewBox="0 0 300 56" preserveAspectRatio="none" class="w-full h-14 mt-1"><polyline fill="none" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke" :points="sparkPoints(histData['__total__'], 'cpu_pct')"/></svg>
+              </div>
+              <div>
+                <p class="text-[10px] text-muted flex justify-between"><span>RAM</span><span class="font-mono-code" x-text="`max ${formatBytesJs(histStats(histData['__total__'], 'mem_bytes').max)}`"></span></p>
+                <svg viewBox="0 0 300 56" preserveAspectRatio="none" class="w-full h-14 mt-1"><polyline fill="none" stroke="#a78bfa" stroke-width="2" vector-effect="non-scaling-stroke" :points="sparkPoints(histData['__total__'], 'mem_bytes')"/></svg>
+              </div>
+            </div>
+          </template>
+        </div>
+        </template>
+
+        <template x-for="row in taskRows" :key="row.id">
+          <div class="glass-inset rounded-2xl p-3 space-y-2.5" :class="row.status !== 'running' ? 'opacity-70' : ''">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl glass-icon-box p-1 shrink-0 flex items-center justify-center overflow-hidden">
+                <template x-if="row.icon"><img :src="row.icon" class="w-full h-full object-contain rounded" /></template>
+                <template x-if="!row.icon"><span class="text-xs font-bold" x-text="(row.title || '?').slice(0,1).toUpperCase()"></span></template>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 h-5">
+                  <p class="font-semibold text-[13px] leading-5 truncate" x-text="row.title"></p>
+                  <span x-show="row.is_self" class="shrink-0 px-1.5 rounded text-[9px] font-bold leading-4 bg-sky-500/15 text-sky-400 border border-sky-400/30" x-text="t('tmSelf')"></span>
+                </div>
+                <p class="text-[10.5px] font-mono-code text-muted truncate leading-4" x-text="row.name"></p>
+              </div>
+              <span class="shrink-0 inline-flex items-center gap-1.5 text-[10.5px] font-semibold px-2 h-5 rounded-full"
+                    :class="row.status === 'running' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-slate-500/20 text-muted'">
+                <span class="w-1.5 h-1.5 rounded-full" :class="row.status === 'running' ? 'bg-emerald-400' : 'bg-slate-400'"></span>
+                <span x-text="row.status === 'running' ? t('statusRunning') : row.status"></span>
+              </span>
+            </div>
+
+            <template x-if="row.status === 'running'">
+              <div class="grid grid-cols-2 gap-x-4 gap-y-2">
+                <div>
+                  <div class="flex items-baseline justify-between text-[10.5px]"><span class="text-muted">CPU</span><span class="font-mono-code font-semibold" x-text="`${row.cpu_pct}%`"></span></div>
+                  <div class="h-1.5 rounded-full bg-[var(--glass-surface-hover)] overflow-hidden mt-1"><div class="h-full rounded-full bg-sky-400 transition-all duration-500" :style="`width:${Math.min(100, row.cpu_pct)}%`"></div></div>
+                </div>
+                <div>
+                  <div class="flex items-baseline justify-between text-[10.5px]"><span class="text-muted">RAM</span><span class="font-mono-code font-semibold" x-text="row.mem_text"></span></div>
+                  <div class="h-1.5 rounded-full bg-[var(--glass-surface-hover)] overflow-hidden mt-1"><div class="h-full rounded-full bg-violet-400 transition-all duration-500" :style="`width:${Math.min(100, row.mem_pct)}%`"></div></div>
+                </div>
+                <p class="text-[10.5px] text-muted font-mono-code col-span-2 flex items-center justify-between gap-2">
+                  <span x-text="`↓ ${row.net_rx_text}  ↑ ${row.net_tx_text}`"></span>
+                  <span class="flex items-center gap-2">
+                    <span x-text="`PIDs ${row.pids}`"></span>
+                    <button @click="toggleHistory(row.name)" class="glass-btn px-2 py-0.5 rounded-md text-[10px] font-semibold"
+                            :class="histOpen[row.name] ? 'text-amber-300' : 'text-sky-400'" x-text="t('tm24h')"></button>
+                  </span>
+                </p>
+                <template x-if="histOpen[row.name]">
+                  <div class="col-span-2">
+                  <div class="glass-inset rounded-2xl p-3 space-y-2">
+          <p class="text-[11px] font-semibold" x-text="t('tm24h')"></p>
+          <template x-if="(histData[row.name] || []).length < 2"><p class="text-[11px] text-subtle" x-text="t('tmNoHistory')"></p></template>
+          <template x-if="(histData[row.name] || []).length >= 2">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <p class="text-[10px] text-muted flex justify-between"><span>CPU</span><span class="font-mono-code" x-text="`avg ${histStats(histData[row.name], 'cpu_pct').avg.toFixed(1)}% • max ${histStats(histData[row.name], 'cpu_pct').max.toFixed(1)}%`"></span></p>
+                <svg viewBox="0 0 300 56" preserveAspectRatio="none" class="w-full h-14 mt-1"><polyline fill="none" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke" :points="sparkPoints(histData[row.name], 'cpu_pct')"/></svg>
+              </div>
+              <div>
+                <p class="text-[10px] text-muted flex justify-between"><span>RAM</span><span class="font-mono-code" x-text="`max ${formatBytesJs(histStats(histData[row.name], 'mem_bytes').max)}`"></span></p>
+                <svg viewBox="0 0 300 56" preserveAspectRatio="none" class="w-full h-14 mt-1"><polyline fill="none" stroke="#a78bfa" stroke-width="2" vector-effect="non-scaling-stroke" :points="sparkPoints(histData[row.name], 'mem_bytes')"/></svg>
+              </div>
+            </div>
+          </template>
+        </div>
+                  </div>
+                </template>
+              </div>
+            </template>
+
+            <div x-show="!row.is_self && canUpdate()" class="grid gap-2 pt-0.5" :class="row.status === 'running' ? 'grid-cols-3' : 'grid-cols-1'">
+              <template x-if="row.status !== 'running'">
+                <button x-show="canUpdate()" @click="runAction(row, 'start')" :disabled="busyId === row.id"
+                        class="glass-btn-primary py-2 rounded-xl text-[11.5px] font-semibold disabled:opacity-50" x-text="t('start')"></button>
+              </template>
+              <template x-if="row.status === 'running'">
+                <button x-show="canUpdate()" @click="confirmRestart(row)" :disabled="busyId === row.id"
+                        class="glass-btn py-2 rounded-xl text-[11.5px] font-semibold text-sky-400 disabled:opacity-50" x-text="t('restart')"></button>
+              </template>
+              <template x-if="row.status === 'running'">
+                <button x-show="canUpdate()" @click="confirmStop(row)" :disabled="busyId === row.id"
+                        class="glass-btn py-2 rounded-xl text-[11.5px] font-semibold text-amber-300 disabled:opacity-50" x-text="t('stop')"></button>
+              </template>
+              <template x-if="row.status === 'running'">
+                <button @click="confirmKill(row)" :disabled="busyId === row.id"
+                        class="glass-btn py-2 rounded-xl text-[11.5px] font-semibold text-rose-400 disabled:opacity-50" x-text="t('kill')"></button>
+              </template>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>

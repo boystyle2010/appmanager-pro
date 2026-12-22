@@ -1,0 +1,85 @@
+        <!-- API TOKEN (0.17): token cho Home Assistant, script, Uptime Kuma -->
+        <template x-if="settingsModal.tab === 'tokens'">
+          <div class="space-y-3.5">
+            <div class="glass-inset rounded-2xl p-3.5 space-y-2.5">
+              <p class="text-[11.5px] text-muted leading-relaxed" x-text="t('tkIntro')"></p>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" @click="openTokenForm()" class="glass-btn-primary py-2.5 rounded-xl text-xs font-semibold" x-text="t('tkCreate')"></button>
+                <button type="button" @click="apiDocs.open = true" class="glass-btn py-2.5 rounded-xl text-xs font-semibold text-center text-sky-400" x-text="t('tkDocs')"></button>
+              </div>
+            </div>
+
+            <div x-show="tokenState.loading && !tokenState.loaded" class="py-6 text-center text-xs text-muted">…</div>
+            <p x-show="tokenState.loaded && !tokenState.items.length" class="text-center text-xs text-muted py-3" x-text="t('tkNone')"></p>
+            <template x-for="tk in tokenState.items" :key="tk.id">
+              <div class="glass-inset rounded-2xl p-3.5 space-y-2" :class="tk.expired ? 'opacity-70' : ''">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-[13px] font-semibold truncate" x-text="tk.name"></p>
+                    <p class="font-mono-code text-[11px] text-subtle" x-text="tk.hint"></p>
+                  </div>
+                  <span class="shrink-0 px-2 py-0.5 rounded-md text-[10.5px] font-semibold" :class="tokenScope(tk.scope).cls" x-text="tokenScope(tk.scope).title"></span>
+                </div>
+                <div class="text-[11px] text-muted space-y-0.5">
+                  <p :class="tk.expired ? 'text-rose-300' : ''" x-text="t('tkCreated') + ' ' + formatTs(tk.created) + ' · ' + tokenExpiry(tk)"></p>
+                  <p x-text="tk.last_used ? t('tkLastUsed') + ' ' + formatTs(tk.last_used) + (tk.last_ip ? ' · ' + tk.last_ip : '') : t('tkNeverUsed')"></p>
+                </div>
+                <div x-show="tk.ips.length" class="flex flex-wrap gap-1">
+                  <span class="text-[10.5px] text-subtle self-center" x-text="t('tkOnlyFrom')"></span>
+                  <template x-for="ip in tk.ips" :key="ip"><span class="px-1.5 py-0.5 rounded-md bg-white/5 font-mono-code text-[10px] text-muted" x-text="ip"></span></template>
+                </div>
+                <button type="button" @click="confirmDeleteToken(tk)" class="glass-btn w-full py-2 rounded-xl text-[11px] font-semibold text-rose-400" x-text="t('tkDelete')"></button>
+              </div>
+            </template>
+
+            <div class="glass-inset rounded-2xl p-3.5 space-y-2.5">
+              <button type="button" @click="tokenState.examples = !tokenState.examples" class="w-full flex items-center justify-between text-left">
+                <span class="text-xs font-semibold" x-text="t('tkExamples')"></span>
+                <svg class="w-4 h-4 text-subtle transition-transform" :class="tokenState.examples ? 'rotate-90' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+              </button>
+              <template x-if="tokenState.examples">
+                <div class="space-y-2.5">
+                  <template x-for="ex in tokenExamples()" :key="ex.title">
+                    <div class="space-y-1">
+                      <p class="text-[11px] font-semibold text-muted" x-text="ex.title"></p>
+                      <pre class="glass-terminal font-mono-code rounded-xl p-2.5 text-[10.5px] whitespace-pre-wrap break-all" x-text="ex.code"></pre>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <template x-if="settingsModal.tab === 'history'">
+          <div class="space-y-2.5">
+            <div x-show="updateHistory.length === 0" class="text-center py-8 text-xs text-muted" x-text="t('noHistory')"></div>
+            <template x-for="h in updateHistory" :key="h.id">
+              <div class="glass-inset rounded-2xl p-3.5 text-xs">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold truncate" x-text="h.app_title"></span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded uppercase font-semibold"
+                          :class="h.status === 'success' ? 'bg-emerald-500/20 text-emerald-400' : (h.status === 'rolled_back' ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-400')"
+                          x-text="h.status"></span>
+                    <span class="text-[10px] text-subtle uppercase" x-text="h.mode"></span>
+                  </div>
+                  <p class="font-mono-code text-[11px] text-muted mt-1" x-text="`${h.from_version || '?'} → ${h.to_version || '?'}`"></p>
+                </div>
+                <span class="text-[10px] text-subtle shrink-0" x-text="utcToLocal(h.created_at)"></span>
+              </div>
+              <p x-show="h.status !== 'success' && h.message" class="text-[11px] text-rose-300/90 mt-2 break-words" x-text="h.message"></p>
+              <button x-show="h.has_log" type="button" @click="toggleHistoryLog(h)"
+                      class="mt-2 text-[11px] font-semibold text-sky-400 active:opacity-70"
+                      x-text="historyLog.id === h.id ? t('hideUpdateLog') : t('viewUpdateLog')"></button>
+              <div x-show="historyLog.id === h.id" class="mt-2">
+                <div x-show="historyLog.loading" class="text-[11px] text-muted" x-text="t('loadingLog')"></div>
+                <pre x-show="!historyLog.loading" x-text="historyLog.text"
+                     class="font-mono-code text-[10.5px] leading-snug whitespace-pre-wrap break-words max-h-80 overflow-y-auto rounded-xl bg-black/40 p-2.5 text-slate-300"></pre>
+              </div>
+              </div>
+            </template>
+          </div>
+        </template>
+

@@ -1,0 +1,47 @@
+  <!-- POPUP: thêm / sửa máy chủ -->
+  <div x-show="srv.form.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-[57] flex items-center justify-center p-4 sm:p-5 bg-black/70 backdrop-blur-md">
+    <div class="glass-panel w-full max-w-md rounded-[26px] p-5 space-y-4 shadow-2xl max-h-[88dvh] flex flex-col">
+      <h3 class="font-bold text-[15px] leading-tight shrink-0" x-text="srv.form.id ? t('svEditTitle') : t('svAdd')"></h3>
+      <div class="overflow-y-auto min-h-0 space-y-3 text-[11.5px]">
+        <label class="block space-y-1">
+          <span class="text-[10.5px] text-subtle" x-text="t('svName')"></span>
+          <input type="text" x-model="srv.form.name" maxlength="40" :placeholder="t('svNamePh')" class="glass-input w-full rounded-xl px-3 py-2 text-xs" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-[10.5px] text-subtle" x-text="t('svUrl')"></span>
+          <input type="url" x-model="srv.form.url" @input="srv.test = null" placeholder="http://192.168.1.20:8098" autocapitalize="off" autocorrect="off" spellcheck="false"
+                 class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+          <span class="block text-[10.5px] text-subtle leading-snug" x-text="t('svUrlHint')"></span>
+        </label>
+        <label class="block space-y-1">
+          <span class="text-[10.5px] text-subtle" x-text="t('svToken')"></span>
+          <input type="password" x-model="srv.form.token" @input="srv.test = null" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 :placeholder="srv.form.id ? t('svTokenKeep') : 'amp_…'" class="glass-input w-full rounded-xl px-3 py-2 text-xs font-mono-code" />
+          <span class="block text-[10.5px] text-subtle leading-snug" x-text="t('svTokenHint')"></span>
+        </label>
+        <div x-show="srv.form.url.trim().toLowerCase().startsWith('https://')" class="flex items-center justify-between gap-3">
+          <span class="min-w-0">
+            <span class="block text-xs font-semibold" x-text="t('svVerify')"></span>
+            <span class="block text-[10.5px] text-subtle leading-snug" x-text="t('svVerifyDesc')"></span>
+          </span>
+          <button type="button" role="switch" :aria-checked="srv.form.verify_tls" @click="srv.form.verify_tls = !srv.form.verify_tls; srv.test = null"
+                  class="relative w-11 h-6 rounded-full transition shrink-0" :class="srv.form.verify_tls ? 'bg-emerald-500' : 'bg-slate-600'">
+            <span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition" :class="srv.form.verify_tls ? 'translate-x-5' : ''"></span>
+          </button>
+        </div>
+        <div x-show="srv.form.url.trim() && !srv.form.url.trim().toLowerCase().startsWith('https://')"
+             class="rounded-xl px-3 py-2 bg-amber-500/10 border border-amber-400/30 text-amber-200 leading-snug" x-text="t('svHttpWarn')"></div>
+        <div x-show="srv.test" class="rounded-xl px-3 py-2 border leading-snug"
+             :class="srv.test?.ok ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300' : 'bg-rose-500/12 border-rose-500/30 text-rose-300'"
+             x-text="srv.test?.ok ? t('svTestOk').replace('{v}', srv.test.version).replace('{n}', srv.test.apps?.total ?? 0).replace('{ms}', srv.test.latency_ms) + (srv.test.scope ? ' · ' + t('svScope') + ': ' + tokenScope(srv.test.scope).title : '') : (srv.test?.error || '')"></div>
+        <div x-show="srv.error" class="rounded-xl px-3 py-2 bg-rose-500/12 border border-rose-500/30 text-rose-300 break-words" x-text="srv.error"></div>
+      </div>
+      <div class="grid grid-cols-3 gap-2 pt-1 shrink-0">
+        <button @click="srv.form.open = false" :disabled="srv.busy" class="glass-btn py-2.5 rounded-xl text-xs font-semibold" x-text="t('cancel')"></button>
+        <button @click="testServerForm()" :disabled="srv.busy || !srv.form.url.trim()" class="glass-btn py-2.5 rounded-xl text-xs font-semibold text-sky-400 disabled:opacity-50" x-text="srv.busy ? '…' : t('svTest')"></button>
+        <button @click="saveServerForm()" :disabled="srv.busy || !srv.form.name.trim() || !srv.form.url.trim() || (!srv.form.id && !srv.form.token.trim())"
+                class="glass-btn-primary py-2.5 rounded-xl text-xs font-semibold disabled:opacity-50" x-text="t('save')"></button>
+      </div>
+    </div>
+  </div>

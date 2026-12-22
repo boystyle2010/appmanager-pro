@@ -1,0 +1,16 @@
+  <!-- POPUP: theo dõi việc cập nhật trên máy khác -->
+  <div x-show="remoteJob.open" x-cloak x-transition.opacity
+       class="fixed inset-0 z-[57] flex items-center justify-center p-4 sm:p-5 bg-black/70 backdrop-blur-md">
+    <div class="glass-panel w-full max-w-lg rounded-[26px] p-5 space-y-3.5 shadow-2xl max-h-[88dvh] flex flex-col">
+      <div class="shrink-0">
+        <h3 class="font-bold text-[15px] leading-tight" x-text="t('svJobTitle').replace('{app}', remoteJob.app).replace('{server}', remoteJob.server?.name || '')"></h3>
+        <p class="text-[11px] mt-1 font-semibold"
+           :class="{ 'text-sky-300': remoteJob.status === 'running' || remoteJob.status === 'starting', 'text-emerald-300': remoteJob.status === 'success', 'text-rose-300': remoteJob.status === 'failed' }"
+           x-text="t('svJob_' + (remoteJob.status || 'starting'))"></p>
+      </div>
+      <pre id="remote-job-log" class="glass-terminal font-mono-code rounded-xl p-3 text-[10.5px] text-emerald-300 whitespace-pre-wrap break-words overflow-y-auto min-h-[30vh] flex-1" x-text="remoteJob.log || '…'"></pre>
+      <div x-show="remoteJob.error" class="rounded-xl px-3 py-2 bg-rose-500/12 border border-rose-500/30 text-[11px] text-rose-300 break-words shrink-0" x-text="remoteJob.error"></div>
+      <p class="text-[10.5px] text-subtle shrink-0" x-text="t('svJobNote')"></p>
+      <button @click="remoteJob.open = false" class="glass-btn w-full py-2.5 rounded-xl text-xs font-semibold shrink-0" x-text="t('close')"></button>
+    </div>
+  </div>
