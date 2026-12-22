@@ -828,17 +828,23 @@ window.AMP_PARTS.push(function (dict, gradients) {
           if (!item) return { stage: 'start', pct: 0, detail: '' };
           if (item.status === 'success' || item.status === 'failed') return { stage: 'done', pct: 100, detail: '' };
           if (item.status !== 'running') return { stage: 'start', pct: 0, detail: '' };
-          void this.batchModal.tick;   // phụ thuộc reactive: bước kiểm tra sức khoẻ tăng theo thời gian
-          const log = this.batchModal.logs.slice(item.logStart || 0);
+          const tick = this.batchModal.tick;   // phụ thuộc reactive: bước kiểm tra sức khoẻ tăng theo thời gian
           const bs = window.__ampBatch && window.__ampBatch.run === this.batchModal.run ? window.__ampBatch : (window.__ampBatch = { run: this.batchModal.run });
-          let { stage, pct, layers } = this._logStage(log, bs[item.name] || (bs[item.name] = { healthAt: 0 }));
+          const st = bs[item.name] || (bs[item.name] = { healthAt: 0 });
+          // Cùng một log và cùng một nhịp tick thì trả lại kết quả đã đọc. Có dòng mới, hoặc nửa giây của bước kiểm tra sức khoẻ, thì đọc lại.
+          const key = (item.logStart || 0) + '|' + this.batchModal.logs.length + '|' + tick;
+          if (st.memo && st.memo.key === key) return st.memo.v;
+          const log = this.batchModal.logs.slice(item.logStart || 0);
+          let { stage, pct, layers } = this._logStage(log, st);
           if (log.includes('Helper launched')) { stage = 'self'; pct = Math.max(pct, 55); }
           if (log.includes('Rolling back') || log.includes('Rolled back')) { stage = 'rollback'; pct = Math.max(pct, 85); }
           else if (log.includes('Refreshing update status')) { stage = 'finish'; pct = 97; }
           const lines = log.split('\n').map(l => l.trim()).filter(l => l && !/^[-=\s]*$/.test(l));
           let detail = (lines[lines.length - 1] || '').replace(/^==>\s*/, '').replace(/^\$\s*/, '$ ');
           if (detail.length > 140) detail = detail.slice(0, 137) + '…';
-          return { stage, pct, detail, layers };
+          const v = { stage, pct, detail, layers };
+          st.memo = { key, v };
+          return v;
         },
         // Trạng thái từng bước (sao lưu → tải → tạo lại → kiểm tra → xong) của app đang chạy trong lượt hàng loạt
         batchStepState(i) {
