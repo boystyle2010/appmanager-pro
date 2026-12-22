@@ -143,7 +143,7 @@ Cú pháp chưa hỗ trợ → lỗi lúc khởi động (nạp sẵn template).
 ### Đợt 5 — Thay bản Python
 - [x] 5.1 Image Go (alpine + docker CLI + compose), healthcheck, `release.yml` / `auto_update.py` / `tests.yml` chuyển sang Go (`go vet`, `go test`, govulncheck, build armv7). Workflow `release-go.yml` đẩy tag `beta` và `go` (không đụng `:latest`).
 - [~] 5.2 Chạy TOÀN BỘ `docs/go/TESTS.md` + 43 bộ `tests/docker/` (bản Go) + so cỡ image / RAM / Trivy với số đo 0.2. CI beta: job `Go black-box` chạy các bộ HTTP `tests/parity/t_*.py` với binary Go; job Docker scenarios khởi động binary Go (`AMP_IMPL=go`) cho mọi máy chủ HTTP. Bộ gọi thẳng `app.core` (docker run / compose trong tiến trình) vẫn là Python — chưa đổi được sang Go nếu không viết lại. Số đo image đã có (Python 97 MB, Go ~35 MB). RAM / Trivy trên CasaOS thật chưa đo ở máy build.
-- [~] 5.3 Beta: image `:beta` / `:go` (0.35.14-beta.3, cao hơn `:latest`) để bản đang chạy `:latest` thấy kênh và tự cập nhật. Phần chủ repo cài trên CasaOS thật và dùng ≥ 1 tuần chưa tính là xong.
+- [~] 5.3 Beta: image `:beta` / `:go` (0.35.14-beta.4, cao hơn `:latest`) để bản đang chạy `:latest` thấy kênh và tự cập nhật. Phần chủ repo cài trên CasaOS thật và dùng ≥ 1 tuần chưa tính là xong.
 - [ ] 5.4 Merge vào `main`, xoá `app/**/*.py`, `requirements.txt`; sửa `CLAUDE.md`, README, CONTRIBUTING. Phát hành bản 1.0.0 hoặc 0.40.0 (chủ repo chọn).
 
 ## 5. Rủi ro đã biết
