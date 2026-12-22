@@ -1,5 +1,6 @@
 // 0.27 ngôn ngữ: trang Ngôn ngữ (7 ngôn ngữ, % đã dịch, góp bản dịch), đổi sang zh / es / de / fr / ja (tải file JSON khi chọn,
-// giữ sau khi tải lại, <html lang>), tự chọn theo ngôn ngữ trình duyệt, ngày giờ theo locale, trang đăng nhập (ô chọn ngôn ngữ).
+// giữ sau khi tải lại, <html lang>), tự chọn theo ngôn ngữ trình duyệt, ngày giờ theo locale,
+// trang đăng nhập không có nút ngôn ngữ — theo amp_lang của Cài đặt.
 // argv: OUT, base URL (uvicorn có admin / Test-Passw0rd!x)
 const { chromium } = require('playwright');
 const OUT = process.argv[2], B = process.argv[3];
@@ -47,16 +48,20 @@ const SETTINGS = { zh: '设置', es: 'Ajustes', de: 'Einstellungen', fr: 'Param�
   const p2 = await ctx2.newPage(); await p2.goto(B + '/'); await sleep(2500);
   const lang2 = await p2.evaluate(() => Alpine.$data(document.body).lang);
   check('Browser in French, nothing stored -> French automatically', lang2 === 'fr', lang2);
-  // trang đăng nhập
+  // trang đăng nhập: không còn nút đổi ngôn ngữ; chữ theo amp_lang mà Cài đặt đã lưu
   const ctx3 = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-US' });
-  const p3 = await ctx3.newPage(); await p3.goto(B + '/login'); await sleep(1200);
+  const p3 = await ctx3.newPage(); await p3.goto(B + '/login'); await sleep(800);
+  await p3.evaluate(() => localStorage.setItem('amp_lang', 'zh'));
+  await p3.reload(); await sleep(1200);
   await p3.locator('.lp-power').click(); await sleep(800);
-  await p3.locator('[data-lang-select]').selectOption('zh'); await sleep(900);
+  check('Login page has no language picker', await p3.locator('[data-lang-select]').count() === 0);
   const t3 = await p3.textContent('body');
-  check('Login page: language picker -> Chinese', t3.includes('欢迎回来') && t3.includes('用户名'), t3.slice(0, 200));
+  check('Login page follows Settings language (zh)', t3.includes('欢迎回来') && t3.includes('用户名'), t3.slice(0, 200));
   await p3.screenshot({ path: OUT + '/l4-login-zh.png' });
-  await p3.locator('[data-lang-select]').selectOption('es'); await sleep(700);
-  check('Login page: Spanish', (await p3.textContent('body')).includes('Iniciar sesión'));
+  await p3.evaluate(() => localStorage.setItem('amp_lang', 'es'));
+  await p3.reload(); await sleep(1200);
+  await p3.locator('.lp-power').click(); await sleep(500);
+  check('Login page follows Settings language (es)', (await p3.textContent('body')).includes('Iniciar sesión'));
   const p4 = await ctx3.newPage(); await p4.goto(B + '/login'); await sleep(1500);
   check('Login page remembers the language (es)', (await p4.textContent('body')).includes('Iniciar sesión'));
   await b.close();
