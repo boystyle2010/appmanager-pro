@@ -96,16 +96,12 @@
     /* Bo góc: soft = Tailwind sẵn có. Round / Crisp chỉ Sign in, Create account, ô user, ô pass và nút Sign in. */
     html[data-radius="round"] :is(.lp-tabs, .lp-tab, .lp-card .glass-input, .lp-btn) { border-radius: 9999px; }
     html[data-radius="crisp"] :is(.lp-tabs, .lp-tab, .lp-card .glass-input, .lp-btn) { border-radius: 6px; }
-    /* Icon user / khoá: đĩa tối + nét màu chủ đạo, vẽ SAU input nên autofill vàng không che được. */
-    .lp-ico { position: absolute; left: 0.45rem; top: 50%; z-index: 2; transform: translateY(-50%);
-      pointer-events: none; display: flex; align-items: center; justify-content: center;
-      width: 1.7rem; height: 1.7rem; border-radius: 9999px;
-      background: rgba(7, 9, 14, .78); box-shadow: 0 0 0 1px rgb(var(--form) / .55);
-      color: rgb(var(--form)); }
-    .lp-ico svg { width: 1.05rem; height: 1.05rem; }
-    .lp-eye { color: #e8ebf4; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)); }
-    .lp-card .glass-input:-webkit-autofill ~ .lp-eye,
-    .lp-card .glass-input:autofill ~ .lp-eye { color: #141820; filter: drop-shadow(0 0 1px #fff); }
+    /* Icon user / khoá: cùng chỗ như cũ, chỉ đậm hơn. Nằm sau input để autofill vàng không che. */
+    .lp-ico { position: absolute; left: 0.875rem; top: 50%; z-index: 2; transform: translateY(-50%);
+      pointer-events: none; display: flex; color: #d8dee9; }
+    .lp-ico svg { width: 1rem; height: 1rem; }
+    .lp-card .glass-input:-webkit-autofill ~ .lp-ico,
+    .lp-card .glass-input:autofill ~ .lp-ico { color: #1a1e28; }
     .lp-switch { background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
     .lp-switch[aria-checked="true"] { background: rgb(var(--form)); box-shadow: 0 0 14px rgb(var(--form) / .4); }
     .lp-switch:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(var(--form) / .45); }
@@ -281,9 +277,9 @@
             <label class="block text-xs font-semibold text-[#a3a8b6] mb-1.5 ml-1" x-text="t('username')"></label>
             <div class="relative">
               <input type="text" x-model="username" x-ref="userInput" required autocomplete="username" minlength="3"
-                     class="glass-input w-full rounded-2xl pl-12 pr-4 py-3 text-sm" :placeholder="t('userPh')" />
+                     class="glass-input w-full rounded-2xl pl-10 pr-4 py-3 text-sm" :placeholder="t('userPh')" />
               <span class="lp-ico" aria-hidden="true">
-                <svg fill="none" stroke="currentColor" stroke-width="2.25" viewBox="0 0 24 24">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.5 20.118a7.5 7.5 0 0115 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.5-1.632z"/>
                 </svg>
               </span>
@@ -296,14 +292,14 @@
               <input :type="showPw ? 'text' : 'password'" x-model="password" required
                      :autocomplete="creating() ? 'new-password' : 'current-password'"
                      :minlength="creating() ? 8 : 1"
-                     class="glass-input w-full rounded-2xl pl-12 pr-11 py-3 text-sm" placeholder="••••••••" />
+                     class="glass-input w-full rounded-2xl pl-10 pr-11 py-3 text-sm" placeholder="••••••••" />
               <span class="lp-ico" aria-hidden="true">
-                <svg fill="none" stroke="currentColor" stroke-width="2.25" viewBox="0 0 24 24">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <rect x="4" y="11" width="16" height="10" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0v4"/>
                 </svg>
               </span>
               <button type="button" @click="showPw = !showPw" :aria-label="t('showPw')"
-                      class="lp-eye absolute right-3 top-1/2 -translate-y-1/2 z-[2] p-1.5 rounded-lg hover:text-white transition">
+                      class="absolute right-3 top-1/2 -translate-y-1/2 z-[2] p-1.5 rounded-lg text-[#9aa1b2] hover:text-white transition">
                 <svg x-show="!showPw" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/>
                   <circle cx="12" cy="12" r="3"/>
