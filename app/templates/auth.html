@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <script>/* PWA (thêm vào MH chính): chữ trạng thái iPhone đè lên trang -> chừa thêm chỗ */try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("pwa")}catch(e){}</script>
   <script>/* Home-screen app: no pinch / double-tap / focus zoom unless Settings → Appearance → Allow zoom (amp_ui.zoom) */(function(){var d=document.documentElement,vp=document.querySelector('meta[name="viewport"]');if(!vp)return;var orig=vp.content,base=orig.replace(/,\s*(maximum-scale|user-scalable)=[^,]*/g,''),pwa=false,on=null,st=function(e){e.preventDefault()},sp=function(e){if(e.scale!==undefined&&e.scale!==1)e.preventDefault()};try{pwa=!!(navigator.standalone||matchMedia('(display-mode: standalone)').matches)}catch(e){}window.HOS_ZOOM=function(allow){var b=pwa&&!allow;vp.setAttribute('content',b?base+', maximum-scale=1, user-scalable=no':(allow?base:orig));d.style.touchAction=b?'manipulation':'';if(b===on)return;on=b;var f=b?'addEventListener':'removeEventListener';document[f]('gesturestart',st,{passive:false});document[f]('gesturechange',st,{passive:false});document[f]('touchmove',sp,{passive:false})};var a=false;try{a=JSON.parse(localStorage.getItem('amp_ui')||'{}').zoom===true}catch(e){}window.HOS_ZOOM(a)})();</script>
+  <script>/* Cài đặt → Giao diện (amp_ui): màu + bo góc áp lên trang đăng nhập trước khi vẽ */(function(){try{var u=JSON.parse(localStorage.getItem('amp_ui')||'{}'),h=document.documentElement;if(u.accent)h.dataset.accent=u.accent;if(u.radius&&u.radius!=='soft')h.dataset.radius=u.radius;}catch(e){}})();</script>
   <link rel="manifest" href="/manifest.json" />
   <title>AppManager Pro — Sign In</title>
   <link rel="icon" type="image/png" href="/assets/icon.png" />
@@ -77,12 +78,37 @@
       transition: opacity .55s ease .15s, transform .55s cubic-bezier(.2, .8, .2, 1) .15s, visibility 0s linear 0s, box-shadow .4s ease; }
     .lp-ready.lp-off .lp-card { opacity: 0; transform: translateY(14px) scale(.97); visibility: hidden; pointer-events: none;
       transition: opacity .3s ease, transform .3s ease, visibility 0s linear .3s; }
-    .lp-card .glass-input { background: rgba(255, 255, 255, .035); border-color: rgba(255, 255, 255, .08); color: #e8eaf0; }
-    .lp-card .glass-input:focus { border-color: rgb(var(--lamp) / .7); box-shadow: 0 0 0 3px rgb(var(--lamp) / .16); }
-    .lp-btn { background: linear-gradient(180deg, rgb(var(--lamp)) 0%, rgb(var(--lamp) / .82) 100%); color: var(--lamp-ink);
-      box-shadow: 0 10px 28px -10px rgb(var(--lamp) / .75), inset 0 1px 0 rgb(255 255 255 / .35); transition: filter .15s ease, transform .12s ease; }
+    .lp-card .glass-input { background: rgba(255, 255, 255, .045); border-color: rgb(var(--form) / .45); color: #e8eaf0; }
+    .lp-card .glass-input:focus { border-color: rgb(var(--form)); box-shadow: 0 0 0 3px rgb(var(--form) / .22); }
+    /* Màu form theo Cài đặt → Giao diện. Chưa lưu accent thì vẫn theo màu đèn trên trang này. */
+    .lp { --form: var(--lamp); }
+    html[data-accent="sky"] .lp { --form: 56 189 248; }
+    html[data-accent="violet"] .lp { --form: 139 92 246; }
+    html[data-accent="pink"] .lp { --form: 236 72 153; }
+    html[data-accent="emerald"] .lp { --form: 16 185 129; }
+    html[data-accent="amber"] .lp { --form: 245 158 11; }
+    .lp-btn { background: linear-gradient(180deg, rgb(var(--form)) 0%, rgb(var(--form) / .82) 100%); color: var(--lamp-ink);
+      box-shadow: 0 10px 28px -10px rgb(var(--form) / .75), inset 0 1px 0 rgb(255 255 255 / .35); transition: filter .15s ease, transform .12s ease, background .2s ease; }
     .lp-btn:hover { filter: brightness(1.06); } .lp-btn:active { transform: scale(.985); }
-    .lp-check { accent-color: rgb(var(--lamp)); }
+    .lp-tabs { border-color: rgb(var(--form) / .34); }
+    .lp-tab.is-on { color: #fff; background: rgb(var(--form) / .32);
+      box-shadow: inset 0 0 0 1px rgb(var(--form) / .65), 0 8px 18px -10px rgb(var(--form) / .95); }
+    /* Bo góc: soft = Tailwind sẵn có. Round / Crisp chỉ Sign in, Create account, ô user, ô pass và nút Sign in. */
+    html[data-radius="round"] :is(.lp-tabs, .lp-tab, .lp-card .glass-input, .lp-btn) { border-radius: 9999px; }
+    html[data-radius="crisp"] :is(.lp-tabs, .lp-tab, .lp-card .glass-input, .lp-btn) { border-radius: 6px; }
+    /* Icon user / khoá: đĩa tối + nét màu chủ đạo, vẽ SAU input nên autofill vàng không che được. */
+    .lp-ico { position: absolute; left: 0.45rem; top: 50%; z-index: 2; transform: translateY(-50%);
+      pointer-events: none; display: flex; align-items: center; justify-content: center;
+      width: 1.7rem; height: 1.7rem; border-radius: 9999px;
+      background: rgba(7, 9, 14, .78); box-shadow: 0 0 0 1px rgb(var(--form) / .55);
+      color: rgb(var(--form)); }
+    .lp-ico svg { width: 1.05rem; height: 1.05rem; }
+    .lp-eye { color: #e8ebf4; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)); }
+    .lp-card .glass-input:-webkit-autofill ~ .lp-eye,
+    .lp-card .glass-input:autofill ~ .lp-eye { color: #141820; filter: drop-shadow(0 0 1px #fff); }
+    .lp-switch { background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+    .lp-switch[aria-checked="true"] { background: rgb(var(--form)); box-shadow: 0 0 14px rgb(var(--form) / .4); }
+    .lp-switch:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(var(--form) / .45); }
     .lp-dot { width: 18px; height: 18px; border-radius: 9999px; border: 2px solid transparent; transition: transform .15s ease, border-color .15s ease; }
     .lp-dot[aria-pressed="true"] { border-color: #fff; transform: scale(1.12); }
     .lp-pill { background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); }
@@ -197,11 +223,11 @@
         <h1 class="text-[26px] font-bold leading-tight tracking-tight" x-text="mode === 'signup' ? (isSetup ? t('setupTitle') : t('signupTitle')) : t('welcome')"></h1>
         <p class="text-[13px] text-[#8a90a0] mt-1 mb-4 leading-relaxed" x-text="mode === 'signup' ? (isSetup ? t('setupSubtitle') : t('signupSubtitle')) : t('loginSubtitle')"></p>
         <!-- Đăng nhập / Đăng ký -->
-        <div class="grid grid-cols-2 gap-1 p-1 mb-5 rounded-2xl bg-white/[0.04] border border-white/[0.07]" role="tablist">
+        <div class="lp-tabs grid grid-cols-2 gap-1 p-1 mb-5 rounded-2xl bg-white/[0.04] border" role="tablist">
           <template x-for="m in ['signin', 'signup']" :key="m">
             <button type="button" role="tab" :aria-selected="mode === m" @click="mode = m; error = ''"
-                    class="py-2.5 rounded-xl text-[13px] font-semibold transition"
-                    :class="mode === m ? 'bg-white/[0.09] text-white shadow-[inset_0_1px_0_rgb(255_255_255/.08)]' : 'text-[#8a90a0] hover:text-white'"
+                    class="lp-tab py-2.5 rounded-xl text-[13px] font-semibold transition"
+                    :class="mode === m ? 'is-on' : 'text-[#8a90a0] hover:text-white'"
                     ><span x-text="m === 'signin' ? t('tabSignIn') : t('tabSignUp')"></span><span x-show="isSetup && m === 'signup' && mode !== 'signup'" class="keep-round inline-block w-1.5 h-1.5 rounded-full bg-amber-400 ml-1.5 align-middle"></span></button>
           </template>
         </div>
@@ -254,30 +280,30 @@
           <div>
             <label class="block text-xs font-semibold text-[#a3a8b6] mb-1.5 ml-1" x-text="t('username')"></label>
             <div class="relative">
-              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7180] pointer-events-none">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <input type="text" x-model="username" x-ref="userInput" required autocomplete="username" minlength="3"
+                     class="glass-input w-full rounded-2xl pl-12 pr-4 py-3 text-sm" :placeholder="t('userPh')" />
+              <span class="lp-ico" aria-hidden="true">
+                <svg fill="none" stroke="currentColor" stroke-width="2.25" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.5 20.118a7.5 7.5 0 0115 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.5-1.632z"/>
                 </svg>
               </span>
-              <input type="text" x-model="username" x-ref="userInput" required autocomplete="username" minlength="3"
-                     class="glass-input w-full rounded-2xl pl-10 pr-4 py-3 text-sm" :placeholder="t('userPh')" />
             </div>
           </div>
 
           <div>
             <label class="block text-xs font-semibold text-[#a3a8b6] mb-1.5 ml-1" x-text="t('password')"></label>
             <div class="relative">
-              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7180] pointer-events-none">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                  <rect x="4" y="11" width="16" height="10" rx="2"/><path stroke-linecap="round" d="M8 11V7a4 4 0 118 0v4"/>
-                </svg>
-              </span>
               <input :type="showPw ? 'text' : 'password'" x-model="password" required
                      :autocomplete="creating() ? 'new-password' : 'current-password'"
                      :minlength="creating() ? 8 : 1"
-                     class="glass-input w-full rounded-2xl pl-10 pr-11 py-3 text-sm" placeholder="••••••••" />
+                     class="glass-input w-full rounded-2xl pl-12 pr-11 py-3 text-sm" placeholder="••••••••" />
+              <span class="lp-ico" aria-hidden="true">
+                <svg fill="none" stroke="currentColor" stroke-width="2.25" viewBox="0 0 24 24">
+                  <rect x="4" y="11" width="16" height="10" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0v4"/>
+                </svg>
+              </span>
               <button type="button" @click="showPw = !showPw" :aria-label="t('showPw')"
-                      class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[#6b7180] hover:text-white transition">
+                      class="lp-eye absolute right-3 top-1/2 -translate-y-1/2 z-[2] p-1.5 rounded-lg hover:text-white transition">
                 <svg x-show="!showPw" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/>
                   <circle cx="12" cy="12" r="3"/>
@@ -308,10 +334,15 @@
           </template>
 
           <template x-if="!creating()">
-            <label class="flex items-center gap-2.5 text-xs font-medium text-[#a3a8b6] cursor-pointer select-none pt-0.5 ml-1">
-              <input type="checkbox" x-model="remember" class="lp-check w-4 h-4 rounded" />
-              <span x-text="t('remember')"></span>
-            </label>
+            <div class="flex items-center justify-between gap-3 pt-0.5 cursor-pointer select-none" @click="remember = !remember">
+              <span class="text-xs font-medium text-[#c5cad6] leading-snug" x-text="t('remember')"></span>
+              <button type="button" role="switch" :aria-checked="remember" :aria-label="t('remember')"
+                      @click.stop="remember = !remember"
+                      class="lp-switch keep-round w-11 h-6 rounded-full relative shrink-0 transition">
+                <span class="keep-round absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform"
+                      :class="remember && 'translate-x-5'"></span>
+              </button>
+            </div>
           </template>
 
           <button type="submit" :disabled="loading"
