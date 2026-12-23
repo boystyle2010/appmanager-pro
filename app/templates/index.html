@@ -60,6 +60,8 @@
     /* Khoá cuộn trang chính khi đang mở bảng */
     html.modal-open, body.modal-open { overflow: hidden !important; overscroll-behavior: none; }
     body.modal-open { position: fixed; left: 0; right: 0; width: 100%; }
+    /* Vòng tiến trình xoay (overflow + transform) trên iOS nuốt mọi cú chạm, chỉ còn vuốt được */
+    [data-upd-progress] .upd-fx, [data-upd-progress] .upd-fx * { pointer-events: none !important; }
     .changelog-md table { display: block; overflow-x: auto; }
   }
   </style>

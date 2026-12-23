@@ -177,17 +177,54 @@ window.AMP_PARTS.push(function (dict, gradients) {
         openActionSheet(app) { this.actionSheet.app = app; this.actionSheet.open = true; },
         closeActionSheet() { this.actionSheet.open = false; },
 
+        get liveJob() { return this.liveUpdate || this.updateModal; },
+
+        // Có một lần cập nhật (1 app hoặc cập nhật tất cả) đang chạy: chỉ khoá nút cập nhật
+        updateBusy() {
+          return !!(this.batchModal && this.batchModal.running) || !!(this.liveUpdate && this.liveUpdate.updating);
+        },
+
+        showUpdateBusy() {
+          const job = this.liveUpdate;
+          const name = (job && job.updating) ? (job.app?.title || job.app?.name || '') : this.t('updateAll');
+          this.showToast(this.tf('upd_bg_busy', { app: name }));
+        },
+
+        _blankUpdate(app) {
+          return {
+            open: true, loading: !!app, updating: false, checking: false, app: app || null,
+            changelogHtml: '', changelogError: '', releaseTag: '', releaseUrl: '',
+            autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false,
+            updateLogs: '', ws: null, preview: null,
+            bg: false, bgResult: '', shown: 0, showLog: false, closed: false, tick: 0, run: 0, browse: true,
+          };
+        },
+
         async openUpdateModal(app) {
-          // Một bản cập nhật đang chạy nền: mở lại đúng cửa sổ đó, không bắt đầu cái mới
-          if (this.updateModal.updating || this.updateModal.bgResult) {
-            if (this.updateModal.app && app && this.updateModal.app.name === app.name) { this.reopenBgUpdate(); return; }
-            if (this.updateModal.updating) { this.showToast(this.tf('upd_bg_busy', { app: this.updateModal.app?.title || this.updateModal.app?.name || '' })); return; }
+          const job = this.liveUpdate;
+          // Đúng app đang (hoặc vừa) cập nhật: mở lại cửa sổ tiến trình, không tải đè changelog
+          if (job && job.app && app && job.app.name === app.name && (job.updating || job.bgResult || job.updateLogs)) {
+            this.updateModal = job;
+            this.reopenBgUpdate();
+            return;
           }
-          this.updateModal.bg = false; this.updateModal.bgResult = '';
-          this.updateModal.open = true; this.updateModal.loading = true;
-          this.updateModal.updating = false; this.updateModal.showRepoInput = false;
-          this.updateModal.updateLogs = ''; this.updateModal.app = app; this.updateModal.preview = null;
-          this.updateModal.showLog = false; this.updateModal.closed = false;
+          // App khác: vẫn xem changelog. Việc cập nhật giữ chạy nền; không bắt đầu cập nhật mới.
+          if (job && (job.updating || job.bgResult)) {
+            if (this.updateModal === job) {
+              job.open = false;
+              if (job.updating) job.bg = true;
+            }
+            this.updateModal = this._blankUpdate(app);
+            await this._fetchAppDetails(app.name, false);
+            return;
+          }
+          const m = this.updateModal;
+          m.browse = false;
+          m.bg = false; m.bgResult = '';
+          m.open = true; m.loading = true;
+          m.updating = false; m.showRepoInput = false;
+          m.updateLogs = ''; m.app = app; m.preview = null;
+          m.showLog = false; m.closed = false;
           await this._fetchAppDetails(app.name, false);
         },
 
@@ -239,30 +276,32 @@ window.AMP_PARTS.push(function (dict, gradients) {
         },
 
         async _fetchAppDetails(name, refresh) {
-          this.updateModal.loading = true;
+          const modal = this.updateModal;
+          modal.loading = true;
           try {
             const res = await fetch(`/api/apps/${encodeURIComponent(name)}/details?refresh=${refresh ? 'true' : 'false'}`);
             const data = await res.json();
+            if (this.updateModal !== modal) return;
             if (!res.ok) throw new Error(data.detail || 'Failed');
-            this.updateModal.app = data.app;
-            this.updateModal.releaseTag = data.release_tag || '';
-            this.updateModal.releaseUrl = data.release_url || '';
-            this.updateModal.changelogError = data.changelog_error || '';
-            this.updateModal.autoUpdate = !!data.pref?.auto_update;
-            this.updateModal.policy = JSON.parse(JSON.stringify(data.app?.policy || { level: 'all', min_age_days: 0, days: [], time: '' }));
-            this.updateModal.customRepo = data.pref?.custom_repo || data.app?.source_url || '';
+            modal.app = data.app;
+            modal.releaseTag = data.release_tag || '';
+            modal.releaseUrl = data.release_url || '';
+            modal.changelogError = data.changelog_error || '';
+            modal.autoUpdate = !!data.pref?.auto_update;
+            modal.policy = JSON.parse(JSON.stringify(data.app?.policy || { level: 'all', min_age_days: 0, days: [], time: '' }));
+            modal.customRepo = data.pref?.custom_repo || data.app?.source_url || '';
             const cleaned = data.changelog ? this._cleanChangelog(data.changelog) : '';
             if (cleaned) {
-              this.updateModal.changelogHtml = this._renderMarkdown(cleaned);
+              modal.changelogHtml = this._renderMarkdown(cleaned);
             } else if (data.changelog) {
               const msg = this.t('checksumOnlyNotes');
-              this.updateModal.changelogHtml = `<p>${msg}</p>`;
+              modal.changelogHtml = `<p>${msg}</p>`;
             } else {
-              this.updateModal.changelogHtml = '';
+              modal.changelogHtml = '';
             }
-            if (this.updateModal.changelogHtml) this.updateModal.showRepoInput = false;
-          } catch (err) { this.showToast(err.message); }
-          finally { this.updateModal.loading = false; }
+            if (modal.changelogHtml) modal.showRepoInput = false;
+          } catch (err) { if (this.updateModal === modal) this.showToast(err.message); }
+          finally { if (this.updateModal === modal) modal.loading = false; }
         },
 
         async refreshSingleApp() {

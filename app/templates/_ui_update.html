@@ -2,11 +2,11 @@
   <div x-show="updateModal.open" x-cloak x-transition.opacity
        class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-md"
        @click.self="closeUpdateModal()" @keydown.escape.window="if (!confirmModal.open) closeUpdateModal()">
-    <div class="glass-panel w-full max-w-2xl rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col max-h-[90dvh]"
+    <div class="glass-panel relative z-10 w-full max-w-2xl rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col max-h-[90dvh]"
          style="padding-bottom: calc(1.25rem + max(0px, env(safe-area-inset-bottom) - 1rem));">
       <div class="sheet-handle sm:hidden"></div>
 
-      <div class="pb-4 border-b border-[var(--glass-border)]">
+      <div class="relative z-20 pb-4 border-b border-[var(--glass-border)]">
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3.5 min-w-0">
           <template x-if="updateModal.app && updateModal.app.icon">
@@ -59,6 +59,9 @@
       </div>
 
       <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-4 flex flex-col gap-3.5">
+        <div x-show="updateModal.browse && updateBusy()" x-cloak
+             class="rounded-2xl px-3.5 py-2.5 bg-sky-500/10 border border-sky-400/35 text-[11.5px] text-sky-100 leading-snug shrink-0"
+             x-text="tf('upd_bg_view', { app: (liveJob.app && (liveJob.app.title || liveJob.app.name)) || '' })"></div>
         <div x-show="updateModal.loading && !updateModal.updateLogs && !updateModal.updating" class="py-10 text-center text-xs text-muted" x-text="t('loadingDetails')"></div>
 
         <template x-if="!updateModal.loading && !updateModal.updating && !updateModal.updateLogs">
@@ -227,7 +230,7 @@
         <div x-show="updateModal.updating || updateModal.updateLogs" class="flex flex-col gap-3 shrink-0" data-upd-progress>
           <div x-show="!updateModal.showLog" class="glass-inset rounded-3xl px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3 upd-fade"
                :data-upd-state="updProg().outcome || 'running'">
-            <div class="relative w-[136px] h-[136px] shrink-0">
+            <div class="relative w-[136px] h-[136px] shrink-0 upd-fx overflow-hidden rounded-full">
               <div class="absolute inset-5 rounded-full blur-2xl"
                    :class="[updProg().outcome ? '' : 'upd-glow',
                             {success: 'bg-emerald-400/35', same: 'bg-emerald-400/35', warn: 'bg-amber-400/35', rolledback: 'bg-amber-400/35', failed: 'bg-rose-500/35'}[updProg().outcome] || 'bg-sky-400/35']"></div>
@@ -240,7 +243,7 @@
               </svg>
               <!-- quỹ đạo kép (khi đang cập nhật): vệ tinh bay chậm trên quỹ đạo chấm phía ngoài,
                    cung mảnh bên trong quay ngược chiều nhanh hơn -->
-              <svg x-show="!updProg().outcome" x-transition.opacity.duration.400ms class="absolute inset-0 w-full h-full overflow-visible pointer-events-none" viewBox="0 0 136 136" aria-hidden="true">
+              <svg x-show="!updProg().outcome" x-transition.opacity.duration.400ms class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 136 136" aria-hidden="true">
                 <g class="upd-orb-out">
                   <circle cx="68" cy="68" r="68" fill="none" stroke-width="1.2" stroke-dasharray="2 6" class="upd-orb-path"></circle>
                   <circle cx="68" cy="0" r="3.2" class="upd-orb-sat"></circle>
@@ -332,22 +335,23 @@
         </div>
       </div>
 
-      <div x-show="!canUpdate()" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2 text-[11px] text-muted">
+      <div x-show="!canUpdate()" class="relative z-20 shrink-0 pt-3 border-t border-[var(--glass-border)] flex items-center gap-2 text-[11px] text-muted">
         <svg class="w-4 h-4 shrink-0 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         <span x-text="t('viewOnlyNote')"></span>
       </div>
-      <div x-show="canUpdate() && updSucceeded()" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2">
+      <div x-show="canUpdate() && updSucceeded()" class="relative z-20 shrink-0 pt-3 border-t border-[var(--glass-border)] flex items-center gap-2">
         <button @click="closeUpdateModal()" data-upd-done
                 class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold glass-btn-primary inline-flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
           <span x-text="t('upr_done_btn')"></span>
         </button>
       </div>
-      <div x-show="canUpdate() && !updSucceeded()" class="pt-3 border-t border-[var(--glass-border)] flex items-center gap-2">
+      <div x-show="canUpdate() && !updSucceeded()" class="relative z-20 shrink-0 pt-3 border-t border-[var(--glass-border)] flex items-center gap-2">
         <button x-show="!updateModal.updating && updateModal.preview" @click="cancelChannelPreview()"
                 class="glass-btn py-3 px-3.5 rounded-2xl text-xs font-semibold shrink-0 text-muted" x-text="t('cancel')"></button>
-        <button x-show="!updateModal.updating && updateModal.preview" @click="startAppUpdate(updateModal.preview.tag)"
-                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
+        <button x-show="!updateModal.updating && updateModal.preview" @click="updateBusy() ? showUpdateBusy() : startAppUpdate(updateModal.preview.tag)"
+                :disabled="updateBusy()"
+                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-45"
                 :class="updateModal.preview?.kind === 'pre' ? 'text-white bg-linear-to-r from-violet-500 to-fuchsia-600 shadow-lg shadow-violet-900/30' : updateModal.preview?.kind === 'version' ? 'glass-btn-update' : 'glass-btn-primary'">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
@@ -364,8 +368,9 @@
                 x-text="updateModal.app?.is_skipped ? t('unskipVersion') : t('skipVersion')"></button>
 
         <button x-show="!updateModal.updating && !updateModal.preview && updateModal.app?.can_update"
-                @click="confirmAppUpdate()"
-                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
+                @click="updateBusy() ? showUpdateBusy() : confirmAppUpdate()"
+                :disabled="updateBusy()"
+                class="flex-1 py-3 px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-45"
                 :class="updateModal.app?.raw_has_update ? 'glass-btn-update' : 'glass-btn-primary'">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
@@ -381,6 +386,6 @@
           <span x-text="t('upd_run_bg')"></span>
         </button>
       </div>
-      <p x-show="updateModal.updating" class="pt-2 text-center text-[11px] text-muted" x-text="t('upd_run_bg_note')"></p>
+      <p x-show="updateModal.updating" class="relative z-20 pt-2 text-center text-[11px] text-muted" x-text="t('upd_run_bg_note')"></p>
     </div>
   </div>

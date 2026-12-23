@@ -43,8 +43,10 @@ window.AMP_PARTS.push(function (dict, gradients) {
           open: false, loading: false, updating: false, checking: false, app: null,
           changelogHtml: '', changelogError: '', releaseTag: '', releaseUrl: '',
           autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false, updateLogs: '', ws: null, preview: null,
-          bg: false, bgResult: '', shown: 0
+          bg: false, bgResult: '', shown: 0, showLog: false, closed: false, tick: 0, run: 0, browse: false
         },
+        // Tiến trình cập nhật đang chạy (giữ nguyên khi mở changelog app khác)
+        liveUpdate: null,
         editModal: {
           open: false, loading: false, saving: false, tab: 'ui',
           app: null, composePath: '', rawYaml: '', ui: null, otherComposeFiles: [], skippedComposeFiles: [], dupBusy: false,
@@ -182,6 +184,7 @@ window.AMP_PARTS.push(function (dict, gradients) {
         },
 
         confirmAppUpdate() {
+          if (this.updateBusy()) { this.showUpdateBusy(); return; }
           const app = this.updateModal.app;
           if (!app) return;
           const extra = app.target_tag
@@ -203,6 +206,7 @@ window.AMP_PARTS.push(function (dict, gradients) {
         get updateAllTargets() { return this.updatableApps.filter(a => !this.updateAllExcluded.includes(a.name)); },
 
         confirmBatchUpdate() {
+          if (this.updateBusy()) { this.showUpdateBusy(); return; }
           const n = this.updateAllTargets.length, total = this.updatableApps.length;
           if (!n) { this.openUpdateAllPicker(); return; }
           const skipped = total - n;
