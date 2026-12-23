@@ -49,7 +49,7 @@
             </template>
           </div>
           <template x-if="rstProg().outcome">
-            <div class="absolute bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center text-white shadow-lg ring-4 ring-black/25 upd-pop"
+            <div class="absolute z-10 bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center text-white upd-badge upd-pop"
                  :class="{success: 'bg-emerald-500', warn: 'bg-amber-500', failed: 'bg-rose-500'}[rstProg().outcome]">
               <svg x-show="rstProg().outcome === 'success'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path class="upd-draw" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
               <svg x-show="rstProg().outcome === 'warn'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v5m0 3.5h.01"/></svg>
