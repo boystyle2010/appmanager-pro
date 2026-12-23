@@ -298,7 +298,7 @@
         <button @click="sortMenuOpen = !sortMenuOpen" :aria-label="t('sortBy')"
                 class="h-full inline-flex items-center justify-center gap-1.5 px-3.5 rounded-2xl text-xs font-semibold transition"
                 :class="sortMode !== 'smart' ? 'glass-btn-primary' : 'glass-btn text-muted'">
-          <svg class="w-[18px] h-[18px] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7h12M3 12h8M3 17h4m10-9v12m0 0l-3-3m3 3l3-3"/></svg>
+          <svg class="w-[18px] h-[18px] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6.5h8M3 12h5.5M3 17.5h3M19 6v11m0 0l-3.25-3.25M19 17l3.25-3.25"/></svg>
           <span class="hidden sm:inline" x-text="t('sort_' + sortMode)"></span>
         </button>
         <div x-show="sortMenuOpen" x-cloak x-transition.opacity
