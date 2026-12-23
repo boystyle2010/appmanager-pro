@@ -51,8 +51,10 @@
           open: false, loading: false, updating: false, checking: false, app: null,
           changelogHtml: '', changelogError: '', releaseTag: '', releaseUrl: '',
           autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false, updateLogs: '', ws: null, preview: null,
-          bg: false, bgResult: '', shown: 0
+          bg: false, bgResult: '', shown: 0, showLog: false, closed: false, tick: 0, run: 0, browse: false
         },
+        // Tiến trình cập nhật đang chạy (giữ nguyên khi mở changelog app khác)
+        liveUpdate: null,
         editModal: {
           open: false, loading: false, saving: false, tab: 'ui',
           app: null, composePath: '', rawYaml: '', ui: null, otherComposeFiles: [], skippedComposeFiles: [], dupBusy: false,
@@ -189,6 +191,7 @@
         },
 
         confirmAppUpdate() {
+          if (this.updateBusy()) { this.showUpdateBusy(); return; }
           const app = this.updateModal.app;
           if (!app) return;
           const extra = app.target_tag
@@ -210,6 +213,7 @@
         get updateAllTargets() { return this.updatableApps.filter(a => !this.updateAllExcluded.includes(a.name)); },
 
         confirmBatchUpdate() {
+          if (this.updateBusy()) { this.showUpdateBusy(); return; }
           const n = this.updateAllTargets.length, total = this.updatableApps.length;
           if (!n) { this.openUpdateAllPicker(); return; }
           const skipped = total - n;
@@ -962,17 +966,54 @@
         openActionSheet(app) { this.actionSheet.app = app; this.actionSheet.open = true; },
         closeActionSheet() { this.actionSheet.open = false; },
 
+        get liveJob() { return this.liveUpdate || this.updateModal; },
+
+        // Có một lần cập nhật (1 app hoặc cập nhật tất cả) đang chạy: chỉ khoá nút cập nhật
+        updateBusy() {
+          return !!(this.batchModal && this.batchModal.running) || !!(this.liveUpdate && this.liveUpdate.updating);
+        },
+
+        showUpdateBusy() {
+          const job = this.liveUpdate;
+          const name = (job && job.updating) ? (job.app?.title || job.app?.name || '') : this.t('updateAll');
+          this.showToast(this.tf('upd_bg_busy', { app: name }));
+        },
+
+        _blankUpdate(app) {
+          return {
+            open: true, loading: !!app, updating: false, checking: false, app: app || null,
+            changelogHtml: '', changelogError: '', releaseTag: '', releaseUrl: '',
+            autoUpdate: false, policy: null, policySaving: false, customRepo: '', showRepoInput: false,
+            updateLogs: '', ws: null, preview: null,
+            bg: false, bgResult: '', shown: 0, showLog: false, closed: false, tick: 0, run: 0, browse: true,
+          };
+        },
+
         async openUpdateModal(app) {
-          // Một bản cập nhật đang chạy nền: mở lại đúng cửa sổ đó, không bắt đầu cái mới
-          if (this.updateModal.updating || this.updateModal.bgResult) {
-            if (this.updateModal.app && app && this.updateModal.app.name === app.name) { this.reopenBgUpdate(); return; }
-            if (this.updateModal.updating) { this.showToast(this.tf('upd_bg_busy', { app: this.updateModal.app?.title || this.updateModal.app?.name || '' })); return; }
+          const job = this.liveUpdate;
+          // Đúng app đang (hoặc vừa) cập nhật: mở lại cửa sổ tiến trình, không tải đè changelog
+          if (job && job.app && app && job.app.name === app.name && (job.updating || job.bgResult || job.updateLogs)) {
+            this.updateModal = job;
+            this.reopenBgUpdate();
+            return;
           }
-          this.updateModal.bg = false; this.updateModal.bgResult = '';
-          this.updateModal.open = true; this.updateModal.loading = true;
-          this.updateModal.updating = false; this.updateModal.showRepoInput = false;
-          this.updateModal.updateLogs = ''; this.updateModal.app = app; this.updateModal.preview = null;
-          this.updateModal.showLog = false; this.updateModal.closed = false;
+          // App khác: vẫn xem changelog. Việc cập nhật giữ chạy nền; không bắt đầu cập nhật mới.
+          if (job && (job.updating || job.bgResult)) {
+            if (this.updateModal === job) {
+              job.open = false;
+              if (job.updating) job.bg = true;
+            }
+            this.updateModal = this._blankUpdate(app);
+            await this._fetchAppDetails(app.name, false);
+            return;
+          }
+          const m = this.updateModal;
+          m.browse = false;
+          m.bg = false; m.bgResult = '';
+          m.open = true; m.loading = true;
+          m.updating = false; m.showRepoInput = false;
+          m.updateLogs = ''; m.app = app; m.preview = null;
+          m.showLog = false; m.closed = false;
           await this._fetchAppDetails(app.name, false);
         },
 
@@ -1024,30 +1065,32 @@
         },
 
         async _fetchAppDetails(name, refresh) {
-          this.updateModal.loading = true;
+          const modal = this.updateModal;
+          modal.loading = true;
           try {
             const res = await fetch(`/api/apps/${encodeURIComponent(name)}/details?refresh=${refresh ? 'true' : 'false'}`);
             const data = await res.json();
+            if (this.updateModal !== modal) return;
             if (!res.ok) throw new Error(data.detail || 'Failed');
-            this.updateModal.app = data.app;
-            this.updateModal.releaseTag = data.release_tag || '';
-            this.updateModal.releaseUrl = data.release_url || '';
-            this.updateModal.changelogError = data.changelog_error || '';
-            this.updateModal.autoUpdate = !!data.pref?.auto_update;
-            this.updateModal.policy = JSON.parse(JSON.stringify(data.app?.policy || { level: 'all', min_age_days: 0, days: [], time: '' }));
-            this.updateModal.customRepo = data.pref?.custom_repo || data.app?.source_url || '';
+            modal.app = data.app;
+            modal.releaseTag = data.release_tag || '';
+            modal.releaseUrl = data.release_url || '';
+            modal.changelogError = data.changelog_error || '';
+            modal.autoUpdate = !!data.pref?.auto_update;
+            modal.policy = JSON.parse(JSON.stringify(data.app?.policy || { level: 'all', min_age_days: 0, days: [], time: '' }));
+            modal.customRepo = data.pref?.custom_repo || data.app?.source_url || '';
             const cleaned = data.changelog ? this._cleanChangelog(data.changelog) : '';
             if (cleaned) {
-              this.updateModal.changelogHtml = this._renderMarkdown(cleaned);
+              modal.changelogHtml = this._renderMarkdown(cleaned);
             } else if (data.changelog) {
               const msg = this.t('checksumOnlyNotes');
-              this.updateModal.changelogHtml = `<p>${msg}</p>`;
+              modal.changelogHtml = `<p>${msg}</p>`;
             } else {
-              this.updateModal.changelogHtml = '';
+              modal.changelogHtml = '';
             }
-            if (this.updateModal.changelogHtml) this.updateModal.showRepoInput = false;
-          } catch (err) { this.showToast(err.message); }
-          finally { this.updateModal.loading = false; }
+            if (modal.changelogHtml) modal.showRepoInput = false;
+          } catch (err) { if (this.updateModal === modal) this.showToast(err.message); }
+          finally { if (this.updateModal === modal) modal.loading = false; }
         },
 
         async refreshSingleApp() {
@@ -1241,32 +1284,51 @@
         },
 
         closeUpdateModal() {
+          const m = this.updateModal;
           // Đóng khi đang cập nhật = chạy nền (máy chủ vẫn làm tiếp, kết quả báo bằng toast)
-          if (this.updateModal.updating) { this.runUpdateInBackground(); return; }
-          this.updateModal.open = false;
-          this.updateModal.bg = false; this.updateModal.bgResult = '';
+          if (m.updating) { this.runUpdateInBackground(); return; }
+          // Đang xem changelog app khác: đóng sheet, giữ tiến trình nền
+          if (m.browse && this.liveUpdate && this.liveUpdate !== m) {
+            m.open = false;
+            const job = this.liveUpdate;
+            this.updateModal = job;
+            job.open = false;
+            return;
+          }
+          m.open = false;
+          m.bg = false; m.bgResult = '';
+          if (this.liveUpdate === m) this.liveUpdate = null;
         },
 
         runUpdateInBackground() {
-          if (!this.updateModal.updating) return;
-          this.updateModal.bg = true;
-          this.updateModal.open = false;
-          this.showToast(this.tf('upd_bg_toast', { app: this.updateModal.app?.title || this.updateModal.app?.name || '' }));
+          const m = (this.liveUpdate && this.liveUpdate.updating) ? this.liveUpdate : this.updateModal;
+          if (!m.updating) return;
+          m.bg = true;
+          m.open = false;
+          m.browse = false;
+          this.liveUpdate = m;
+          if (this.updateModal !== m) this.updateModal = m;
+          this.showToast(this.tf('upd_bg_toast', { app: m.app?.title || m.app?.name || '' }));
         },
 
         reopenBgUpdate() {
-          this.updateModal.bg = false;
-          this.updateModal.bgResult = '';
-          this.updateModal.open = true;
+          const job = this.liveUpdate || this.updateModal;
+          this.updateModal = job;
+          job.browse = false;
+          job.bg = false;
+          job.bgResult = '';
+          job.open = true;
         },
 
         // Kết thúc khi đang chạy nền: toast kết quả; lỗi / quay về bản cũ thì giữ nút nổi để xem lại
-        _bgUpdateFinished() {
-          const out = this.updProg().outcome || 'failed';
-          const name = this.updateModal.app?.title || this.updateModal.app?.name || '';
+        _bgUpdateFinished(slot) {
+          slot = slot || this.liveUpdate || this.updateModal;
+          const out = this.updProg(slot).outcome || 'failed';
+          const name = slot.app?.title || slot.app?.name || '';
           this.showToast(this.tf('upd_bg_done_' + (['success', 'same', 'warn', 'rolledback'].includes(out) ? out : 'failed'), { app: name }));
-          this.updateModal.bg = false;
-          this.updateModal.bgResult = ['success', 'same'].includes(out) ? '' : out;
+          slot.bg = false;
+          slot.bgResult = ['success', 'same'].includes(out) ? '' : out;
+          if (!slot.bgResult && this.liveUpdate === slot) this.liveUpdate = null;
         },
 
         // ---------------- Helpers ----------------
@@ -1668,20 +1730,27 @@
 
         // ---------------- Update 1 app (WebSocket Terminal) ----------------
         startAppUpdate(forceTag = '') {
+          if (this.batchModal.running || (this.liveUpdate && this.liveUpdate.updating && this.liveUpdate !== this.updateModal)) {
+            this.showUpdateBusy();
+            return;
+          }
           const app = this.updateModal.app;
           if (!app || this.updateModal.updating) return;
-          this.updateModal.updating = true;
-          this.updateModal.updateLogs = '';
-          this.updateModal.showLog = false;   // mặc định: giao diện tiến trình mới; log chi tiết khi bấm "Xem chi tiết"
-          this.updateModal.closed = false;
-          this.updateModal.run = Date.now();
+          const slot = this.updateModal;
+          slot.browse = false;
+          this.liveUpdate = slot;
+          slot.updating = true;
+          slot.updateLogs = '';
+          slot.showLog = false;   // mặc định: giao diện tiến trình mới; log chi tiết khi bấm "Xem chi tiết"
+          slot.closed = false;
+          slot.run = Date.now();
           let selfUpdate = false;
-          const ticker = setInterval(() => { this.updateModal.tick++; }, 500);  // bước kiểm tra sức khoẻ tăng theo thời gian
-          this._updAnimate();
+          const ticker = setInterval(() => { slot.tick++; }, 500);  // bước kiểm tra sức khoẻ tăng theo thời gian
+          this._updAnimate(slot);
 
           const q = forceTag ? `?tag=${encodeURIComponent(forceTag)}` : '';
           const ws = new WebSocket(this.wsUrl(`/ws/update/${encodeURIComponent(app.name)}${q}`));
-          this.updateModal.ws = ws;
+          slot.ws = ws;
 
           ws.onmessage = (event) => {
             let text = event.data;
@@ -1689,30 +1758,32 @@
               selfUpdate = true;
               text = text.replace('__SELF_UPDATE_RELOAD__\n', '').replace('__SELF_UPDATE_RELOAD__', '');
             }
-            this.updateModal.updateLogs += text;
-            this._scrollRef('updateLogBox');
+            slot.updateLogs += text;
+            if (this.updateModal === slot) this._scrollRef('updateLogBox');
           };
 
           ws.onclose = async (event) => {
             clearInterval(ticker);
-            this.updateModal.updating = false;
-            this.updateModal.closed = true;
-            this.updateModal.ws = null;
+            slot.updating = false;
+            slot.closed = true;
+            slot.ws = null;
             if (event.code === 4401) { window.location.href = '/login'; return; }
             if (selfUpdate) { this._waitAndReload(); return; }
-            if (this.updateModal.bg && !this.updateModal.open) this._bgUpdateFinished();
-            this.updateModal.preview = null;  // đã chuyển xong -> bỏ trạng thái "xem trước", không hiện lại nút chuyển
+            const viewingJob = this.updateModal === slot;
+            if (!viewingJob || (slot.bg && !slot.open)) this._bgUpdateFinished(slot);
+            slot.preview = null;  // đã chuyển xong -> bỏ trạng thái "xem trước", không hiện lại nút chuyển
             await this.loadApps();
-            if (this.updateModal.open && this.updateModal.app) {
+            if (viewingJob && slot.open && slot.app) {
               // phần đầu cửa sổ (image / phiên bản) lấy ngay số liệu mới, không chờ tải lại changelog
-              const fresh = this.apps.find(a => a.name === this.updateModal.app.name);
-              if (fresh) this.updateModal.app = { ...this.updateModal.app, ...fresh };
-              await this._fetchAppDetails(this.updateModal.app.name, false);
+              const fresh = this.apps.find(a => a.name === slot.app.name);
+              if (fresh) slot.app = { ...slot.app, ...fresh };
+              await this._fetchAppDetails(slot.app.name, false);
             }
+            if (!slot.bgResult && !slot.updating && this.liveUpdate === slot && !slot.open) this.liveUpdate = null;
           };
 
           ws.onerror = () => {
-            this.updateModal.updateLogs += '\n[ERROR] WebSocket connection failed.\n';
+            slot.updateLogs += '\n[ERROR] WebSocket connection failed.\n';
           };
         },
 
@@ -1741,8 +1812,11 @@
         },
         // Tiến trình cập nhật 1 app, đọc từ log (giống jobs._progress ở máy chủ — Home OS dùng bản đó):
         // sao lưu → tải image → tạo lại → kiểm tra sức khoẻ (theo thời gian) → xong; kèm kết quả khi kết thúc.
-        updProg() {
-          const m = this.updateModal;
+        updProg(m) {
+          if (!m || typeof m.updateLogs !== 'string') {
+            const vis = this.updateModal;
+            m = (vis && (vis.updating || vis.updateLogs)) ? vis : (this.liveUpdate || vis);
+          }
           const tick = m.tick;  // phụ thuộc reactive để bước kiểm tra sức khoẻ tăng dần
           const log = m.updateLogs || '';
           const st = window.__ampUpd && window.__ampUpd.run === m.run ? window.__ampUpd : (window.__ampUpd = { run: m.run, pct: 0, healthAt: 0, memo: null });
@@ -1784,15 +1858,15 @@
         // Số % hiển thị chạy mượt theo từng khung hình: đuổi theo mốc thật của updProg() (nhanh khi còn xa,
         // chậm dần khi gần), giữa hai bước vẫn nhích dần về phía mốc kế tiếp nên thanh không đứng rồi giật.
         // Không bao giờ lùi; chỉ chạm 100% khi đã có kết quả.
-        _updAnimate() {
-          const m = this.updateModal;
+        _updAnimate(m) {
+          if (!m || typeof m.updateLogs !== 'string') m = this.liveUpdate || this.updateModal;
           const run = m.run;
           m.shown = 0;
           let last = performance.now();
           const frame = (now) => {
             if (m.run !== run) return;   // đã bắt đầu lần cập nhật khác
             const dt = Math.min(0.1, (now - last) / 1000); last = now;
-            const p = this.updProg();
+            const p = this.updProg(m);
             const target = p.outcome ? 100 : p.pct;
             let v = m.shown;
             if (v < target) {
@@ -1830,6 +1904,7 @@
         // ---------------- Update All (Batch) ----------------
         startBatchUpdate() {
           if (this.batchModal.running) return;
+          if (this.liveUpdate && this.liveUpdate.updating) { this.showUpdateBusy(); return; }
           this.batchModal = { open: true, running: true, items: [], doneCount: 0, succeeded: 0, failed: 0, logs: '', ws: null,
                               showLog: false, shown: 0, tick: 0, run: Date.now() };
           let selfUpdate = false;
