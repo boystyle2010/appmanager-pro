@@ -692,7 +692,9 @@ html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webki
 @keyframes upd-spin { to { transform: rotate(360deg); } }
 .upd-orbit { transform-origin: 50% 50%; animation: upd-spin 1.8s linear infinite; }
 /* vòng cập nhật: quỹ đạo kép — vệ tinh trên quỹ đạo chấm ngoài (6s), cung mảnh bên trong quay ngược (2.2s) */
-.upd-orb-out, .upd-orb-in { transform-origin: 68px 68px; transform-box: view-box; }
+/* Quỹ đạo vẽ trong khung lớn hơn vòng 136px, nếu không chấm vệ tinh (r=3.2) và nét chấm bị xén sát mép. */
+.upd-orb-svg { position: absolute; left: -8px; top: -8px; width: 152px; height: 152px; overflow: visible; }
+.upd-orb-out, .upd-orb-in { transform-origin: center; transform-box: fill-box; }
 .upd-orb-out { animation: upd-spin 6s linear infinite; }
 .upd-orb-in { animation: upd-spin 2.2s linear infinite reverse; }
 .upd-orb-path { stroke: rgba(125, 211, 252, .35); }
@@ -731,7 +733,7 @@ html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
   .rst-orb-out, .rst-orb-in, .rst-sweep, .rst-glow, .rst-spin { animation: none; }
 }
 /* Khôi phục: tua NGƯỢC (trả về bản cũ), màu hổ phách — khác quỹ đạo thuận/ngược của cập nhật. */
-.rst-orb-out, .rst-sweep { transform-origin: 68px 68px; transform-box: view-box; }
+.rst-orb-out, .rst-sweep { transform-origin: center; transform-box: fill-box; }
 .rst-orb-out { animation: upd-spin 9s linear infinite reverse; }
 .rst-sweep { animation: upd-spin 2.4s linear infinite reverse; }
 .rst-spin { animation: upd-spin 1s linear infinite reverse; }

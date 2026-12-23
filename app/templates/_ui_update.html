@@ -234,7 +234,6 @@
           <div x-show="!updateModal.showLog" class="glass-inset rounded-3xl px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3 upd-fade"
                :data-upd-state="updProg().outcome || 'running'">
             <div class="relative w-[136px] h-[136px] shrink-0 upd-fx">
-              <div class="absolute inset-0 overflow-hidden rounded-full">
               <div class="absolute inset-5 rounded-full blur-2xl"
                    :class="[updProg().outcome ? '' : 'upd-glow',
                             {success: 'bg-emerald-400/35', same: 'bg-emerald-400/35', warn: 'bg-amber-400/35', rolledback: 'bg-amber-400/35', failed: 'bg-rose-500/35'}[updProg().outcome] || 'bg-sky-400/35']"></div>
@@ -247,7 +246,7 @@
               </svg>
               <!-- quỹ đạo kép (khi đang cập nhật): vệ tinh bay chậm trên quỹ đạo chấm phía ngoài,
                    cung mảnh bên trong quay ngược chiều nhanh hơn -->
-              <svg x-show="!updProg().outcome" x-transition.opacity.duration.400ms class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 136 136" aria-hidden="true">
+              <svg x-show="!updProg().outcome" x-transition.opacity.duration.400ms class="upd-orb-svg pointer-events-none" viewBox="-8 -8 152 152" overflow="visible" aria-hidden="true">
                 <g class="upd-orb-out">
                   <circle cx="68" cy="68" r="68" fill="none" stroke-width="1.2" stroke-dasharray="2 6" class="upd-orb-path"></circle>
                   <circle cx="68" cy="0" r="3.2" class="upd-orb-sat"></circle>
@@ -265,7 +264,6 @@
                   <div class="w-[62%] h-[62%] rounded-[30%] flex items-center justify-center text-white font-bold text-xl uppercase shadow-md"
                        :class="avatarGradient(updateModal.app.title)" x-text="updateModal.app.title.slice(0, 2)"></div>
                 </template>
-              </div>
               </div>
               <!-- huy hiệu kết quả nằm ngoài vòng cắt, nếu không iOS xén mất một góc nút tích -->
               <template x-if="updProg().outcome">
