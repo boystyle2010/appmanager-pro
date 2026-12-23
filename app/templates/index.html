@@ -1423,7 +1423,8 @@
           <div class="flex flex-col gap-3">
           <div x-show="!updateModal.showLog" class="glass-inset rounded-3xl px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3 upd-fade"
                :data-upd-state="updProg().outcome || 'running'">
-            <div class="relative w-[136px] h-[136px] shrink-0 upd-fx overflow-hidden rounded-full">
+            <div class="relative w-[136px] h-[136px] shrink-0 upd-fx">
+              <div class="absolute inset-0 overflow-hidden rounded-full">
               <div class="absolute inset-5 rounded-full blur-2xl"
                    :class="[updProg().outcome ? '' : 'upd-glow',
                             {success: 'bg-emerald-400/35', same: 'bg-emerald-400/35', warn: 'bg-amber-400/35', rolledback: 'bg-amber-400/35', failed: 'bg-rose-500/35'}[updProg().outcome] || 'bg-sky-400/35']"></div>
@@ -1455,9 +1456,10 @@
                        :class="avatarGradient(updateModal.app.title)" x-text="updateModal.app.title.slice(0, 2)"></div>
                 </template>
               </div>
-              <!-- huy hiệu kết quả -->
+              </div>
+              <!-- huy hiệu kết quả nằm ngoài vòng cắt, nếu không iOS xén mất một góc nút tích -->
               <template x-if="updProg().outcome">
-                <div class="absolute bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center text-white shadow-lg ring-4 ring-black/25 upd-pop"
+                <div class="absolute z-10 bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center text-white upd-badge upd-pop"
                      :class="{success: 'bg-emerald-500', same: 'bg-emerald-500', warn: 'bg-amber-500', rolledback: 'bg-amber-500', failed: 'bg-rose-500'}[updProg().outcome]">
                   <svg x-show="updProg().outcome === 'success' || updProg().outcome === 'same'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path class="upd-draw" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
                   <svg x-show="updProg().outcome === 'rolledback'" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
