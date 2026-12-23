@@ -4,20 +4,22 @@
   <!-- Cập nhật đang chạy nền: nút nổi mở lại cửa sổ tiến trình -->
   <button x-show="(liveJob.bg && liveJob.updating) || (liveJob.bgResult && !liveJob.open)" x-cloak x-transition
           @click="reopenBgUpdate()" data-upd-bg-pill
-          class="pointer-events-auto glass-panel pl-2 pr-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2.5 shadow-xl max-w-full">
-    <span class="relative w-8 h-8 shrink-0">
+          class="pointer-events-auto relative pl-2 pr-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2.5 max-w-full">
+    <!-- Kính nằm lớp riêng: vòng % đổi mỗi khung hình không kéo backdrop-filter vẽ lại (iOS giật khi cuộn) -->
+    <span class="absolute inset-0 rounded-full glass-panel shadow-xl pointer-events-none" aria-hidden="true"></span>
+    <span class="relative z-10 w-8 h-8 shrink-0">
       <svg class="absolute inset-0 w-8 h-8 -rotate-90" viewBox="0 0 36 36">
         <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="3"/>
-        <circle cx="18" cy="18" r="15.5" fill="none" stroke-width="3" stroke-linecap="round" pathLength="100"
+        <circle cx="18" cy="18" r="15.5" fill="none" stroke-width="3" stroke-linecap="round" pathLength="100" data-upd-pill
                 :stroke="liveJob.bgResult ? (liveJob.bgResult === 'warn' ? '#f59e0b' : '#f43f5e') : 'var(--color-sky-400)'"
                 :stroke-dasharray="(liveJob.bgResult ? 100 : liveJob.shown.toFixed(1)) + ' 100'"/>
       </svg>
       <img x-show="liveJob.app?.icon" :src="liveJob.app?.icon" class="absolute inset-[6px] w-5 h-5 rounded-md object-contain" alt="">
     </span>
-    <span class="min-w-0 truncate" x-text="liveJob.bgResult
+    <span class="relative z-10 min-w-0 truncate" x-text="liveJob.bgResult
       ? tf('upd_bg_pill_done', { app: liveJob.app?.title || liveJob.app?.name || '' }) + ' · ' + t('upr_out_' + liveJob.bgResult)
       : tf('upd_bg_pill', { app: liveJob.app?.title || liveJob.app?.name || '' }) + ' · ' + Math.floor(liveJob.shown) + '%'"></span>
-    <svg class="w-3.5 h-3.5 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
+    <svg class="relative z-10 w-3.5 h-3.5 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
   </button>
 
   <!-- Floating Toast -->

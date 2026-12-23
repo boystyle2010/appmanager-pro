@@ -226,8 +226,11 @@
           </div>
         </template>
 
-        <!-- Tiến trình cập nhật: mặc định giao diện có animation; "Xem chi tiết" = log đầy đủ như cũ -->
+        <!-- Tiến trình cập nhật: mặc định giao diện có animation; "Xem chi tiết" = log đầy đủ như cũ.
+             Cây này chỉ gắn vào DOM khi cửa sổ đang mở — cập nhật nền không còn kéo Alpine vẽ lại mỗi khung hình. -->
         <div x-show="updateModal.updating || updateModal.updateLogs" class="flex flex-col gap-3 shrink-0" data-upd-progress>
+          <template x-if="updateModal.open && (updateModal.updating || updateModal.updateLogs)">
+          <div class="flex flex-col gap-3">
           <div x-show="!updateModal.showLog" class="glass-inset rounded-3xl px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3 upd-fade"
                :data-upd-state="updProg().outcome || 'running'">
             <div class="relative w-[136px] h-[136px] shrink-0 upd-fx overflow-hidden rounded-full">
@@ -319,9 +322,11 @@
             </template>
           </ol>
 
-          <pre x-show="updateModal.showLog" x-ref="updateLogBox"
+          <template x-if="updateModal.showLog">
+          <pre x-ref="updateLogBox"
                class="glass-terminal font-mono-code rounded-2xl p-4 h-72 overflow-auto text-[11px] text-emerald-300 leading-relaxed whitespace-pre-wrap break-all"
                x-text="updateModal.updateLogs"></pre>
+          </template>
 
           <button type="button" data-upd-toggle
                   @click="updateModal.showLog = !updateModal.showLog; if (updateModal.showLog) _scrollRef('updateLogBox')"
@@ -332,6 +337,8 @@
             </svg>
             <span x-text="updateModal.showLog ? t('upr_hide_log') : t('upr_show_log')"></span>
           </button>
+          </div>
+          </template>
         </div>
       </div>
 

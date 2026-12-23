@@ -105,9 +105,11 @@
             </div>
           </template>
         </div>
-        <pre x-show="batchModal.showLog" x-ref="batchLogBox"
+        <template x-if="batchModal.showLog">
+        <pre x-ref="batchLogBox"
              class="glass-terminal font-mono-code rounded-2xl p-3.5 h-72 overflow-auto text-[11px] text-emerald-300/95 leading-relaxed whitespace-pre-wrap break-all"
              x-text="batchModal.logs || t('connectingLogs')"></pre>
+        </template>
         <div class="flex justify-center">
           <button type="button" data-batch-toggle
                   @click="batchModal.showLog = !batchModal.showLog; if (batchModal.showLog) _scrollRef('batchLogBox')"

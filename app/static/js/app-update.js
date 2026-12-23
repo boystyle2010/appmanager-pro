@@ -753,31 +753,57 @@ window.AMP_PARTS.push(function (dict, gradients) {
           st.memo = { key, v };
           return v;
         },
-        // Số % hiển thị chạy mượt theo từng khung hình: đuổi theo mốc thật của updProg() (nhanh khi còn xa,
-        // chậm dần khi gần), giữa hai bước vẫn nhích dần về phía mốc kế tiếp nên thanh không đứng rồi giật.
-        // Không bao giờ lùi; chỉ chạm 100% khi đã có kết quả.
+        // Số % chạy mượt khi vòng đang ở trên màn. Khi cập nhật đã thu nền (hoặc iOS đã khoá màn),
+        // không ghi Alpine mỗi khung hình — cây tiến trình đã tháo khỏi DOM, viên thuốc vẽ thẳng lên SVG
+        // nên quỹ đạo / quầng sáng / thanh % không bị cắt, danh sách vẫn cuộn mượt.
         _updAnimate(m) {
           if (!m || typeof m.updateLogs !== 'string') m = this.liveUpdate || this.updateModal;
           const run = m.run;
           m.shown = 0;
           let last = performance.now();
-          const frame = (now) => {
-            if (m.run !== run) return;   // đã bắt đầu lần cập nhật khác
-            const dt = Math.min(0.1, (now - last) / 1000); last = now;
-            const p = this.updProg(m);
+          let v = 0;
+          let published = -1;
+          let pill = null;
+          const paintPill = (val) => {
+            if (!pill || !pill.isConnected) pill = document.querySelector('[data-upd-pill]');
+            if (pill) pill.setAttribute('stroke-dasharray', (val >= 100 ? 100 : val).toFixed(1) + ' 100');
+          };
+          const advance = (dt, p) => {
             const target = p.outcome ? 100 : p.pct;
-            let v = m.shown;
             if (v < target) {
-              // đuổi theo mốc: tốc độ tỉ lệ khoảng cách, tối thiểu 6%/s, tối đa 60%/s
               v += Math.min(target - v, Math.max(6, Math.min(60, (target - v) * 3)) * dt);
             } else if (!p.outcome) {
-              // giữa hai bước: nhích dần (chậm dần) tới mốc tạm, không vượt 96%
               const soft = Math.min(96, target + (p.stage === 'pull' ? 14 : 9));
               if (v < soft) v += (soft - v) * 0.12 * dt;
             }
-            if (v !== m.shown) m.shown = v;
-            if (p.outcome && v >= 100) return;
-            requestAnimationFrame(frame);
+          };
+          const frame = (now) => {
+            if (m.run !== run) return;
+            let elapsed = Math.max(0, (now - last) / 1000);
+            last = now;
+            const hidden = document.hidden;
+            const visible = !hidden && this.updateModal === m && !!m.open && !m.showLog;
+            let p = null;
+            const step = (dt) => { p = this.updProg(m); advance(dt, p); };
+            if (visible && elapsed <= 0.1) step(elapsed);
+            else {
+              if (elapsed > 2) elapsed = 2;
+              while (elapsed > 0.0001) {
+                const dt = Math.min(0.1, elapsed);
+                elapsed -= dt;
+                step(dt);
+              }
+            }
+            if (visible) {
+              if (m.shown !== v) m.shown = v;
+            } else if (!hidden) {
+              paintPill(p && p.outcome ? 100 : v);
+              const n = Math.floor(v);
+              if (n !== published) { published = n; m.shown = v; }
+            }
+            if (p && p.outcome && v >= 100) { m.shown = 100; paintPill(100); return; }
+            if (hidden) setTimeout(() => requestAnimationFrame(frame), 500);
+            else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
         },
@@ -893,31 +919,48 @@ window.AMP_PARTS.push(function (dict, gradients) {
           const m = this.batchModal;
           const run = m.run;
           let last = performance.now();
-          const ease = (v, target, cap, dt) => {
-            if (v < target) return v + Math.min(target - v, Math.max(6, Math.min(60, (target - v) * 3)) * dt);
-            if (v < cap) return v + (cap - v) * 0.12 * dt;
-            return v;
-          };
           const frame = (now) => {
             if (m.run !== run || !m.open) return;
-            const dt = Math.min(0.1, (now - last) / 1000); last = now;
-            const n = m.items.length;
-            let sum = 0, allDone = !m.running && n > 0;
-            for (const it of m.items) {
-              const p = this.batchItemProg(it);
-              const fin = it.status === 'success' || it.status === 'failed';
-              const cap = fin ? 100 : it.status === 'running' ? Math.min(96, p.pct + (p.stage === 'pull' ? 14 : 9)) : 0;
-              const v = ease(it.shown || 0, p.pct, cap, fin ? dt * 2 : dt);
-              if (v !== it.shown) it.shown = v;
-              sum += v;
-              if (v < 100) allDone = false;
+            let elapsed = Math.max(0, (now - last) / 1000);
+            last = now;
+            const hidden = document.hidden;
+            const ease = (cur, target, cap, dt) => {
+              if (cur < target) return cur + Math.min(target - cur, Math.max(6, Math.min(60, (target - cur) * 3)) * dt);
+              if (cur < cap) return cur + (cap - cur) * 0.12 * dt;
+              return cur;
+            };
+            const step = (dt) => {
+              const n = m.items.length;
+              let sum = 0, allDone = !m.running && n > 0;
+              for (const it of m.items) {
+                const p = this.batchItemProg(it);
+                const fin = it.status === 'success' || it.status === 'failed';
+                const cap = fin ? 100 : it.status === 'running' ? Math.min(96, p.pct + (p.stage === 'pull' ? 14 : 9)) : 0;
+                const iv = ease(it.shown || 0, p.pct, cap, fin ? dt * 2 : dt);
+                if (iv !== it.shown) it.shown = iv;
+                sum += iv;
+                if (iv < 100) allDone = false;
+              }
+              const target = !m.running ? 100 : n ? sum / n : 0;
+              const bv = !m.running ? ease(m.shown, 100, 100, dt * 2) : Math.max(m.shown, target);
+              if (bv !== m.shown) m.shown = bv;
+              return allDone;
+            };
+            // Đang xem: một bước mỗi khung, giống cũ. iOS đã đẩy app ra nền: gom thời gian rồi ngủ, không vẽ 60fps.
+            let allDone = false;
+            if (!hidden) allDone = step(Math.min(0.1, elapsed));
+            else {
+              if (elapsed > 2) elapsed = 2;
+              while (elapsed > 0.0001) {
+                const dt = Math.min(0.1, elapsed);
+                elapsed -= dt;
+                allDone = step(dt);
+              }
             }
-            const target = !m.running ? 100 : n ? sum / n : 0;
-            const v = !m.running ? ease(m.shown, 100, 100, dt * 2) : Math.max(m.shown, target);
-            if (v !== m.shown) m.shown = v;
             if (allDone && m.shown >= 100) return;
-            if (!m.running && !n) return;
-            requestAnimationFrame(frame);
+            if (!m.running && !m.items.length) return;
+            if (hidden) setTimeout(() => requestAnimationFrame(frame), 500);
+            else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
         },

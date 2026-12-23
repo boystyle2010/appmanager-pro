@@ -705,19 +705,34 @@ window.AMP_PARTS.push(function (dict, gradients) {
           const frame = (now) => {
             const m = this.restoreRun;
             if (!m || m.runId !== run) return;
-            const dt = Math.min(0.1, (now - last) / 1000); last = now;
-            const p = this.rstProg();
-            if (p.stage !== m._visStage) { m._visStage = p.stage; m.tick++; }
-            const target = p.outcome ? 100 : p.pct;
-            let v = m.shown;
-            if (v < target) v += Math.min(target - v, Math.max(5, Math.min(42, (target - v) * 2.2)) * dt);
-            else if (!p.outcome) {
-              const soft = Math.min(92, target + 7);
-              if (v < soft) v += (soft - v) * 0.1 * dt;
+            let elapsed = Math.max(0, (now - last) / 1000);
+            last = now;
+            const hidden = document.hidden;
+            let p = null;
+            const step = (dt) => {
+              p = this.rstProg();
+              if (p.stage !== m._visStage) { m._visStage = p.stage; m.tick++; }
+              const target = p.outcome ? 100 : p.pct;
+              let v = m.shown;
+              if (v < target) v += Math.min(target - v, Math.max(5, Math.min(42, (target - v) * 2.2)) * dt);
+              else if (!p.outcome) {
+                const soft = Math.min(92, target + 7);
+                if (v < soft) v += (soft - v) * 0.1 * dt;
+              }
+              if (v !== m.shown) m.shown = v;
+            };
+            if (!hidden) step(Math.min(0.1, elapsed));
+            else {
+              if (elapsed > 2) elapsed = 2;
+              while (elapsed > 0.0001) {
+                const dt = Math.min(0.1, elapsed);
+                elapsed -= dt;
+                step(dt);
+              }
             }
-            if (v !== m.shown) m.shown = v;
-            if (p.outcome && v >= 99.6) { m.shown = 100; return; }
-            requestAnimationFrame(frame);
+            if (p && p.outcome && m.shown >= 99.6) { m.shown = 100; return; }
+            if (hidden) setTimeout(() => requestAnimationFrame(frame), 500);
+            else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
         },

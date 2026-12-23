@@ -95,9 +95,11 @@
         </template>
       </ol>
 
-      <pre x-show="restoreRun.showLog" x-ref="restoreLogBox"
+      <template x-if="restoreRun.showLog">
+      <pre x-ref="restoreLogBox"
            class="glass-terminal font-mono-code rounded-2xl p-4 h-72 overflow-auto text-[11px] text-amber-200/90 leading-relaxed whitespace-pre-wrap break-all"
            x-text="(restoreRun.log || []).join('\n') || t('rst_connecting')"></pre>
+      </template>
 
       <button type="button"
               @click="restoreRun.showLog = !restoreRun.showLog; if (restoreRun.showLog) _scrollRef('restoreLogBox')"
