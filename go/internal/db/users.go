@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,7 +21,9 @@ func (d *DB) HasAdminUser() (bool, error) {
 
 // UserByName = get_user_by_username() (không phân biệt hoa thường; nil nếu không có).
 func (d *DB) UserByName(username string) (Row, error) {
-	return d.QueryRow1("SELECT "+UserCols+" FROM users WHERE username = ? COLLATE NOCASE", username)
+	r, err := d.QueryRow1("SELECT "+UserCols+" FROM users WHERE username = ? COLLATE NOCASE", username)
+	d.openUserSecrets(r)
+	return r, err
 }
 
 // UserByOIDCSub = get_user_by_oidc_sub().
@@ -27,12 +31,18 @@ func (d *DB) UserByOIDCSub(sub string) (Row, error) {
 	if sub == "" {
 		return nil, nil
 	}
-	return d.QueryRow1("SELECT "+UserCols+" FROM users WHERE oidc_sub = ?", sub)
+	r, err := d.QueryRow1("SELECT "+UserCols+" FROM users WHERE oidc_sub = ?", sub)
+	d.openUserSecrets(r)
+	return r, err
 }
 
 // ListUsers = list_users().
 func (d *DB) ListUsers() ([]Row, error) {
-	return d.QueryRows("SELECT " + UserCols + " FROM users ORDER BY id")
+	rows, err := d.QueryRows("SELECT " + UserCols + " FROM users ORDER BY id")
+	for _, r := range rows {
+		d.openUserSecrets(r)
+	}
+	return rows, err
 }
 
 // CreateUser = create_user().
@@ -98,8 +108,24 @@ func (d *DB) UpdateUserFields(username string, fields ...Field) error {
 		if !userFieldAllowed[f.Col] {
 			continue
 		}
+		val := f.Val
+		if d.Secrets != nil && (f.Col == "totp_secret" || f.Col == "totp_pending") {
+			plain, ok := val.(string)
+			if !ok && val != nil {
+				return fmt.Errorf("user field %s: want string", f.Col)
+			}
+			var id int64
+			if err := d.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&id); err != nil {
+				return err
+			}
+			sealed, err := d.Secrets.SealUser(strconv.FormatInt(id, 10), f.Col, plain)
+			if err != nil {
+				return err
+			}
+			val = sealed
+		}
 		sets = append(sets, f.Col+" = ?")
-		args = append(args, f.Val)
+		args = append(args, val)
 	}
 	if len(sets) == 0 {
 		return nil
@@ -112,4 +138,32 @@ func (d *DB) UpdateUserFields(username string, fields ...Field) error {
 type Field struct {
 	Col string
 	Val any
+}
+
+func (d *DB) openUserSecrets(r Row) {
+	if d == nil || d.Secrets == nil || r == nil {
+		return
+	}
+	id := userPK(r)
+	for _, col := range []string{"totp_secret", "totp_pending"} {
+		opened, err := d.Secrets.OpenUser(id, col, r.Str(col))
+		if err != nil {
+			r[col] = ""
+			continue
+		}
+		r[col] = opened
+	}
+}
+
+func userPK(r Row) string {
+	switch v := r["id"].(type) {
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case int:
+		return strconv.Itoa(v)
+	case string:
+		return v
+	default:
+		return ""
+	}
 }

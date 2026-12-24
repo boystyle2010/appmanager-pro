@@ -27,6 +27,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/db"
 	"github.com/boystyle2010/appmanager-pro/go/internal/httpapi"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/secrets"
 	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 )
 
@@ -99,6 +100,14 @@ func serve(args []string) error {
 	defer d.Close()
 	if err := d.Init(cfg.ResetAuth); err != nil {
 		return fmt.Errorf("database: %w", err)
+	}
+	box, err := secrets.Load(cfg.SecretDir, d)
+	if err != nil {
+		return err
+	}
+	d.Secrets = box
+	if err := secrets.Migrate(d); err != nil {
+		return fmt.Errorf("seal secrets: %w", err)
 	}
 	if d.ResetApplied {
 		slog.Warn("RESET_AUTH=true: all accounts were removed and every session signed out — create a new administrator on the login page, then remove RESET_AUTH")

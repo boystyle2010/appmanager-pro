@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/secrets"
 	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 )
 
@@ -56,4 +58,21 @@ func (s *Server) collectSelfUpdate() {
 			}
 		},
 	}).Collect()
+	secrets.ScrubBak(s.cfg.DataDir, s.db, s.helperLook)
+}
+
+// helperLook phân biệt "không còn container" với "không hỏi được Docker".
+// Không hỏi được thì không xoá bản bak.
+func (s *Server) helperLook() secrets.HelperLook {
+	if s.docker == nil {
+		return secrets.HelperUnknown
+	}
+	_, err := s.docker.InspectContainer(context.Background(), selfupdate.HelperName)
+	if err == nil {
+		return secrets.HelperRunning
+	}
+	if errors.Is(err, docker.ErrNotFound) {
+		return secrets.HelperGone
+	}
+	return secrets.HelperUnknown
 }

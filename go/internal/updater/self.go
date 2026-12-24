@@ -12,6 +12,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/registry"
 	"github.com/boystyle2010/appmanager-pro/go/internal/runmgr"
+	"github.com/boystyle2010/appmanager-pro/go/internal/secrets"
 	"github.com/boystyle2010/appmanager-pro/go/internal/selfupdate"
 )
 
@@ -28,6 +29,8 @@ func (u *Service) launchSelf(ctx context.Context, r selfupdate.Request) error {
 		r.HealthWait = u.DB.GetSetting("health_wait_seconds", "25")
 		r.Prune = strings.ToLower(u.DB.GetSetting("prune_old_images", "true")) == "true"
 		r.BackupDB = func(dest string) error {
+			secrets.BakMu.Lock()
+			defer secrets.BakMu.Unlock()
 			_ = os.Remove(dest)
 			q := strings.ReplaceAll(dest, "'", "''")
 			_, err := u.DB.Exec("VACUUM INTO '" + q + "'")

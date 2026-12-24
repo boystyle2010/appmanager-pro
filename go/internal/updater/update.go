@@ -82,6 +82,11 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		log(fmt.Sprintf("[ERROR] Container '%s' not found.\n", name))
 		return fail("Container not found")
 	}
+	if blockPythonSwitch(forceTag, appBool(app, "is_self"), u.DB != nil && u.DB.SecretsSealed()) {
+		msg := "Secrets in the database are encrypted. Switching AppManager to the Python channel (latest) is blocked, because that version would send the encrypted text as if it were the real secret. Export a configuration backup (.ampbak) first and stay on the Go channel. Changing the image tag by hand is not supported."
+		log("[ERROR] " + msg + "\n")
+		return fail(msg)
+	}
 	if app.Str("manage") == "run" && !appBool(app, "is_self") {
 		return u.updateRun(ctx, name, app, attrs, mode, forceTag, log)
 	}

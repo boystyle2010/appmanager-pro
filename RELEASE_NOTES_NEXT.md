@@ -1,4 +1,13 @@
 # Ghi chú cho bản phát hành kế tiếp — mỗi dòng bắt đầu bằng "- "
+- Restoring an app backup no longer follows a symlink or a hard link outside the backup folder.
+- A registry that sends the login request to a different address is refused, including cloud metadata, localhost and private addresses. A registry on the same host name still works.
+- Wrong passwords sent at the same time from one address now count toward the 15-minute lock, instead of all being checked.
+- A disabled account is rejected before a backup code is used, so a locked account no longer spends a two-factor code.
+- Reversible secrets in the database are encrypted: the session key, GitHub token, registry passwords, notification secrets, SSO client secret, Home OS link, VAPID key, remote-server tokens and authenticator secrets. Password hashes, backup-code hashes and API tokens stay one-way.
+- The encryption key is a separate mount at `/app/secret`, outside the shared AppData folder. Add `- /DATA/appmanager-pro-secret:/app/secret` before updating. If that mount is missing, this version does not start and the update rolls back, so the database is left as it was.
+- Losing the key file loses those secrets. A configuration backup (`.ampbak`) is the only recovery. Changing the image tag back to the Python build by hand is not supported, and the channel button no longer offers that switch after encryption.
+- Restoring a configuration backup stops if the compressed data expands without a limit, and Docker Compose commands time out instead of waiting on a stuck container.
+- The database file is readable only by the app, and the page policy no longer allows connections or images from anywhere.
 - While one app updates in the background, other apps still open so you can read their changelog. Only starting another update is blocked until that one finishes.
 - Background updates stay smooth on iPhone: the progress animation still runs while you are looking at it, and no longer redraws the whole screen when it is tucked into the pill.
 - The success check on the update ring is a full circle again. It is no longer clipped, and on a light background it has a white edge instead of a dark slash.

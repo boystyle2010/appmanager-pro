@@ -19,6 +19,7 @@ services:
       - /var/lib/casaos/apps:/var/lib/casaos/apps
       - /DATA/AppData:/DATA/AppData
       - /DATA/AppData/appmanager-pro/data:/app/data
+      - /DATA/appmanager-pro-secret:/app/secret
     x-casaos:
       envs:
         - container: TZ
@@ -35,6 +36,9 @@ services:
         - container: /app/data
           description:
             en_US: AppManager Pro database & configuration
+        - container: /app/secret
+          description:
+            en_US: Secret key, outside AppData. Losing this file loses sealed secrets; recover only from a configuration backup.
 
 x-casaos:
   architectures:

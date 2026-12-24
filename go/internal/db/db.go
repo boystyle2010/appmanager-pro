@@ -1,4 +1,5 @@
-// Package db = app/core/database.py: CÙNG file appmanager.db, cùng bảng / cột (bản Python phải đọc lại được để quay về).
+// Package db = app/core/database.py: cùng file appmanager.db, cùng bảng / cột.
+// Ô bí mật đọc ngược được thì bản Go bọc (xem internal/secrets). Bản Python không đọc được các ô đó.
 // Migration chỉ THÊM bảng / cột. Dùng modernc.org/sqlite (Go thuần, chạy được armv7, không cần CGO).
 package db
 
@@ -17,11 +18,23 @@ import (
 )
 
 // DB bọc *sql.DB của appmanager.db.
+// Bí mật đọc ngược được thì bọc (Secrets). Bản Python không đọc được các ô đó;
+// nút chuyển kênh về Python bị chặn sau khi đã bọc.
 type DB struct {
 	*sql.DB
 	Path string
 	// ResetApplied: lần khởi động này đã xoá tài khoản theo RESET_AUTH (để ghi log cảnh báo).
 	ResetApplied bool
+	// Secrets = nil thì để plaintext (test). Khi có, Get/SetSetting và cột TOTP đi qua nó.
+	Secrets SecretBox
+}
+
+// SecretBox bọc và mở một ô. Chuỗi rỗng và khoá không thuộc danh sách giữ nguyên.
+type SecretBox interface {
+	SealSetting(key, plain string) (string, error)
+	OpenSetting(key, stored string) (string, error)
+	SealUser(id, column, plain string) (string, error)
+	OpenUser(id, column, stored string) (string, error)
 }
 
 // DefaultSettings = DEFAULT_SETTINGS của bản Python (chỉ thêm khi chưa có).
@@ -139,7 +152,7 @@ func Open(dataDir string) (*DB, error) {
 		return nil, err
 	}
 	path := filepath.Join(dataDir, "appmanager.db")
-	dsn := "file:" + path + "?_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)"
+	dsn := "file:" + path + "?_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=secure_delete(ON)"
 	sqldb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -154,8 +167,10 @@ func Open(dataDir string) (*DB, error) {
 	return d, nil
 }
 
-// tighten: thư mục dữ liệu 0700, file DB (và WAL) 0600. Bí mật trong SQLite không mã hoá,
-// nên ít nhất tiến trình khác cùng máy không đọc được file.
+// PathDir là thư mục chứa appmanager.db.
+func (d *DB) PathDir() string { return filepath.Dir(d.Path) }
+
+// tighten: thư mục dữ liệu 0700, file DB (và WAL) 0600.
 func (d *DB) tighten() {
 	dir := filepath.Dir(d.Path)
 	_ = os.Chmod(dir, 0o700)

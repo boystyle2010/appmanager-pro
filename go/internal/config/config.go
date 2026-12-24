@@ -14,6 +14,7 @@ import (
 // Config là toàn bộ cấu hình lúc khởi động. Đọc một lần trong main rồi truyền xuống.
 type Config struct {
 	DataDir        string   // APP_DATA_DIR (mặc định /app/data)
+	SecretDir      string   // APP_SECRET_DIR (mặc định /app/secret) — mount riêng, ngoài AppData
 	WebDir         string   // thư mục chứa templates/ + static/ (AMP_WEB_DIR; mặc định tự dò: ./app hoặc /app/app)
 	AssetsDir      string   // assets/ (icon PWA), cạnh WebDir
 	Listen         string   // AMP_LISTEN (mặc định :8000 — giống CMD uvicorn của image Python)
@@ -52,6 +53,7 @@ func isTrue(key string) bool { return strings.ToLower(env(key, "false")) == "tru
 func Load() (*Config, error) {
 	c := &Config{
 		DataDir:        env("APP_DATA_DIR", "/app/data"),
+		SecretDir:      env("APP_SECRET_DIR", "/app/secret"),
 		Listen:         env("AMP_LISTEN", ":8000"),
 		TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
 		TrustCFIP:      isTrue("TRUST_CF_CONNECTING_IP"),

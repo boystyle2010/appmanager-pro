@@ -2,8 +2,10 @@ package cfgbak
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
@@ -235,6 +237,15 @@ func (s *Service) Restore(data jsonx.Ordered, sections []string, password, appVe
 			users := get(data, "accounts").([]any)
 			for _, x := range users {
 				u := x.(jsonx.Ordered)
+				held := map[string]string{}
+				if s.DB.Secrets != nil {
+					for _, col := range []string{"totp_secret", "totp_pending"} {
+						held[col] = pyx.Str(or(get(u, col), ""))
+						if held[col] != "" {
+							u = u.Set(col, "")
+						}
+					}
+				}
 				var fields []string
 				for _, f := range userFields {
 					if _, has := u.Get(f); has && cols[f] {
@@ -242,6 +253,9 @@ func (s *Service) Restore(data jsonx.Ordered, sections []string, password, appVe
 					}
 				}
 				if err := insert("users", u, fields); err != nil {
+					return nil, err
+				}
+				if err := s.sealUser(tx, pyx.Str(or(get(u, "username"), "")), held); err != nil {
 					return nil, err
 				}
 			}
@@ -292,8 +306,16 @@ func (s *Service) Restore(data jsonx.Ordered, sections []string, password, appVe
 			}
 			for _, k := range allowed { // khoá có trong máy nhưng không có trong file → giữ nguyên (file bản cũ)
 				if v, ok := vals.Get(k); ok {
+					stored := pyx.Str(v)
+					if s.DB.Secrets != nil {
+						sealed, err := s.DB.Secrets.SealSetting(k, stored)
+						if err != nil {
+							return nil, err
+						}
+						stored = sealed
+					}
 					if _, err := tx.Exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-						k, pyx.Str(v)); err != nil {
+						k, stored); err != nil {
 						return nil, err
 					}
 				}
@@ -305,4 +327,30 @@ func (s *Service) Restore(data jsonx.Ordered, sections []string, password, appVe
 		return nil, err
 	}
 	return jsonx.Ordered{{Key: "restored", Val: report}, {Key: "safety_backup", Val: safety}}, nil
+}
+
+// sealUser ghi totp đã bọc sau khi có id. INSERT chỉ ghi chuỗi rỗng, nên WAL không có bản rõ.
+func (s *Service) sealUser(tx *sql.Tx, name string, held map[string]string) error {
+	if s.DB.Secrets == nil || len(held) == 0 {
+		return nil
+	}
+	var id int64
+	if err := tx.QueryRow("SELECT id FROM users WHERE username = ?", name).Scan(&id); err != nil {
+		return err
+	}
+	pk := strconv.FormatInt(id, 10)
+	for _, col := range []string{"totp_secret", "totp_pending"} {
+		plain := held[col]
+		sealed, err := s.DB.Secrets.SealUser(pk, col, plain)
+		if err != nil {
+			return err
+		}
+		if sealed == plain {
+			continue
+		}
+		if _, err := tx.Exec("UPDATE users SET "+col+" = ? WHERE id = ?", sealed, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

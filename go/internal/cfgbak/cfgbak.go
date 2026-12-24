@@ -139,6 +139,11 @@ func (s *Service) rows(q string) ([]any, error) {
 	return out, rs.Err()
 }
 
+func getOrdered(o jsonx.Ordered, k string) any {
+	v, _ := o.Get(k)
+	return v
+}
+
 func (s *Service) columns(table string) (map[string]bool, error) {
 	rs, err := s.DB.QueryRows("PRAGMA table_info(" + table + ")")
 	if err != nil {
@@ -176,6 +181,24 @@ func (s *Service) Collect(sections []string) (jsonx.Ordered, error) {
 			v, err := s.rows("SELECT " + strings.Join(fields, ", ") + " FROM users ORDER BY id")
 			if err != nil {
 				return nil, err
+			}
+			if s.DB.Secrets != nil {
+				for i, item := range v {
+					o, ok := item.(jsonx.Ordered)
+					if !ok {
+						continue
+					}
+					u, err := s.DB.UserByName(pyx.Str(getOrdered(o, "username")))
+					if err != nil {
+						return nil, err
+					}
+					if u == nil {
+						continue
+					}
+					o = o.Set("totp_secret", u.Str("totp_secret"))
+					o = o.Set("totp_pending", u.Str("totp_pending"))
+					v[i] = o
+				}
 			}
 			out = out.Set(sec, v)
 		case "app_rules":

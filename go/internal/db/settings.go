@@ -1,6 +1,8 @@
 package db
 
 import (
+	"log/slog"
+
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 
 	"database/sql"
@@ -10,12 +12,20 @@ import (
 	"strings"
 )
 
-// GetSetting = get_setting(key, default).
+// GetSetting = get_setting(key, default). Ô bí mật được mở trước khi trả.
 func (d *DB) GetSetting(key, def string) string {
 	var v string
 	err := d.QueryRow("SELECT value FROM settings WHERE key = ?", key).Scan(&v)
 	if err != nil {
 		return def
+	}
+	if d.Secrets != nil {
+		opened, err := d.Secrets.OpenSetting(key, v)
+		if err != nil {
+			slog.Warn("cannot open sealed setting", "key", key, "err", err)
+			return def
+		}
+		v = opened
 	}
 	return v
 }
@@ -26,10 +36,24 @@ func (d *DB) HasSetting(key string) bool {
 	return !errors.Is(d.QueryRow("SELECT value FROM settings WHERE key = ?", key).Scan(&v), sql.ErrNoRows)
 }
 
-// SetSetting = set_setting(key, value).
+// SetSetting = set_setting(key, value). Ô bí mật được bọc trước khi ghi.
 func (d *DB) SetSetting(key, value string) error {
+	if d.Secrets != nil {
+		sealed, err := d.Secrets.SealSetting(key, value)
+		if err != nil {
+			return err
+		}
+		value = sealed
+	}
 	_, err := d.Exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
 	return err
+}
+
+// SecretsSealed đọc dấu plaintext. true = đã bọc, nút chuyển về kênh Python phải chặn.
+func (d *DB) SecretsSealed() bool {
+	var v string
+	err := d.QueryRow("SELECT value FROM settings WHERE key = 'secrets_sealed'").Scan(&v)
+	return err == nil && v == "1"
 }
 
 // RotateSessionSecret đổi khoá phiên → mọi phiên đăng nhập cũ hết hiệu lực.
