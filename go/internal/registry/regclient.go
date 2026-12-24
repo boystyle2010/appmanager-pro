@@ -51,11 +51,14 @@ func newSession(c *netx.Client, registry, repo string) *session {
 var yes = true
 
 // fetchBearerToken = _fetch_bearer_token().
-func (s *session) fetchBearerToken(ctx context.Context, www string) (string, error) {
+func (s *session) fetchBearerToken(ctx context.Context, www, trustedHost string) (string, error) {
 	p := netx.ParseWWWAuthenticate(www)
 	realm := p["realm"]
 	if realm == "" {
 		return "", nil
+	}
+	if err := netx.CheckRealm(realm, trustedHost); err != nil {
+		return "", err
 	}
 	var q [][2]string
 	if p["service"] != "" {
@@ -64,7 +67,7 @@ func (s *session) fetchBearerToken(ctx context.Context, www string) (string, err
 	if p["scope"] != "" {
 		q = append(q, [2]string{"scope", p["scope"]})
 	}
-	r, err := s.c.Get(ctx, netx.WithParams(realm, q), nil)
+	r, err := s.c.Do(ctx, &netx.Request{Method: "GET", URL: netx.WithParams(realm, q), TrustHost: trustedHost})
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +114,7 @@ func (s *session) request(ctx context.Context, u, accept, method string) (*netx.
 		return r, nil
 	}
 	if r.Status == 401 && len(r.Header.Values("Www-Authenticate")) > 0 {
-		tok, err := s.fetchBearerToken(ctx, www)
+		tok, err := s.fetchBearerToken(ctx, www, netloc(u))
 		if err != nil {
 			return nil, err
 		}

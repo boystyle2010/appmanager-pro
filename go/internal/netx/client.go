@@ -48,6 +48,8 @@ type Request struct {
 	Header http.Header
 	Body   []byte
 	Follow *bool // nil = theo Client
+	// TrustHost: nếu khác rỗng, URL này và mọi redirect phải qua CheckRealm(url, TrustHost).
+	TrustHost string
 }
 
 // Client = net.client(): GuardedClient của httpx.
@@ -126,7 +128,18 @@ func (c *Client) raw(ctx context.Context, r *Request) (*Response, error) {
 		follow = *r.Follow
 	}
 	hc := *c.hc
-	if follow {
+	if r.TrustHost != "" {
+		if err := CheckRealm(r.URL, r.TrustHost); err != nil {
+			return nil, err
+		}
+		hc.Transport = realmTrip{base: c.hc.Transport, trust: r.TrustHost}
+		hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("Exceeded maximum allowed redirects.")
+			}
+			return CheckRealm(req.URL.String(), r.TrustHost)
+		}
+	} else if follow {
 		hc.CheckRedirect = func(_ *http.Request, via []*http.Request) error {
 			if len(via) >= 20 {
 				return errors.New("Exceeded maximum allowed redirects.")

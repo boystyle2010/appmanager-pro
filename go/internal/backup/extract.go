@@ -65,6 +65,8 @@ func readMembers(path string) ([]member, error) {
 
 // safeMembers = _safe_members(): chặn đường dẫn thoát ra ngoài thư mục đích (giữ quyền & chủ sở hữu).
 // FIX-20: hardlink trỏ ra NGOÀI thư mục bằng đường dẫn tương đối ("../…") cũng bị chặn (Python chỉ chặn "/…").
+// Symlink cũng bị chặn khi đích (tuyệt đối, hoặc tương đối so với thư mục chứa link) thoát khỏi root.
+// Kiểm tra lexical: lúc này symlink chưa nằm trên đĩa, Realpath không thấy đích của nó.
 func safeMembers(path, root string) ([]member, error) {
 	members, err := readMembers(path)
 	if err != nil {
@@ -82,11 +84,34 @@ func safeMembers(path, root string) ([]member, error) {
 		if strings.HasPrefix(m.name, "/") || !within(target) {
 			return nil, &unsafeError{"Unsafe path in backup: " + m.name}
 		}
-		if m.isLink() && (strings.HasPrefix(m.h.Linkname, "/") || !within(pyx.Realpath(root+"/"+m.h.Linkname))) {
+		if (m.isSym() || m.isLink()) && !linkWithin(root, m.name, m.h.Linkname, m.isSym()) {
 			return nil, &unsafeError{"Unsafe link in backup: " + m.name}
 		}
 	}
 	return members, nil
+}
+
+// linkWithin: đích của symlink (tính từ thư mục chứa link) hoặc hardlink (tính từ root bản sao lưu)
+// phải nằm trong root sau khi giải ".." trên chữ, không theo symlink trên đĩa.
+func linkWithin(root, name, linkname string, symlink bool) bool {
+	linkname = strings.ReplaceAll(linkname, "\\", "/")
+	if linkname == "" || strings.ContainsRune(linkname, 0) {
+		return false
+	}
+	var target string
+	if strings.HasPrefix(linkname, "/") {
+		target = filepath.Clean(linkname)
+	} else if symlink {
+		dir := filepath.Dir(name)
+		if dir == "." {
+			dir = ""
+		}
+		target = filepath.Clean(filepath.Join(root, dir, linkname))
+	} else {
+		target = filepath.Clean(filepath.Join(root, linkname))
+	}
+	root = filepath.Clean(root)
+	return target == root || strings.HasPrefix(target, root+string(filepath.Separator))
 }
 
 type unsafeError struct{ msg string }
@@ -97,14 +122,20 @@ func lexists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // extract = tar.extractall(dest, members=…, numeric_owner=True, filter="fully_trusted"): lỗi ghi = dừng; lỗi đặt
 // chủ sở hữu / quyền / thời gian thì bỏ qua (errorlevel 1). Thư mục đặt thuộc tính sau cùng (tên giảm dần).
+// Mọi đường dẫn ghi đi qua os.Root: symlink tuyệt đối hoặc trỏ ra ngoài dest không được theo.
 func extract(path, dest string, keep func(member) bool) error {
 	f, tr, err := openArchive(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	destAbs := pyx.Realpath(dest)
 	var dirs []member
-	root := pyx.Realpath(dest)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -118,27 +149,23 @@ func extract(path, dest string, keep func(member) bool) error {
 			h.Typeflag = tar.TypeDir
 			name = strings.TrimRight(name, "/")
 		}
+		name = strings.TrimLeft(name, "/")
 		m := member{h, name}
-		if !keep(m) {
+		if name == "" || name == "." || !keep(m) {
 			continue
 		}
-		target := strings.TrimRight(filepath.Join(root, name), "/")
-		if up := filepath.Dir(target); up != "" && !exists(up) {
-			if err := os.MkdirAll(up, 0o777); err != nil {
-				return err
-			}
+		if err := ensureParent(root, name); err != nil {
+			return err
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.Mkdir(target, 0o700); err != nil {
-				if !errors.Is(err, os.ErrExist) || !isDir(target) {
-					return err
-				}
+			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+				return err
 			}
 			dirs = append(dirs, m)
 			continue
 		case tar.TypeReg, tar.TypeRegA:
-			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+			out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 			if err != nil {
 				return err
 			}
@@ -150,39 +177,35 @@ func extract(path, dest string, keep func(member) bool) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			if lexists(target) {
-				if err := os.Remove(target); err != nil {
-					return err
-				}
-			}
-			if err := os.Symlink(h.Linkname, target); err != nil {
+			_ = root.Remove(name)
+			if err := root.Symlink(h.Linkname, name); err != nil {
 				return err
 			}
 		case tar.TypeLink:
-			src := filepath.Join(root, h.Linkname)
-			if !exists(src) {
-				return fmt.Errorf("unable to resolve link inside archive")
-			}
-			if lexists(target) {
-				if err := os.Remove(target); err != nil {
-					return err
-				}
-			}
-			if err := os.Link(src, target); err != nil {
+			_ = root.Remove(name)
+			if err := root.Link(strings.TrimLeft(h.Linkname, "/"), name); err != nil {
 				return err
 			}
 		default:
-			if err := mknod(target, h); err != nil {
+			if err := mknodIn(root, name, h); err != nil {
 				return err
 			}
 		}
-		setAttrs(target, h)
+		setAttrs(filepath.Join(destAbs, name), h)
 	}
 	sort.Slice(dirs, func(i, j int) bool { return dirs[i].name > dirs[j].name })
 	for _, d := range dirs {
-		setAttrs(strings.TrimRight(filepath.Join(root, d.name), "/"), d.h)
+		setAttrs(filepath.Join(destAbs, d.name), d.h)
 	}
 	return nil
+}
+
+func ensureParent(root *os.Root, name string) error {
+	dir := filepath.Dir(name)
+	if dir == "." || dir == "" || dir == "/" {
+		return nil
+	}
+	return root.MkdirAll(dir, 0o777)
 }
 
 // setAttrs = chown (khi chạy bằng root, số uid/gid) + chmod + utime; symlink chỉ lchown.

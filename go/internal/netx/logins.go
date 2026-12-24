@@ -176,18 +176,18 @@ func (n *Net) TestLogin(ctx context.Context, registry, username, token string) (
 	reg := strings.ToLower(strings.TrimSpace(registry))
 	c := &Client{n: n, Follow: true, Timeout: 15 * time.Second, hc: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}}
 	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+token))
-	get := func(u string, auth bool) (*Response, error) {
+	get := func(u string, auth bool, trust string) (*Response, error) {
 		h := http.Header{"Accept": {"*/*"}}
 		if auth {
 			h.Set("Authorization", basic)
 		}
-		return c.raw(ctx, &Request{Method: "GET", URL: u, Header: h})
+		return c.raw(ctx, &Request{Method: "GET", URL: u, Header: h, TrustHost: trust})
 	}
 	var r *Response
 	var err error
 	switch reg {
 	case "docker.io", "index.docker.io", "registry-1.docker.io":
-		r, err = get(WithParams("https://auth.docker.io/token", [][2]string{{"service", "registry.docker.io"}, {"scope", "repository:library/alpine:pull"}}), true)
+		r, err = get(WithParams("https://auth.docker.io/token", [][2]string{{"service", "registry.docker.io"}, {"scope", "repository:library/alpine:pull"}}), true, "")
 	default:
 		scheme := "https"
 		if h := strings.SplitN(reg, ":", 2)[0]; h == "localhost" || h == "127.0.0.1" {
@@ -195,20 +195,22 @@ func (n *Net) TestLogin(ctx context.Context, registry, username, token string) (
 		}
 		base := scheme + "://" + reg + "/v2/"
 		var ping *Response
-		if ping, err = get(base, false); err == nil {
+		if ping, err = get(base, false, ""); err == nil {
 			if ping.Status == 200 {
 				return true, "Registry does not require a login"
 			}
 			www := ping.Header.Get("Www-Authenticate")
 			p := ParseWWWAuthenticate(www)
 			if strings.HasPrefix(strings.ToLower(www), "basic") || p["realm"] == "" {
-				r, err = get(base, true)
+				r, err = get(base, true, "")
+			} else if err = CheckRealm(p["realm"], reg); err != nil {
+				return false, "Registry auth URL is not allowed"
 			} else {
 				svc := p["service"]
 				if _, ok := p["service"]; !ok {
 					svc = reg
 				}
-				r, err = get(WithParams(p["realm"], [][2]string{{"service", svc}}), true)
+				r, err = get(WithParams(p["realm"], [][2]string{{"service", svc}}), true, reg)
 			}
 		}
 	}

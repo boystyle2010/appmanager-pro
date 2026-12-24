@@ -81,7 +81,9 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(b.str("username"))
 	password := b.str("password")
 	otp, _ := b["otp"].(string)
-	if rem := s.auth.IPLocked(ip); rem > 0 {
+	rem, unlock := s.auth.LockIP(ip)
+	defer unlock()
+	if rem > 0 {
 		s.audit(r, name, "login_blocked", "", "IP locked out", false)
 		errorJSON(w, 429, fmt.Sprintf("Too many failed attempts. Try again in %d minute(s).", (rem+59)/60))
 		return
@@ -107,6 +109,11 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := u.Str("username")
+	if u.Int("disabled") != 0 {
+		s.audit(r, user, "login_failed", "", "Account disabled", false)
+		errorJSON(w, 403, "This account is disabled. Ask an administrator.")
+		return
+	}
 	twoFA := u.Int("totp_enabled") != 0
 	if twoFA {
 		if strings.TrimSpace(otp) == "" {
@@ -120,11 +127,6 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 			errorJSON(w, 401, "Invalid two-factor code")
 			return
 		}
-	}
-	if u.Int("disabled") != 0 {
-		s.audit(r, user, "login_failed", "", "Account disabled", false)
-		errorJSON(w, 403, "This account is disabled. Ask an administrator.")
-		return
 	}
 	s.auth.ClearFailedAttempts(ip)
 	s.db.UpdateUserFields(user, db.Field{Col: "last_login", Val: time.Now().Format("2006-01-02 15:04:05")}, db.Field{Col: "last_ip", Val: ip})

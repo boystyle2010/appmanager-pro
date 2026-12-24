@@ -32,6 +32,7 @@ const (
 	Format     = "appmanager-config"
 	Version    = 1
 	MaxFile    = 20 * 1024 * 1024
+	maxInflate = 32 * 1024 * 1024
 	SafetyKeep = 5
 	scryptN    = 1 << 15
 	scryptR    = 8
@@ -450,9 +451,13 @@ func Decrypt(text, password string) (jsonx.Ordered, jsonx.Ordered, error) {
 	if err != nil {
 		return nil, nil, errDamaged
 	}
-	raw, err := io.ReadAll(zr)
+	defer zr.Close()
+	raw, err := io.ReadAll(io.LimitReader(zr, maxInflate+1))
 	if err != nil {
 		return nil, nil, errDamaged
+	}
+	if len(raw) > maxInflate {
+		return nil, nil, errf("This file expands too far to be a configuration backup")
 	}
 	iv, err := jsonx.Loads(raw)
 	inner, ok := iv.(jsonx.Ordered)

@@ -135,7 +135,7 @@ var addedColumns = []struct{ table, col, ddl string }{
 
 // Open mở (tạo nếu chưa có) <dataDir>/appmanager.db với WAL + chờ khoá 15 s như bản Python.
 func Open(dataDir string) (*DB, error) {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dataDir, "appmanager.db")
@@ -149,7 +149,19 @@ func Open(dataDir string) (*DB, error) {
 		sqldb.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	return &DB{DB: sqldb, Path: path}, nil
+	d := &DB{DB: sqldb, Path: path}
+	d.tighten()
+	return d, nil
+}
+
+// tighten: thư mục dữ liệu 0700, file DB (và WAL) 0600. Bí mật trong SQLite không mã hoá,
+// nên ít nhất tiến trình khác cùng máy không đọc được file.
+func (d *DB) tighten() {
+	dir := filepath.Dir(d.Path)
+	_ = os.Chmod(dir, 0o700)
+	for _, p := range []string{d.Path, d.Path + "-wal", d.Path + "-shm"} {
+		_ = os.Chmod(p, 0o600)
+	}
 }
 
 // RandomHex = secrets.token_hex(n).
@@ -223,7 +235,11 @@ func (d *DB) Init(resetAuth bool) error {
 	} else if _, err := tx.Exec("DELETE FROM settings WHERE key = 'reset_auth_applied'"); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	d.tighten()
+	return nil
 }
 
 type queryer interface {

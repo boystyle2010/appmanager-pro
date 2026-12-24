@@ -304,12 +304,15 @@ func (w *headerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func buildCSP(embed []string) string {
 	fa := strings.Join(append([]string{"'self'"}, embed...), " ")
+	// unsafe-inline / unsafe-eval: template có script nhúng và Alpine biên dịch biểu thức bằng new Function.
+	// connect-src chỉ 'self' (WebSocket cùng origin). img-src không còn "*".
 	return "default-src 'self'; " +
 		"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; " +
 		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 		"font-src 'self' data: https://fonts.gstatic.com; " +
-		"img-src * data: blob:; " +
-		"connect-src 'self' ws: wss:; " +
+		"img-src 'self' data: blob: http: https:; " +
+		"connect-src 'self'; " +
+		"frame-src 'self'; worker-src 'none'; " +
 		"frame-ancestors " + fa + "; base-uri 'self'; form-action 'self'; object-src 'none'"
 }
 

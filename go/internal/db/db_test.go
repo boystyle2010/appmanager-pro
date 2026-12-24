@@ -4,6 +4,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -141,4 +142,30 @@ func TestAuditAndHistory(t *testing.T) {
 func pv(o jsonx.Ordered, k string) any {
 	v, _ := o.Get(k)
 	return v
+}
+
+func TestDBFileMode(t *testing.T) {
+	dir := t.TempDir()
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := d.Init(false); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(d.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("db mode %o", st.Mode().Perm())
+	}
+	dst, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dst.Mode().Perm() != 0o700 {
+		t.Fatalf("dir mode %o", dst.Mode().Perm())
+	}
 }

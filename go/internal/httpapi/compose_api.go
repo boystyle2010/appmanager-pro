@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -129,9 +130,18 @@ func runCapture(cmd []string, dir string) (int, string) {
 	if len(cmd) == 0 {
 		return 127, "exec: no command"
 	}
-	c := exec.Command(cmd[0], cmd[1:]...)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
 	c.Dir = dir
 	out, err := c.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if ctx.Err() == context.DeadlineExceeded {
+		if text != "" {
+			text += "\n"
+		}
+		return 124, text + "command timed out after 20 minutes"
+	}
 	rc := 0
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -140,7 +150,7 @@ func runCapture(cmd []string, dir string) (int, string) {
 			rc = 127
 		}
 	}
-	return rc, strings.TrimSpace(string(out))
+	return rc, text
 }
 
 func (s *Server) apiApplyStatus(w http.ResponseWriter, r *http.Request) {
@@ -732,11 +742,17 @@ func runStream(cmd []string, cwd string, log func(string)) int {
 	if len(cmd) == 0 {
 		return 127
 	}
-	c := exec.Command(cmd[0], cmd[1:]...)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
 	c.Dir = cwd
 	out, err := c.CombinedOutput()
 	if len(out) > 0 {
 		log(string(out))
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		log("\n[ERROR] command timed out after 20 minutes\n")
+		return 124
 	}
 	if err == nil {
 		return 0

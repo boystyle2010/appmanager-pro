@@ -144,14 +144,17 @@ func (s *Server) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "backup_codes": codes})
 }
 
-// guardLocked — FIX-08: thử mật khẩu / mã 2FA qua phiên đã đăng nhập (đổi mật khẩu, tắt 2FA, tạo mã dự phòng) bị khoá
-// IP và tính vào số lần sai giống đăng nhập. Bản Python không đếm: ai lấy được cookie phiên có thể dò mật khẩu không giới hạn.
-func (s *Server) guardLocked(w http.ResponseWriter, r *http.Request) bool {
-	if rem := s.auth.IPLocked(s.proxies.ClientIP(r)); rem > 0 {
+// guardAttempt — FIX-08: thử mật khẩu / mã 2FA qua phiên đã đăng nhập bị khoá IP như đăng nhập.
+// Khoá được giữ đến hết handler (defer unlock) để burst song song không cùng lọt cửa kiểm tra.
+func (s *Server) guardAttempt(w http.ResponseWriter, r *http.Request) (func(), bool) {
+	ip := s.proxies.ClientIP(r)
+	rem, unlock := s.auth.LockIP(ip)
+	if rem > 0 {
+		unlock()
 		errorJSON(w, 429, fmt.Sprintf("Too many failed attempts. Try again in %d minute(s).", (rem+59)/60))
-		return false
+		return nil, false
 	}
-	return true
+	return unlock, true
 }
 
 func (s *Server) failedSecret(r *http.Request, user string) {
@@ -169,9 +172,14 @@ func (s *Server) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, ok := readBody(w, r, disableSpec)
-	if !ok || !s.guardLocked(w, r) {
+	if !ok {
 		return
 	}
+	unlock, ok := s.guardAttempt(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
 	name := u.Str("username")
 	if !auth.VerifyPassword(u.Str("password_hash"), b.str("password")) || !s.auth.CheckSecondFactor(u, b.str("code")) {
 		s.audit(r, name, "2fa_disable_failed", "", "", false)
@@ -197,9 +205,14 @@ func (s *Server) api2FABackupCodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, ok := readBody(w, r, codeSpec)
-	if !ok || !s.guardLocked(w, r) {
+	if !ok {
 		return
 	}
+	unlock, ok := s.guardAttempt(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
 	name := u.Str("username")
 	if u.Int("totp_enabled") == 0 {
 		errorJSON(w, 400, "Invalid code")
@@ -228,9 +241,14 @@ func (s *Server) apiChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, ok := readBody(w, r, passwordSpec)
-	if !ok || !s.guardLocked(w, r) {
+	if !ok {
 		return
 	}
+	unlock, ok := s.guardAttempt(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
 	name := u.Str("username")
 	if !auth.VerifyPassword(u.Str("password_hash"), b.str("current_password")) {
 		s.audit(r, name, "password_change_failed", "", "", false)

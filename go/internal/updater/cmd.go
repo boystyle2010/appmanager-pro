@@ -6,7 +6,11 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+// CmdTimeout: lệnh docker / compose không có hạn riêng thì không được treo mãi.
+const CmdTimeout = 20 * time.Minute
 
 // AuthHint = AUTH_HINT của run_manager (docker pull từ chối đăng nhập).
 const AuthHint = "[HINT] The registry refused access: this image needs a login. Run `docker login <registry>` on the " +
@@ -32,6 +36,11 @@ func (u *Service) RunCmd(ctx context.Context, cmd []string, cwd string, log func
 	if len(cmd) == 0 {
 		log("exec: no command\n")
 		return 127
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, CmdTimeout)
+		defer cancel()
 	}
 	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
 	c.Dir = cwd
@@ -60,6 +69,10 @@ func (u *Service) RunCmd(ctx context.Context, cmd []string, cwd string, log func
 		}
 	}
 	<-done
+	if ctx.Err() == context.DeadlineExceeded {
+		log("\n[ERROR] command timed out\n")
+		return 124
+	}
 	rc := 0
 	if c.ProcessState != nil {
 		rc = c.ProcessState.ExitCode()

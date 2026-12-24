@@ -31,7 +31,9 @@ func (s *Server) apiHomeOSSignin(w http.ResponseWriter, r *http.Request) {
 		seeOther(w, "/login")
 	}
 	ip := s.proxies.ClientIP(r)
-	if s.auth.IPLocked(ip) > 0 {
+	rem, unlock := s.auth.LockIP(ip)
+	defer unlock()
+	if rem > 0 {
 		toLogin()
 		return
 	}

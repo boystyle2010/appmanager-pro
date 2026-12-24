@@ -1,10 +1,12 @@
 package compose
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -27,9 +29,14 @@ func ValidateCompose(text, dir string) (bool, string) {
 		return false, err.Error()
 	}
 	defer os.Remove(tmp)
-	cmd := exec.Command("docker", "compose", "-f", tmp, "config", "-q")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", tmp, "config", "-q")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return false, "Compose validation timed out"
+	}
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {

@@ -19,7 +19,9 @@ func (s *Server) tokenUser(r *http.Request) (jsonx.Ordered, error) {
 		return nil, nil
 	}
 	ip := s.proxies.ClientIP(r)
-	if wait := s.auth.IPLocked(ip); wait > 0 {
+	wait, unlock := s.auth.LockIP(ip)
+	defer unlock()
+	if wait > 0 {
 		e := auth.Errf(429, fmt.Sprintf("Too many failed attempts from %s; try again in %d min", ip, wait/60+1))
 		e.Header = http.Header{"Retry-After": {strconv.Itoa(wait)}}
 		return nil, e

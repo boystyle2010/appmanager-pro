@@ -454,12 +454,16 @@ func TestSafeMembers(t *testing.T) {
 	root := filepath.Join(dir, "root")
 	must(t, os.MkdirAll(root, 0o755))
 	cases := map[string]string{
-		mk("ok", &tar.Header{Name: "a/b", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}): "",
-		mk("abs", &tar.Header{Name: "/etc/x", Typeflag: tar.TypeReg}):                          "Unsafe path in backup: /etc/x",
-		mk("up", &tar.Header{Name: "../x", Typeflag: tar.TypeReg}):                             "Unsafe path in backup: ../x",
-		mk("hl", &tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "/etc/passwd"}):      "Unsafe link in backup: h",
-		mk("hl2", &tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "../../etc/x"}):     "Unsafe link in backup: h",
-		mk("sym", &tar.Header{Name: "../s", Typeflag: tar.TypeSymlink, Linkname: "x"}):         "Unsafe path in backup: ../s",
+		mk("rel", &tar.Header{Name: "a/b", Typeflag: tar.TypeSymlink, Linkname: "c"}):                           "",
+		mk("absin", &tar.Header{Name: "s", Typeflag: tar.TypeSymlink, Linkname: filepath.Join(root, "inside")}): "",
+		mk("ok", &tar.Header{Name: "a/b", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}):                  "Unsafe link in backup: a/b",
+		mk("out", &tar.Header{Name: "a/b", Typeflag: tar.TypeSymlink, Linkname: "../../x"}):                     "Unsafe link in backup: a/b",
+		mk("abs", &tar.Header{Name: "/etc/x", Typeflag: tar.TypeReg}):                                           "Unsafe path in backup: /etc/x",
+		mk("up", &tar.Header{Name: "../x", Typeflag: tar.TypeReg}):                                              "Unsafe path in backup: ../x",
+		mk("hli", &tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "a/b"}):                              "",
+		mk("hl", &tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "/etc/passwd"}):                       "Unsafe link in backup: h",
+		mk("hl2", &tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "../../etc/x"}):                      "Unsafe link in backup: h",
+		mk("sym", &tar.Header{Name: "../s", Typeflag: tar.TypeSymlink, Linkname: "x"}):                          "Unsafe path in backup: ../s",
 	}
 	for p, want := range cases {
 		_, err := safeMembers(p, root)

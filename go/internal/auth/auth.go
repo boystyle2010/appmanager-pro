@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -28,6 +29,8 @@ type Service struct {
 	DB      *db.DB
 	Proxies *Proxies
 	Now     func() time.Time // đồng hồ (test thay được)
+
+	gates sync.Map // ip → *sync.Mutex, giữ xuyên suốt một lần thử
 }
 
 // New tạo Service.
@@ -61,7 +64,18 @@ func (s *Service) IPLocked(ip string) int {
 	return rem
 }
 
-// RecordFailedAttempt / ClearFailedAttempts = record_failed_attempt / clear_failed_attempts.
+// LockIP giữ khoá của một IP từ lúc kiểm tra đến lúc ghi nhận (kể cả lúc băm).
+// Request song song cùng IP phải chờ, nên không cùng lọt qua cửa khi số lần sai chưa được ghi.
+// unlock luôn phải được gọi. rem > 0 nghĩa là IP đang bị khoá.
+func (s *Service) LockIP(ip string) (rem int, unlock func()) {
+	if ip == "" {
+		ip = "-"
+	}
+	v, _ := s.gates.LoadOrStore(ip, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return s.IPLocked(ip), mu.Unlock
+}
 func (s *Service) RecordFailedAttempt(ip string) { s.DB.AddLoginFailure(ip) }
 func (s *Service) ClearFailedAttempts(ip string) { s.DB.ClearLoginFailures(ip) }
 
