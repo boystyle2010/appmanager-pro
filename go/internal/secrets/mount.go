@@ -65,7 +65,7 @@ func covering(ms []mount, path string) (mount, bool) {
 	n := -1
 	for _, m := range ms {
 		p := filepath.Clean(m.point)
-		if path != p && !strings.HasPrefix(path, p+"/") {
+		if !covers(p, path) {
 			continue
 		}
 		if len(p) > n {
@@ -76,9 +76,17 @@ func covering(ms []mount, path string) (mount, bool) {
 	return best, n >= 0
 }
 
-// mountOK: /app/secret phải là một mount riêng, và cặp nguồn+root khác mount của thư mục dữ liệu.
-// Cùng đĩa (cùng source) vẫn được. Không đọc được mountinfo, hoặc không suy ra được, là không được.
-func mountOK(ms []mount, secretDir, dataDir string) error {
+func covers(point, path string) bool {
+	if point == "/" {
+		return strings.HasPrefix(path, "/")
+	}
+	return path == point || strings.HasPrefix(path, point+"/")
+}
+
+// mountOK: /app/secret phải là một mount riêng, cặp nguồn+root khác mount của thư mục dữ liệu,
+// và đường dẫn host của mount đó không nằm trong cây AppData. Cùng đĩa vẫn được.
+// Không đọc được mountinfo, hoặc không suy ra được, là không được.
+func mountOK(ms []mount, secretDir, dataDir, appDataDir string) error {
 	if len(ms) == 0 {
 		return fmt.Errorf("cannot read mount information")
 	}
@@ -93,7 +101,34 @@ func mountOK(ms []mount, secretDir, dataDir string) error {
 	if sec.source == data.source && filepath.Clean(sec.root) == filepath.Clean(data.root) {
 		return fmt.Errorf("%s is the same directory as the database", secretDir)
 	}
+	appHost, err := hostPath(ms, appDataDir)
+	if err != nil {
+		return err
+	}
+	if pathUnder(sec.root, appHost) {
+		return fmt.Errorf("%s is inside the AppData tree (%s)", secretDir, appHost)
+	}
 	return nil
+}
+
+// hostPath là đường dẫn trên host của một đường dẫn trong container, theo mountinfo.
+func hostPath(ms []mount, containerPath string) (string, error) {
+	m, ok := covering(ms, containerPath)
+	if !ok {
+		return "", fmt.Errorf("cannot see the mount of %s", containerPath)
+	}
+	containerPath = filepath.Clean(containerPath)
+	point := filepath.Clean(m.point)
+	if !covers(point, containerPath) {
+		return "", fmt.Errorf("cannot place %s on its mount", containerPath)
+	}
+	rel := strings.TrimPrefix(strings.TrimPrefix(containerPath, point), "/")
+	return filepath.Clean(filepath.Join(m.root, rel)), nil
+}
+
+func pathUnder(path, parent string) bool {
+	path, parent = filepath.Clean(path), filepath.Clean(parent)
+	return path == parent || strings.HasPrefix(path, parent+"/")
 }
 
 func readMountinfo() ([]mount, error) {

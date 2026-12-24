@@ -101,13 +101,19 @@ func serve(args []string) error {
 	if err := d.Init(cfg.ResetAuth); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
-	box, err := secrets.Load(cfg.SecretDir, d)
-	if err != nil {
+	box, err := secrets.Load(cfg.SecretDir, cfg.AppDataDir, d)
+	recovery := ""
+	if err != nil && errors.Is(err, secrets.ErrKeyUnavailable) {
+		recovery = err.Error()
+		d.Secrets = secrets.Locked{}
+		slog.Error("secret key unavailable; open /secret-recovery to restore a configuration backup", "err", err)
+	} else if err != nil {
 		return err
-	}
-	d.Secrets = box
-	if err := secrets.Migrate(d); err != nil {
-		return fmt.Errorf("seal secrets: %w", err)
+	} else {
+		d.Secrets = box
+		if err := secrets.Migrate(d); err != nil {
+			return fmt.Errorf("seal secrets: %w", err)
+		}
 	}
 	if d.ResetApplied {
 		slog.Warn("RESET_AUTH=true: all accounts were removed and every session signed out — create a new administrator on the login page, then remove RESET_AUTH")
@@ -128,7 +134,11 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv.Start(ctx) // lịch: kiểm tra bản mới định kỳ, tự cập nhật, lấy mẫu CPU/RAM, dọn SSD…
+	if recovery != "" {
+		srv.EnableRecovery(recovery, ctx)
+	} else {
+		srv.Start(ctx)
+	}
 	defer srv.Stop()
 	errc := make(chan error, 1)
 	go func() {

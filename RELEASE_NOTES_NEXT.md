@@ -1,11 +1,14 @@
 # Ghi chú cho bản phát hành kế tiếp — mỗi dòng bắt đầu bằng "- "
+- A database value is treated as encrypted only when it has the full sealed form, not merely because it starts with `v1:`. Other settings are not scanned, so a note that looks similar does not block startup.
+- The key mount is refused when its host path is anywhere under `/DATA/AppData`, including this app's own folder. `/DATA/appmanager-pro-secret` on the same disk is still accepted.
+- If the key file is missing or does not match the database, the server stays up. Open `/secret-recovery`, sign in, and restore a `.ampbak`. A backup code is required when the account uses an authenticator. Set `AMP_SECRET_RECOVERY=1` only if you mean to restore with the account password alone. Every other API stays unavailable until that restore finishes.
 - Restoring an app backup no longer follows a symlink or a hard link outside the backup folder.
 - A registry that sends the login request to a different address is refused, including cloud metadata, localhost and private addresses. A registry on the same host name still works.
 - Wrong passwords sent at the same time from one address now count toward the 15-minute lock, instead of all being checked.
 - A disabled account is rejected before a backup code is used, so a locked account no longer spends a two-factor code.
 - Reversible secrets in the database are encrypted: the session key, GitHub token, registry passwords, notification secrets, SSO client secret, Home OS link, VAPID key, remote-server tokens and authenticator secrets. Password hashes, backup-code hashes and API tokens stay one-way.
-- The encryption key is a separate mount at `/app/secret`, outside the shared AppData folder. Add `- /DATA/appmanager-pro-secret:/app/secret` before updating. If that mount is missing, this version does not start and the update rolls back, so the database is left as it was.
-- Losing the key file loses those secrets. A configuration backup (`.ampbak`) is the only recovery. Changing the image tag back to the Python build by hand is not supported, and the channel button no longer offers that switch after encryption.
+- The encryption key is a separate mount at `/app/secret`, outside the shared AppData folder. Add `- /DATA/appmanager-pro-secret:/app/secret` before updating. If that mount is missing or is not separate, this version does not start and the update rolls back, so the database is left as it was.
+- Losing the key file loses the sealed secrets. Restore them from a configuration backup (`.ampbak`) at `/secret-recovery`. Changing the image tag back to the Python build by hand is not supported, and the channel button no longer offers that switch after encryption.
 - Restoring a configuration backup stops if the compressed data expands without a limit, and Docker Compose commands time out instead of waiting on a stuck container.
 - The database file is readable only by the app, and the page policy no longer allows connections or images from anywhere.
 - While one app updates in the background, other apps still open so you can read their changelog. Only starting another update is blocked until that one finishes.

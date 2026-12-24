@@ -20,6 +20,8 @@ const (
 	fileMagic  = "v1"
 	keyBytes   = 32
 	idBytes    = 8
+	gcmNonce   = 12
+	gcmTag     = 16
 )
 
 // SettingKeys là các khoá settings còn giá trị gốc (không phải hash).
@@ -85,8 +87,16 @@ func (b *Box) OpenUser(id, column, stored string) (string, error) {
 	return b.open("users", column, id, stored)
 }
 
-// IsSealed cho biết giá trị đã có tiền tố v1:.
-func IsSealed(stored string) bool { return strings.HasPrefix(stored, blobPrefix) }
+// IsSealed đúng khi giá trị đủ cấu trúc v1:<keyid 16 hex>:<base64(nonce‖ciphertext‖tag)>.
+// Tiền tố v1: một mình không đủ: token plaintext như v1:hello:world vẫn là bí mật chưa bọc.
+func IsSealed(stored string) bool {
+	_, raw, ok := splitSealed(stored)
+	if !ok {
+		return false
+	}
+	buf, err := base64.RawStdEncoding.DecodeString(raw)
+	return err == nil && len(buf) >= gcmNonce+gcmTag
+}
 
 // HasKey báo file khoá có keyid này không.
 func (b *Box) HasKey(id string) bool {
@@ -116,7 +126,7 @@ func (b *Box) seal(table, column, pk, plain string) (string, error) {
 }
 
 func (b *Box) open(table, column, pk, stored string) (string, error) {
-	id, raw, ok := splitBlob(stored)
+	id, raw, ok := splitSealed(stored)
 	if !ok {
 		return "", fmt.Errorf("bad sealed value")
 	}
@@ -163,9 +173,17 @@ func splitBlob(stored string) (id, raw string, ok bool) {
 	return rest[:i], rest[i+1:], true
 }
 
-// KeyID lấy keyid trong một giá trị đã bọc. Giá trị thường → "", false.
+func splitSealed(stored string) (id, raw string, ok bool) {
+	id, raw, ok = splitBlob(stored)
+	if !ok || len(id) != idBytes*2 || !onlyHex(id) {
+		return "", "", false
+	}
+	return id, raw, true
+}
+
+// KeyID lấy keyid trong một giá trị đã bọc đúng cấu trúc. Giá trị thường → "", false.
 func KeyID(stored string) (string, bool) {
-	id, _, ok := splitBlob(stored)
+	id, _, ok := splitSealed(stored)
 	return id, ok
 }
 
@@ -181,6 +199,9 @@ func newRing() (*Box, error) {
 	hid := hex.EncodeToString(id)
 	return &Box{ids: []string{hid}, keys: map[string][]byte{hid: key}}, nil
 }
+
+// NewBox tạo một vòng khoá trong bộ nhớ, chưa ghi ra file.
+func NewBox() (*Box, error) { return newRing() }
 
 func (b *Box) marshal() string {
 	var sb strings.Builder
@@ -228,5 +249,37 @@ func parseKeyFile(text string) (*Box, error) {
 
 func onlyHex(s string) bool {
 	_, err := hex.DecodeString(s)
-	return err == nil
+	return err == nil && len(s) == idBytes*2
+}
+
+// Locked là hộp không có khoá. Ô đã bọc mở ra lỗi, nên GetSetting trả mặc định
+// chứ không dùng chính ciphertext làm bí mật. Không ghi bí mật mới.
+type Locked struct{}
+
+func (Locked) SealSetting(key, plain string) (string, error) {
+	if SettingKeys[key] && plain != "" && !MarkerKeys[key] {
+		return "", ErrKeyUnavailable
+	}
+	return plain, nil
+}
+
+func (Locked) OpenSetting(key, stored string) (string, error) {
+	if SettingKeys[key] && IsSealed(stored) {
+		return "", ErrKeyUnavailable
+	}
+	return stored, nil
+}
+
+func (Locked) SealUser(id, column, plain string) (string, error) {
+	if UserCols[column] && plain != "" {
+		return "", ErrKeyUnavailable
+	}
+	return plain, nil
+}
+
+func (Locked) OpenUser(id, column, stored string) (string, error) {
+	if UserCols[column] && IsSealed(stored) {
+		return "", ErrKeyUnavailable
+	}
+	return stored, nil
 }

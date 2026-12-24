@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
@@ -75,6 +76,11 @@ type Server struct {
 	backup    *backup.Service
 	snap      *snapshot.Store
 	upd       *updater.Service
+	// recovery khác rỗng: khoá không dùng được. Chỉ /secret-recovery được khôi phục .ampbak.
+	recovery  string
+	life      context.Context
+	recoverMu sync.Mutex
+	startOnce sync.Once
 }
 
 // New dựng máy chủ HTTP.
@@ -154,6 +160,7 @@ func (s *Server) routes() {
 	// Trang + file tĩnh (pages.go, static.go)
 	m.HandleFunc("GET /{$}", s.dashboardPage)
 	m.HandleFunc("GET /login", s.loginPage)
+	m.HandleFunc("GET /secret-recovery", s.secretRecoveryPage)
 	m.HandleFunc("GET /sw.js", s.serviceWorker)
 	m.HandleFunc("GET /manifest.json", s.manifest)
 	m.Handle("GET /static/", s.static.handler("/static/", s.static.staticDir))
@@ -161,6 +168,7 @@ func (s *Server) routes() {
 	// Đăng nhập (auth_login.go)
 	m.HandleFunc("POST /api/auth/setup", s.apiSetup)
 	m.HandleFunc("POST /api/auth/login", s.apiLogin)
+	m.HandleFunc("POST /api/secret-recovery", s.apiSecretRecovery)
 	m.HandleFunc("POST /api/auth/logout", s.apiLogout)
 	m.HandleFunc("GET /api/auth/me", s.apiMe)
 	m.HandleFunc("GET /api/auth/security", s.apiSecurity)
@@ -239,6 +247,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.ws.ServeHTTP(hw, r)
 			return
 		}
+	}
+	if s.blockedWhileRecovering(hw, r) {
+		return
 	}
 	s.mux.ServeHTTP(hw, r)
 }

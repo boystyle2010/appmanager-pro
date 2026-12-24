@@ -172,6 +172,86 @@ func sealAll(ctx context.Context, conn *sql.Conn, box db.SecretBox) (bool, error
 	return changed, nil
 }
 
+// BlankUnreadable xoá các ô đã bọc mà khoá hiện tại không mở được.
+// Chỉ dùng sau khi chủ máy khôi phục .ampbak bằng một khoá mới: phần không có trong bản sao không cứu được.
+// Lần khởi động bình thường không gọi hàm này.
+func BlankUnreadable(d *db.DB) error {
+	if d == nil || d.Secrets == nil {
+		return fmt.Errorf("secret key is not loaded")
+	}
+	rows, err := d.Query("SELECT key, value FROM settings")
+	if err != nil {
+		return err
+	}
+	type pair struct{ k, v string }
+	var drop []pair
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			rows.Close()
+			return err
+		}
+		if SettingKeys[k] && IsSealed(v) {
+			if _, err := d.Secrets.OpenSetting(k, v); err != nil {
+				drop = append(drop, pair{k, v})
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, p := range drop {
+		if _, err := d.Exec("UPDATE settings SET value = '' WHERE key = ? AND value = ?", p.k, p.v); err != nil {
+			return err
+		}
+	}
+	urows, err := d.Query("SELECT id, totp_secret, totp_pending FROM users")
+	if err != nil {
+		return err
+	}
+	type user struct {
+		id              int64
+		secret, pending string
+	}
+	var users []user
+	for urows.Next() {
+		var u user
+		var secret, pending sql.NullString
+		if err := urows.Scan(&u.id, &secret, &pending); err != nil {
+			urows.Close()
+			return err
+		}
+		u.secret, u.pending = secret.String, pending.String
+		users = append(users, u)
+	}
+	if err := urows.Err(); err != nil {
+		urows.Close()
+		return err
+	}
+	urows.Close()
+	for _, u := range users {
+		pk := strconv.FormatInt(u.id, 10)
+		for _, col := range []string{"totp_secret", "totp_pending"} {
+			val := u.secret
+			if col == "totp_pending" {
+				val = u.pending
+			}
+			if !IsSealed(val) {
+				continue
+			}
+			if _, err := d.Secrets.OpenUser(pk, col, val); err == nil {
+				continue
+			}
+			if _, err := d.Exec("UPDATE users SET "+col+" = '' WHERE id = ? AND "+col+" = ?", u.id, val); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func marker(ctx context.Context, conn *sql.Conn, key string) (string, error) {
 	var v string
 	err := conn.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", key).Scan(&v)

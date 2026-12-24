@@ -15,18 +15,22 @@ import (
 
 const keyFileName = "key"
 
+// ErrKeyUnavailable: mount ổn nhưng không dùng được khoá (thiếu, rỗng, hoặc không khớp keyid).
+// Không tạo khoá mới. Tiến trình vẫn được nghe cổng để khôi phục .ampbak.
+var ErrKeyUnavailable = errors.New("secret key is unavailable")
+
 // Load đọc hoặc tạo file khoá. Không tạo khi mount không đạt, khi chưa đọc được mountinfo,
-// hoặc khi database đã có ciphertext. Thiếu khoá lúc đã bọc thì dừng, không sinh khoá mới.
-func Load(secretDir string, d *db.DB) (*Box, error) {
+// hoặc khi database đã có ciphertext. Thiếu khoá lúc đã bọc thì trả ErrKeyUnavailable, không sinh khoá mới.
+func Load(secretDir, appDataDir string, d *db.DB) (*Box, error) {
 	ms, err := readMountinfo()
 	if err != nil {
 		return nil, fmt.Errorf("cannot check the secret-key mount: %w", err)
 	}
-	return load(secretDir, d, ms)
+	return load(secretDir, appDataDir, d, ms)
 }
 
-func load(secretDir string, d *db.DB, ms []mount) (*Box, error) {
-	if err := mountOK(ms, secretDir, d.PathDir()); err != nil {
+func load(secretDir, appDataDir string, d *db.DB, ms []mount) (*Box, error) {
+	if err := mountOK(ms, secretDir, d.PathDir(), appDataDir); err != nil {
 		return nil, needMount(secretDir, err)
 	}
 	path := filepath.Join(secretDir, keyFileName)
@@ -36,14 +40,21 @@ func load(secretDir string, d *db.DB, ms []mount) (*Box, error) {
 	}
 	b, err := openOrCreate(path, len(ids) == 0)
 	if err != nil {
+		if len(ids) > 0 {
+			return nil, unavailable(err)
+		}
 		return nil, err
 	}
 	for id := range ids {
 		if !b.HasKey(id) {
-			return nil, fmt.Errorf("the secret key does not match this database (missing key %s); refusing to create a new key. Put the original key file back, or restore a configuration backup (.ampbak)", id)
+			return nil, fmt.Errorf("%w: the secret key does not match this database (missing key %s); refusing to create a new key. Put the original key file back, or restore a configuration backup (.ampbak)", ErrKeyUnavailable, id)
 		}
 	}
 	return b, nil
+}
+
+func unavailable(err error) error {
+	return fmt.Errorf("%w: %v. Put the original key file back, or restore a configuration backup (.ampbak)", ErrKeyUnavailable, err)
 }
 
 func needMount(secretDir string, cause error) error {
@@ -135,15 +146,18 @@ func sealedIDs(d *db.DB) (map[string]bool, error) {
 		ids[id] = true
 		return nil
 	}
-	rows, err := d.Query("SELECT value FROM settings")
+	rows, err := d.Query("SELECT key, value FROM settings")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
 			return nil, err
+		}
+		if !SettingKeys[k] || MarkerKeys[k] {
+			continue
 		}
 		if err := add(v); err != nil {
 			return nil, err
@@ -170,4 +184,27 @@ func sealedIDs(d *db.DB) (map[string]bool, error) {
 		}
 	}
 	return ids, rows2.Err()
+}
+
+// KeyForRestore lấy khoá để bọc lại một bản .ampbak. File chưa có thì tạo.
+// File có nhưng không đọc được thì không xoá và không tạo đè. created = true chỉ khi chính lần này tạo file.
+func KeyForRestore(secretDir string) (b *Box, created bool, err error) {
+	path := filepath.Join(secretDir, keyFileName)
+	b, err = readKey(path)
+	if err == nil {
+		return b, false, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, false, fmt.Errorf("the key file is present but cannot be used (%v). Move it aside to restore onto a new key", err)
+	}
+	b, err = openOrCreate(path, true)
+	if err != nil {
+		return nil, false, err
+	}
+	return b, true, nil
+}
+
+// DiscardKey xoá file khoá vừa tạo khi khôi phục thất bại trước lúc commit.
+func DiscardKey(secretDir string) {
+	_ = os.Remove(filepath.Join(secretDir, keyFileName))
 }
