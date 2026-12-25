@@ -255,7 +255,10 @@
                   <circle cx="88" cy="18" r="3.2" class="upd-orb-sat"></circle>
                 </g>
                 <g class="upd-orb-in">
-                  <circle cx="88" cy="88" r="50" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="40 274" class="upd-orb-arc"></circle>
+                  <linearGradient id="updArcFade" gradientUnits="userSpaceOnUse" x1="138" y1="88" x2="92.36" y2="137.81" class="upd-orb-arc">
+                    <stop offset="0"></stop><stop offset=".4" stop-opacity=".5"></stop><stop offset="1" stop-opacity="0"></stop>
+                  </linearGradient>
+                  <path d="M138 88A50 50 0 0 1 92.36 137.81" fill="none" stroke="url(#updArcFade)" stroke-width="1.8" stroke-linecap="round"></path>
                 </g>
               </svg>
               <!-- đĩa tròn ở giữa (cùng hình với vòng tiến trình); icon giữ nguyên hình của nó, không bị cắt -->

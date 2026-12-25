@@ -699,10 +699,11 @@ html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webki
 .upd-orb-out { animation: upd-spin 6s linear infinite; }
 .upd-orb-in { animation: upd-spin 2.2s linear infinite reverse; }
 .upd-orb-path { stroke: rgba(125, 211, 252, .35); }
-.upd-orb-arc { stroke: rgba(125, 211, 252, .5); }
+/* cung trong: đầu rõ, đuôi mờ dần về trong suốt (gradient trong SVG, xoay cùng cung) */
+.upd-orb-arc stop { stop-color: rgb(125, 211, 252); }
 .upd-orb-sat { fill: #7dd3fc; filter: drop-shadow(0 0 4px #38bdf8); }
 html.light .upd-orb-path { stroke: rgba(2, 132, 199, .35); }
-html.light .upd-orb-arc { stroke: rgba(2, 132, 199, .5); }
+html.light .upd-orb-arc stop { stop-color: rgb(2, 132, 199); }
 html.light .upd-orb-sat { fill: #0ea5e9; filter: drop-shadow(0 0 3px rgba(14, 165, 233, .7)); }
 @keyframes upd-pulse { 0%, 100% { transform: scale(.9); opacity: .5; } 50% { transform: scale(1.12); opacity: 1; } }
 .upd-glow { animation: upd-pulse 2.4s ease-in-out infinite; }
@@ -740,10 +741,10 @@ html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
 .rst-spin { animation: upd-spin 1s linear infinite reverse; }
 .rst-orb-path { stroke: rgba(251, 191, 36, .4); }
 .rst-orb-sat { fill: #fbbf24; filter: drop-shadow(0 0 4px #f59e0b); }
-.rst-sweep-arc { stroke: rgba(251, 191, 36, .8); }
+.rst-sweep-arc stop { stop-color: rgb(251, 191, 36); }
 html.light .rst-orb-path { stroke: rgba(180, 83, 9, .35); }
 html.light .rst-orb-sat { fill: #d97706; filter: drop-shadow(0 0 3px rgba(217, 119, 6, .7)); }
-html.light .rst-sweep-arc { stroke: rgba(180, 83, 9, .7); }
+html.light .rst-sweep-arc stop { stop-color: rgb(180, 83, 9); }
 /* Đuôi sao chổi: 3 chấm nhỏ dần, mờ dần theo sau vệ tinh, cả đuôi giãn ra / thu lại nhẹ.
    --dir = phía sau vệ tinh (cập nhật xoay thuận: -1, khôi phục xoay ngược: 1). Chỉ chấm đầu có quầng sáng. */
 @keyframes orb-tail { from { transform: rotate(calc(var(--near) * var(--dir))); } to { transform: rotate(calc(var(--far) * var(--dir))); } }

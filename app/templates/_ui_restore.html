@@ -37,7 +37,10 @@
               <circle cx="88" cy="18" r="3.2" class="rst-orb-sat"></circle>
             </g>
             <g class="rst-sweep">
-              <circle cx="88" cy="88" r="50" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="54 260" class="rst-sweep-arc"></circle>
+              <linearGradient id="rstArcFade" gradientUnits="userSpaceOnUse" x1="138" y1="88" x2="79.32" y2="137.24" class="rst-sweep-arc">
+                <stop offset="0"></stop><stop offset=".4" stop-opacity=".5"></stop><stop offset="1" stop-opacity="0"></stop>
+              </linearGradient>
+              <path d="M138 88A50 50 0 0 1 79.32 137.24" fill="none" stroke="url(#rstArcFade)" stroke-width="2.6" stroke-linecap="round"></path>
             </g>
           </svg>
           <div class="absolute inset-[24px] rounded-full upd-disc flex items-center justify-center">
