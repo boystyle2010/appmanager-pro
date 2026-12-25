@@ -740,9 +740,19 @@ html.light .upd-bar-track { background: rgba(15, 23, 42, .08); }
 .rst-spin { animation: upd-spin 1s linear infinite reverse; }
 .rst-orb-path { stroke: rgba(251, 191, 36, .4); }
 .rst-orb-sat { fill: #fbbf24; filter: drop-shadow(0 0 4px #f59e0b); }
-.rst-orb-trail { opacity: .45; }
 .rst-sweep-arc { stroke: rgba(251, 191, 36, .8); }
 html.light .rst-orb-path { stroke: rgba(180, 83, 9, .35); }
 html.light .rst-orb-sat { fill: #d97706; filter: drop-shadow(0 0 3px rgba(217, 119, 6, .7)); }
 html.light .rst-sweep-arc { stroke: rgba(180, 83, 9, .7); }
+/* Đuôi sao chổi: 3 chấm nhỏ dần, mờ dần theo sau vệ tinh, cả đuôi giãn ra / thu lại nhẹ.
+   --dir = phía sau vệ tinh (cập nhật xoay thuận: -1, khôi phục xoay ngược: 1). Chỉ chấm đầu có quầng sáng. */
+@keyframes orb-tail { from { transform: rotate(calc(var(--near) * var(--dir))); } to { transform: rotate(calc(var(--far) * var(--dir))); } }
+.orb-tail { --dir: -1; transform-origin: 88px 88px; transform-box: view-box;
+  transform: rotate(calc(var(--near) * var(--dir))); animation: orb-tail 1.5s ease-in-out infinite alternate; }
+.rst-orb-out .orb-tail { --dir: 1; }
+.orb-tail, html.light .orb-tail { filter: none; }
+.orb-tail-1 { --near: 6.5deg; --far: 8.5deg; opacity: .8; }
+.orb-tail-2 { --near: 12deg; --far: 16deg; opacity: .62; }
+.orb-tail-3 { --near: 16.5deg; --far: 22.5deg; opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .orb-tail { animation: none; } }
 .rst-glow { animation: upd-pulse 2.8s ease-in-out infinite; }
