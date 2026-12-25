@@ -2,7 +2,7 @@
 pkill -f "port 879[23]" ; sleep 1
 for x in 8793:srv_ui_main 8792:srv_ui_rem; do port=${x%%:*}; d=$S/${x#*:}; rm -rf $d && mkdir -p $d
   if [ "${AMP_IMPL:-python}" = "go" ]; then
-    (APP_DATA_DIR=$d AMP_WEB_DIR="${AMP_WEB_DIR:-$PWD/app}" nohup "$AMP_GO" -listen "127.0.0.1:$port" > $d.log 2>&1 &)
+    (APP_DATA_DIR=$d AMP_WEB_DIR="${AMP_WEB_DIR:-$PWD/app}" nohup python3 "$(dirname "$0")/go_server.py" "$AMP_GO" -listen "127.0.0.1:$port" > $d.log 2>&1 &)
   else
     (APP_DATA_DIR=$d nohup python -m uvicorn app.main:app --port $port > $d.log 2>&1 &)
   fi

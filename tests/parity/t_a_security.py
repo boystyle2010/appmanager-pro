@@ -3,10 +3,14 @@
 import base64
 import hashlib
 import hmac
+import os
 import re
 import struct
+import subprocess
+import tempfile
 import time
 
+import lib
 from lib import Server, check, summary
 
 PW = "Test-Passw0rd!x"
@@ -101,6 +105,19 @@ check("A-2fa-01f", "enable with the right code (spaces allowed) → ok + 8 backu
       r.status_code == 200 and js.get("ok") is True and len(codes) == 8 and all(re.fullmatch(r"[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}", x) for x in codes) and len(set(codes)) == 8, r.text)
 row = srv.sql("SELECT totp_secret, totp_enabled, totp_pending, totp_last_step >= ? FROM users WHERE username='view'", (step - 1,))[0]
 check("A-2fa-01g", "enabled: secret moved, pending cleared, used step remembered", row == (secret, 1, "", 1), str(row))
+if srv.impl == "go":
+    raw = srv.sql_raw("SELECT totp_secret FROM users WHERE username='view'") + srv.sql_raw("SELECT value FROM settings WHERE key='session_secret'")
+    check("A-seal-01", "2FA secret and session key are encrypted on disk", len(raw) == 2 and all(lib.go_server.is_sealed(v) for (v,) in raw), str(len(raw)))
+    with tempfile.TemporaryDirectory(prefix="amp-nomount-") as tmp:
+        os.makedirs(f"{tmp}/data"); os.makedirs(f"{tmp}/secret")
+        try:
+            p = subprocess.run([lib.GO, "-listen", "127.0.0.1:0"], capture_output=True, text=True, timeout=15,
+                               env={**os.environ, "APP_DATA_DIR": f"{tmp}/data", "APP_SECRET_DIR": f"{tmp}/secret"})
+            out = p.stdout + p.stderr
+            check("A-seal-02", "a key folder that is not its own mount → refuses to start, creates no key",
+                  p.returncode != 0 and "is not its own mount" in out and not os.listdir(f"{tmp}/secret"), out[-300:])
+        except subprocess.TimeoutExpired:
+            check("A-seal-02", "a key folder that is not its own mount → refuses to start, creates no key", False, "it started")
 stored = srv.sql("SELECT backup_codes FROM users WHERE username='view'")[0][0]
 check("A-2fa-01h", "backup codes stored as SHA-256 in Python JSON list format",
       stored == "[" + ", ".join('"%s"' % hashlib.sha256(x.replace("-", "").encode()).hexdigest() for x in codes) + "]", stored[:120])

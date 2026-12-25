@@ -18,5 +18,5 @@ for _ in $(seq 30); do curl -fs localhost:8092/health >/dev/null 2>&1 && break; 
 APPTOK=$(curl -s -u admin:adminpw -X POST localhost:8092/application -H 'Content-Type: application/json' -d '{"name":"amp"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
 CLITOK=$(curl -s -u admin:adminpw -X POST localhost:8092/client -H 'Content-Type: application/json' -d '{"name":"reader"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
 echo "$APPTOK $CLITOK" > "$S/gotify.tok"
-cp tests/docker/* "$S/"
+find tests/docker -maxdepth 1 -type f -exec cp {} "$S/" \;   # chỉ file (bỏ __pycache__)
 echo "ready"

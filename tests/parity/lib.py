@@ -17,6 +17,9 @@ from pathlib import Path
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docker"))
+import go_server  # noqa: E402
+
 URL = os.environ.get("AMP_URL", "http://127.0.0.1:8000").rstrip("/")
 IMPL = os.environ.get("AMP_IMPL", "python")
 DATA = os.environ.get("AMP_DATA", "")
@@ -59,7 +62,7 @@ class Server:
         else:
             if not GO:
                 raise SystemExit("AMP_GO not set")
-            cmd = [GO, "-listen", f"127.0.0.1:{self.port}"]
+            cmd = [sys.executable, go_server.__file__, GO, "-listen", f"127.0.0.1:{self.port}"]
             e["AMP_WEB_DIR"] = str(ROOT / "app")
         self.log = open(f"{self.data}.log", "ab")
         self.p = subprocess.Popen(cmd, cwd=ROOT, env=e, stdout=self.log, stderr=self.log)
@@ -90,7 +93,14 @@ class Server:
         return httpx.Client(base_url=self.url, timeout=30, follow_redirects=False, headers=h, **kw)
 
     def sql(self, query: str, args=()) -> list:
-        """Đọc / sửa thẳng appmanager.db (chỉ dùng để dựng tình huống test, như khi người dùng sửa tay)."""
+        """Đọc / sửa thẳng appmanager.db (chỉ dùng để dựng tình huống test, như khi người dùng sửa tay).
+        Ô bí mật bản Go đã mã hoá được mở bằng file khoá của máy chủ test; muốn xem đúng thứ nằm trên đĩa → `sql_raw`."""
+        rows = self.sql_raw(query, args)
+        if self.impl == "python":
+            return rows
+        return [tuple(go_server.unseal(self.data, v) for v in row) for row in rows]
+
+    def sql_raw(self, query: str, args=()) -> list:
         c = sqlite3.connect(f"{self.data}/appmanager.db", timeout=15)
         try:
             rows = c.execute(query, args).fetchall()
@@ -101,6 +111,7 @@ class Server:
 
     def destroy(self):
         self.stop()
+        go_server.unmount_secret(self.data)
         shutil.rmtree(self.data, ignore_errors=True)
 
 

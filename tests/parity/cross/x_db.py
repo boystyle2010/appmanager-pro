@@ -38,7 +38,7 @@ class Server:
         if impl == "python":
             cmd = [PY, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(self.port)]
         else:
-            cmd = [GO, "-listen", f"127.0.0.1:{self.port}"]
+            cmd = [sys.executable, lib.go_server.__file__, GO, "-listen", f"127.0.0.1:{self.port}"]
             e["AMP_WEB_DIR"] = str(ROOT / "app")
         self.p = subprocess.Popen(cmd, cwd=ROOT, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.url = f"http://127.0.0.1:{self.port}"

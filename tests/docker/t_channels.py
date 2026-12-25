@@ -1,8 +1,8 @@
 """Kênh phát hành (beta / dev): dữ liệu thật của Docker Hub (nicolargo/glances) + giữ kênh đã biết khi registry lỗi
 tạm thời (vd giới hạn lượt gọi ngay sau khi cập nhật) thay vì xoá mất. Container thật bb-latest (busybox:latest)."""
-import asyncio, json, subprocess, sys
+import asyncio, json, subprocess, sys, time
 sys.path.insert(0, ".")
-from app.core.database import init_db, get_update_cache_item
+from app.core.database import init_db, get_update_cache_item, set_setting
 init_db()
 import httpx
 from app.core import net, registry_checker as rc
@@ -16,12 +16,24 @@ async def detect(tag, client=None):
     async with (client or net.client()) as c:
         return await rc._detect_channels(c, "registry-1.docker.io", "nicolargo/glances", tag, {}, "")
 
+def detect_real(tag):
+    """Docker Hub thật đôi khi từ chối tạm thời máy GitHub Actions (IP dùng chung) → đợi rồi thử lại, tối đa 4 lần."""
+    for left in (3, 2, 1, 0):
+        try:
+            return asyncio.run(detect(tag))
+        except rc.ChannelLookupFailed:
+            if not left:
+                raise
+            print("Docker Hub lookup failed, retrying in 20 s", flush=True)
+            time.sleep(20)
+            net._state.clear(); set_setting("net_blocks", "{}"); net.clear_cache()
+
 # C1 dữ liệu thật: glances:latest có kênh dev (đẩy sau bản ổn định); latest-full không có dev-full
-ch = asyncio.run(detect("latest"))
+ch = detect_real("latest")
 check("C1 real Docker Hub: glances:latest offers the dev channel", any(c["tag"] == "dev" and c["kind"] == "pre" for c in ch), ch)
 check("C1 real Docker Hub: glances:latest also offers the latest-full variant",
       any(c["tag"] == "latest-full" and c.get("variant") and c["label"] == "latest-full" for c in ch), ch)
-ch2 = asyncio.run(detect("latest-full"))
+ch2 = detect_real("latest-full")
 check("C1 real Docker Hub: glances:latest-full offers plain latest but no dev (no dev-full)",
       [c["tag"] for c in ch2] == ["latest-full", "latest"] and not any(c["kind"] == "pre" for c in ch2), ch2)
 

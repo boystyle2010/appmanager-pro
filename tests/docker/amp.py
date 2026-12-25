@@ -17,7 +17,7 @@ def argv(port, ssl_key=None, ssl_cert=None):
         if not go:
             raise SystemExit("AMP_IMPL=go nhưng chưa có AMP_GO (đường dẫn binary amp)")
         os.environ.setdefault("AMP_WEB_DIR", str(ROOT / "app"))
-        cmd = [go, "-listen", f"127.0.0.1:{port}"]
+        cmd = [sys.executable, str(Path(__file__).resolve().parent / "go_server.py"), go, "-listen", f"127.0.0.1:{port}"]
         if ssl_key or ssl_cert:
             if not (ssl_key and ssl_cert):
                 raise SystemExit("TLS cần cả chứng chỉ và khoá")
