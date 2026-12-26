@@ -23,6 +23,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/logs"
 	"github.com/boystyle2010/appmanager-pro/go/internal/netx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/redact"
 )
 
 const (
@@ -429,7 +430,7 @@ func sendOne(ctx context.Context, s *Store, cl *netx.Client, sub jsonx.Ordered, 
 	if err != nil {
 		var rl *netx.RateLimited
 		if !errors.As(err, &rl) {
-			s.mark(id, false, "connection: "+cut(err.Error(), 150), false)
+			s.mark(id, false, "connection: "+cut(redact.Text(err.Error(), sub.Str("endpoint")), 150), false)
 			return false, name + ": cannot reach the push service"
 		}
 		return false, err.Error()
@@ -442,7 +443,7 @@ func sendOne(ctx context.Context, s *Store, cl *netx.Client, sub jsonx.Ordered, 
 		s.mark(id, false, "", true)
 		return false, name + ": subscription expired — removed (turn notifications on again on that device)"
 	}
-	detail := strings.TrimFunc(cut(logs.DecodeReplace(r.Body), 150), isSpace)
+	detail := strings.TrimFunc(cut(redact.Text(cut(logs.DecodeReplace(r.Body), 4000), sub.Str("endpoint"), sub.Str("auth")), 150), isSpace)
 	code := fmt.Sprint(r.Status)
 	s.mark(id, false, "HTTP "+code+" "+detail, false)
 	return false, strings.TrimFunc(name+": push service answered HTTP "+code+" "+detail, isSpace)

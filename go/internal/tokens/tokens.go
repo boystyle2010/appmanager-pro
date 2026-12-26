@@ -45,6 +45,12 @@ var never = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/homeos-link(/|$)`),
 }
 
+// fullOnly = _FULL_ONLY: chỉ quyền "full" (kể cả GET) — kênh thông báo và nhật ký.
+var fullOnly = []*regexp.Regexp{
+	regexp.MustCompile(`^/api/notify(/|$)`),
+	regexp.MustCompile(`^/api/audit(/|$)`),
+}
+
 var updatePOST = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/updates/check$`),
 	regexp.MustCompile(`^/api/apps/[^/]+/check$`),
@@ -68,6 +74,9 @@ func anyMatch(rs []*regexp.Regexp, s string) bool {
 // ScopeAllows = scope_allows().
 func ScopeAllows(scope, method, path string) bool {
 	if anyMatch(never, path) {
+		return false
+	}
+	if scope != "full" && anyMatch(fullOnly, path) {
 		return false
 	}
 	method = strings.ToUpper(method)

@@ -29,9 +29,9 @@ for first, second in (("python", "go"), ("go", "python")):
     b = Server(second, data=a.data)
     cb = b.client(); cb.cookies.set("amp_session", cookie)
     check("X-tok-01", f"/api/tokens identical byte for byte ({first} → {second})", cb.get("/api/tokens").text == list_a, list_a[:200])
-    r = b.client(headers={"Authorization": f"Bearer {t1}", "X-Forwarded-For": "10.1.2.3"}).get("/api/audit?limit=1")
+    r = b.client(headers={"Authorization": f"Bearer {t1}", "X-Forwarded-For": "10.1.2.3"}).get("/api/system/history?limit=1")
     check("X-tok-02", f"token made by {first} works on {second} (IP list kept)", r.status_code == 200, r.text)
-    r = b.client(headers={"Authorization": f"Bearer {t1}", "X-Forwarded-For": "192.168.9.9"}).get("/api/audit?limit=1")
+    r = b.client(headers={"Authorization": f"Bearer {t1}", "X-Forwarded-For": "192.168.9.9"}).get("/api/system/history?limit=1")
     check("X-tok-03", f"IP limit made by {first} enforced by {second}", r.status_code == 403, r.text)
     after = json.loads(b.sql("SELECT value FROM settings WHERE key='api_tokens'")[0][0])
     before = json.loads(list_a)["tokens"]

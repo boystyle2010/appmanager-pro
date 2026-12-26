@@ -11,6 +11,7 @@ Bark (iPhone), Pushover, Pushbullet, Email (SMTP), Apprise (cổng tới hơn 10
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -24,6 +25,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from app.core.database import get_setting, set_setting
+from app.core.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +36,11 @@ EVENTS = ("update_available", "update_success", "update_failed", "self_update", 
 CRITICAL = {"update_failed", "app_unhealthy", "server_offline", "disk_low", "security"}
 # Sự kiện có từ bản đầu (0.16). Sự kiện thêm sau được tự bật cho kênh đã có (xem channels()).
 _BASE_EVENTS = ("update_available", "update_success", "update_failed", "self_update", "app_unhealthy", "disk_low", "security")
-SECRET_FIELDS = {"telegram": ("bot_token",), "discord": ("webhook_url",), "ntfy": ("token",), "gotify": ("app_token",),
-                 "webhook": ("secret", "enc_key"), "slack": ("webhook_url",), "teams": ("webhook_url",), "googlechat": ("webhook_url",),
-                 "mattermost": ("webhook_url",), "matrix": ("access_token",), "signal": (), "bark": ("device_key", "enc_key", "enc_iv"),
+SECRET_FIELDS = {"telegram": ("bot_token",), "discord": ("webhook_url",), "ntfy": ("token", "topic"), "gotify": ("app_token",),
+                 "webhook": ("url", "secret", "enc_key"), "slack": ("webhook_url",), "teams": ("webhook_url",), "googlechat": ("webhook_url",),
+                 "mattermost": ("webhook_url",), "matrix": ("access_token",), "signal": ("number", "recipients"), "bark": ("device_key", "enc_key", "enc_iv"),
                  "pushover": ("app_token", "user_key"), "pushbullet": ("access_token",), "email": ("password",),
-                 "apprise": ("urls",), "webpush": ()}
+                 "apprise": ("urls", "key"), "webpush": ()}
 REQUIRED = {"telegram": ("bot_token", "chat_id"), "discord": ("webhook_url",), "ntfy": ("topic",),
             "gotify": ("server", "app_token"), "webhook": ("url",), "slack": ("webhook_url",), "teams": ("webhook_url",),
             "googlechat": ("webhook_url",), "mattermost": ("webhook_url",), "matrix": ("server", "access_token", "room_id"),
@@ -151,8 +153,21 @@ def masked_channels() -> list[dict[str, Any]]:
             if cfg.get(f):
                 cfg[f] = ""
                 cfg[f"has_{f}"] = True
-        out.append({**c, "config": cfg})
+        row = {**c, "config": cfg}
+        if (c.get("last") or {}).get("detail"):  # dòng lưu từ bản cũ có thể còn bí mật
+            row["last"] = {**c["last"], "detail": _safe(c, c["last"]["detail"])}
+        out.append(row)
     return out
+
+
+def _safe(ch: dict[str, Any], text: Any, limit: int = 200) -> str:
+    """Câu lỗi đã bỏ URL + mọi bí mật của kênh. Lọc TRƯỚC rồi mới cắt (cắt trước sẽ để lại nửa Token)."""
+    cfg = ch.get("config") or {}
+    vals = [str(cfg.get(f) or "") for f in SECRET_FIELDS.get(ch.get("type", ""), ())]
+    if ch.get("type") == "email" and cfg.get("password"):  # máy chủ SMTP có thể lặp lại lệnh AUTH
+        user, pw = str(cfg.get("username") or ""), str(cfg["password"])
+        vals += [base64.b64encode(x.encode()).decode() for x in (pw, f"\0{user}\0{pw}")]
+    return redact(str(text), vals)[:limit]
 
 
 def upsert_channel(data: dict[str, Any]) -> dict[str, Any]:
@@ -164,8 +179,11 @@ def upsert_channel(data: dict[str, Any]) -> dict[str, Any]:
     old = next((c for c in items if c["id"] == cid), None)
     cfg = {k: str(v).strip() for k, v in (data.get("config") or {}).items() if not k.startswith("has_") and v is not None}
     if old and old["type"] == ctype:  # ô bí mật để trống khi sửa = giữ giá trị cũ
+        # Apprise dùng Key HOẶC danh sách URL: nhập cái mới thì bỏ cái cũ (Key cũ còn lại sẽ thắng URL vừa nhập)
+        other = {"urls": "key", "key": "urls"} if ctype == "apprise" else {}
+        given = {f for f in SECRET_FIELDS.get(ctype, ()) if cfg.get(f)}
         for f in SECRET_FIELDS.get(ctype, ()):
-            if not cfg.get(f):
+            if not cfg.get(f) and other.get(f) not in given:
                 cfg[f] = (old.get("config") or {}).get(f, "")
     missing = [f for f in REQUIRED[ctype] if not cfg.get(f)]
     if missing:
@@ -359,7 +377,7 @@ async def _send(ch: dict[str, Any], title: str, body: str, event: str, data: dic
         try:
             return await asyncio.to_thread(_send_email, cfg, title, body)
         except Exception as exc:
-            return False, f"SMTP: {str(exc)[:180]}"
+            return False, f"SMTP: {_safe(ch, exc, 180)}"
     crit = event in CRITICAL
     if t == "webpush":  # 0.25: đẩy tới mọi thiết bị đã bật (trình duyệt / app thêm vào màn hình chính)
         from app.core import webpush
@@ -411,7 +429,6 @@ async def _send(ch: dict[str, Any], title: str, body: str, event: str, data: dic
             server = (cfg.get("server") or "https://api.day.app").rstrip("/")
             level = "timeSensitive" if crit else "active"
             if enc:  # app Bark tự giải mã (AES-CBC, PKCS7) bằng Khoá + IV đã nhập trong app
-                import base64
 
                 from app.core import aes
                 plain = json.dumps({"title": title, "body": body or title, "group": "AppManager Pro", "level": level,
@@ -441,7 +458,6 @@ async def _send(ch: dict[str, Any], title: str, body: str, event: str, data: dic
         else:  # webhook
             payload = {"event": event, "title": title, "message": body, "data": data, "time": int(time.time()), "source": "appmanager-pro"}
             if enc:  # AES-256-GCM, khoá = SHA-256(chuỗi khoá); body = nonce(12) + bản mã + tag(16), base64
-                import base64
 
                 from app.core import aes
                 nonce = secrets.token_bytes(12)
@@ -454,7 +470,7 @@ async def _send(ch: dict[str, Any], title: str, body: str, event: str, data: dic
                 headers["X-AppManager-Signature"] = "sha256=" + hmac.new(cfg["secret"].encode(), raw, hashlib.sha256).hexdigest()
             r = await c.post(cfg["url"], content=raw, headers=headers)
     ok = 200 <= r.status_code < 300
-    return ok, f"HTTP {r.status_code}" + ("" if ok else f": {r.text[:150]}")
+    return ok, f"HTTP {r.status_code}" + ("" if ok else f": {_safe(ch, r.text[:4000], 150)}")
 
 
 def _run_send(ch: dict[str, Any], title: str, body: str, event: str, data: dict[str, Any]) -> tuple[bool, str]:
@@ -469,7 +485,7 @@ def _run_send(ch: dict[str, Any], title: str, body: str, event: str, data: dict[
         try:
             box["r"] = asyncio.run(_send(ch, title, body, event, data))
         except Exception as exc:
-            box["r"] = (False, str(exc)[:200])
+            box["r"] = (False, _safe(ch, exc))
 
     t = threading.Thread(target=run, daemon=True)
     t.start()
@@ -483,7 +499,7 @@ def _deliver(ch: dict[str, Any], title: str, body: str, event: str, data: dict[s
         try:
             last = _run_send(ch, title, body, event, data)
         except Exception as exc:
-            last = (False, str(exc)[:200])
+            last = (False, _safe(ch, exc))
         if last[0] or (last[1].startswith("HTTP 4") and not last[1].startswith("HTTP 429")):
             break  # thành công, hoặc lỗi cấu hình (4xx): thử lại vô ích
         time.sleep(2 * (attempt + 1))

@@ -39,6 +39,11 @@ _NEVER = (
     re.compile(r"^/api/config(/|$)"),    # 0.24: sao lưu / khôi phục cấu hình (mọi bí mật) -> chỉ Quản trị đăng nhập trên web
     re.compile(r"^/api/homeos-link(/|$)"),  # 0.29: mã liên kết Home OS -> chỉ Quản trị đăng nhập trên web
 )
+# Chỉ quyền "full" (kể cả GET): kênh thông báo và nhật ký chứa địa chỉ / tên người / lỗi gửi, không phải dữ liệu "xem app".
+_FULL_ONLY = (
+    re.compile(r"^/api/notify(/|$)"),
+    re.compile(r"^/api/audit(/|$)"),
+)
 # Quyền "update": ngoài đọc, được kiểm tra bản mới, cập nhật app (qua job), cập nhật tất cả, start/stop/restart,
 # khôi phục bản sao lưu cấu hình app.
 _UPDATE_POST = (
@@ -159,6 +164,8 @@ def bearer(headers) -> str:
 
 def scope_allows(scope: str, method: str, path: str) -> bool:
     if any(r.match(path) for r in _NEVER):
+        return False
+    if scope != "full" and any(r.match(path) for r in _FULL_ONLY):
         return False
     method = method.upper()
     if method in ("GET", "HEAD"):

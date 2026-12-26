@@ -26,7 +26,7 @@ import (
 func SendEmail(cfg jsonx.Ordered, title, body string) (ok bool, detail string) {
 	ok, detail, err := sendEmail(cfg, title, body)
 	if err != nil {
-		return false, "SMTP: " + cut(err.Error(), 180)
+		return false, "SMTP: " + err.Error() // send() lọc bí mật rồi mới cắt 180
 	}
 	return ok, detail
 }

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -283,7 +284,11 @@ func (n *Notifier) send(ctx context.Context, ch jsonx.Ordered, title, body, even
 			if n.Email == nil {
 				return false, "SMTP: e-mail is not available in this build yet"
 			}
-			return n.Email(sp.cfg, sp.title, sp.body)
+			ok, detail := n.Email(sp.cfg, sp.title, sp.body)
+			if rest, found := strings.CutPrefix(detail, "SMTP: "); found && !ok {
+				detail = "SMTP: " + safeText(ch, rest, 180)
+			}
+			return ok, detail
 		default:
 			if n.WebPush == nil {
 				return false, "Web Push is not available in this build yet"
@@ -298,16 +303,16 @@ func (n *Notifier) send(ctx context.Context, ch jsonx.Ordered, title, body, even
 		h.Add(p[0], p[1])
 	}
 	if _, err := url.Parse(req.URL); err != nil {
-		return false, cut(err.Error(), 200)
+		return false, safeText(ch, err.Error(), 200)
 	}
 	resp, err := cl.Do(ctx, &netx.Request{Method: req.Method, URL: req.URL, Header: h, Body: req.Body})
 	if err != nil {
-		return false, cut(err.Error(), 200)
+		return false, safeText(ch, err.Error(), 200)
 	}
 	ok := resp.Status >= 200 && resp.Status < 300
 	detail := "HTTP " + itoa(int64(resp.Status))
 	if !ok {
-		detail += ": " + cut(logs.DecodeReplace(resp.Body), 150)
+		detail += ": " + safeText(ch, cut(logs.DecodeReplace(resp.Body), 4000), 150)
 	}
 	return ok, detail
 }
@@ -330,7 +335,7 @@ func (n *Notifier) deliver(ch jsonx.Ordered, title, body, event string, data jso
 func (n *Notifier) sendSafe(ch jsonx.Ordered, title, body, event string, data jsonx.Ordered) (ok bool, detail string) {
 	defer func() {
 		if r := recover(); r != nil {
-			ok, detail = false, cut(pyStr(r), 200)
+			ok, detail = false, safeText(ch, fmt.Sprint(r), 200)
 		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
