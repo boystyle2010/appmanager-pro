@@ -106,9 +106,14 @@ r = adm.post("/api/tokens", json={"scope": "read"})
 check("R-tok-01n", "missing name → 422", r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", "name"], r.text)
 
 # ---- dùng Token ----
-r = bearer(srv, plain).get("/api/audit?limit=5")
-check("R-tok-02a", "read token: GET /api/audit → 200", r.status_code == 200 and "items" in r.json(), r.text)
-r = bearer(srv, plain, scheme="bearer").get("/api/audit?limit=1")
+r = bearer(srv, plain).get("/api/system/history?limit=5")
+check("R-tok-02a", "read token: GET /api/system/history → 200", r.status_code == 200, r.text)
+for tok, scope, code in ((plain, "read", 403), (upd, "update", 403), (full, "full", 200)):
+    for path in ("/api/audit", "/api/notify", "/api/notify/webpush"):
+        r = bearer(srv, tok, ip="10.9.3.4").get(path)
+        check("R-tok-02d", f"{scope} token: GET {path} → {code} (full access only)", r.status_code == code
+              and (code == 200 or r.json() == {"detail": f"This API token ({scope}) is not allowed to GET {path}"}), r.text)
+r = bearer(srv, plain, scheme="bearer").get("/api/system/history?limit=1")
 check("R-tok-02b", "scheme is case-insensitive", r.status_code == 200, r.text)
 time.sleep(0.05)
 t = next(x for x in adm.get("/api/tokens").json()["tokens"] if x["name"] == "Home Assistant")
@@ -127,11 +132,11 @@ r = bearer(srv, "garbage").get("/api/tokens")
 check("R-tok-03c", "any Bearer header on session-only route → 403 before token check", r.status_code == 403, r.text)
 check("R-tok-03d", "token could not create a token", len(stored(srv)) == 6, str(len(stored(srv))))
 
-r = bearer(srv, upd, ip="10.9.3.4").get("/api/audit?limit=1")
+r = bearer(srv, upd, ip="10.9.3.4").get("/api/system/history?limit=1")
 check("R-tok-04a", "IP-limited token from an allowed network → 200", r.status_code == 200, r.text)
-r = bearer(srv, upd, ip="192.168.1.5").get("/api/audit?limit=1")
+r = bearer(srv, upd, ip="192.168.1.5").get("/api/system/history?limit=1")
 check("R-tok-04b", "IP-limited token from an allowed single IP → 200", r.status_code == 200, r.text)
-r = bearer(srv, upd, ip="10.8.3.4").get("/api/audit?limit=1")
+r = bearer(srv, upd, ip="10.8.3.4").get("/api/system/history?limit=1")
 check("R-tok-04c", "IP-limited token from another IP → 403", r.status_code == 403 and r.json() == {"detail": "This API token is not allowed from 10.8.3.4"}, r.text)
 
 # hết hạn (sửa thẳng setting như sau N ngày)
@@ -140,7 +145,7 @@ for it in items:
     if it["name"] == "upd":
         it["expires"] = time.time() - 5
 srv.sql("UPDATE settings SET value = ? WHERE key = 'api_tokens'", (json.dumps(items),))
-r = bearer(srv, upd, ip="10.9.3.4").get("/api/audit?limit=1")
+r = bearer(srv, upd, ip="10.9.3.4").get("/api/system/history?limit=1")
 check("R-tok-05a", "expired token → 401 + WWW-Authenticate", r.status_code == 401 and r.json() == {"detail": "This API token has expired"}
       and r.headers.get("www-authenticate") == "Bearer", r.text)
 t = next(x for x in adm.get("/api/tokens").json()["tokens"] if x["name"] == "upd")
@@ -148,31 +153,31 @@ check("R-tok-05b", "list marks it expired", t["expired"] is True, str(t))
 
 # sai Token
 for desc, tok in (("unknown amp_ token", "amp_" + "x" * 40), ("no amp_ prefix", "abc"), ("too long", "amp_" + "x" * 97)):
-    r = bearer(srv, tok).get("/api/audit")
+    r = bearer(srv, tok).get("/api/system/history")
     check("R-tok-06a", f"{desc} → 401 Invalid API token", r.status_code == 401 and r.json() == {"detail": "Invalid API token"}
           and r.headers.get("www-authenticate") == "Bearer", r.text)
 c = bearer(srv, plain, scheme="Basic")
-r = c.get("/api/audit")
+r = c.get("/api/system/history")
 check("R-tok-06b", "non-Bearer Authorization is ignored → 401 Unauthorized", r.status_code == 401 and r.json() == {"detail": "Unauthorized"}, r.text)
 c = login(srv, "admin")
 c.headers["Authorization"] = "Bearer amp_wrong"
-r = c.get("/api/audit")
+r = c.get("/api/system/history")
 check("R-tok-06c", "wrong token + valid session → 401 (token checked first)", r.status_code == 401 and r.json() == {"detail": "Invalid API token"}, r.text)
 
 bad_ip = new_ip()
-codes = [bearer(srv, "amp_bad" + str(i), ip=bad_ip).get("/api/audit").status_code for i in range(5)]
-r = bearer(srv, plain, ip=bad_ip).get("/api/audit")
+codes = [bearer(srv, "amp_bad" + str(i), ip=bad_ip).get("/api/system/history").status_code for i in range(5)]
+r = bearer(srv, plain, ip=bad_ip).get("/api/system/history")
 check("R-tok-07a", "5 wrong tokens → IP locked: even a valid token gets 429", codes == [401] * 5 and r.status_code == 429
       and re.fullmatch(rf"Too many failed attempts from {re.escape(bad_ip)}; try again in 1[56] min", r.json()["detail"]) is not None
       and 800 < int(r.headers.get("retry-after", "0")) <= 900, f"{codes} {r.status_code} {r.text} {r.headers.get('retry-after')}")
 r = srv.client(headers={"X-Forwarded-For": bad_ip}).post("/api/auth/login", json={"username": "admin", "password": PW})
 check("R-tok-07b", "the same lock blocks password sign-in", r.status_code == 429, r.text)
-r = bearer(srv, plain).get("/api/audit")
+r = bearer(srv, plain).get("/api/system/history")
 check("R-tok-07c", "other IPs not affected", r.status_code == 200, r.text)
 ip2 = new_ip()
 for _ in range(5):
     bearer(srv, plain, ip=ip2).get("/api/auth/security")
-r = bearer(srv, plain, ip=ip2).get("/api/audit")
+r = bearer(srv, plain, ip=ip2).get("/api/system/history")
 check("R-tok-07d", "403 (not allowed) does not count as a failed attempt", r.status_code == 200, r.text)
 
 # ---- vai trò ----
@@ -194,7 +199,7 @@ check("R-tok-09b", "delete without id → 422", r.status_code == 422 and r.json(
 r = adm.post("/api/tokens/delete", json={"id": info["id"]})
 check("R-tok-09c", "delete → ok", r.status_code == 200 and r.json() == {"ok": True}, r.text)
 check("R-tok-09d", "audit token_delete", ("admin", "token_delete", "Home Assistant") in srv.sql("SELECT username, action, target FROM audit_log"))
-r = bearer(srv, plain).get("/api/audit")
+r = bearer(srv, plain).get("/api/system/history")
 check("R-tok-09e", "deleted token → 401", r.status_code == 401 and r.json() == {"detail": "Invalid API token"}, r.text)
 
 # 25 Token tối đa

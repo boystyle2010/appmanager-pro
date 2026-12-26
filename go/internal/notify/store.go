@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"math"
@@ -16,6 +17,7 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/i18n"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/netx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/redact"
 )
 
 // Notifier = module notify.py: kênh thông báo, giờ im lặng, hàng đợi gửi, nguồn sự kiện.
@@ -246,9 +248,31 @@ func (n *Notifier) Masked() []any {
 				cfg = cfg.Set("has_"+f, true)
 			}
 		}
-		out = append(out, append(jsonx.Ordered{}, c...).Set("config", cfg))
+		row := append(jsonx.Ordered{}, c...).Set("config", cfg)
+		if last, _ := get(c, "last").(jsonx.Ordered); truthy(get(last, "detail")) { // dòng lưu từ bản cũ có thể còn bí mật
+			row = row.Set("last", append(jsonx.Ordered{}, last...).Set("detail", safeText(c, pyStr(get(last, "detail")), 200)))
+		}
+		out = append(out, row)
 	}
 	return out
+}
+
+// safeText = _safe(): câu lỗi đã bỏ URL + mọi bí mật của kênh. Lọc TRƯỚC rồi mới cắt (cắt trước sẽ để lại nửa Token).
+func safeText(ch jsonx.Ordered, text string, limit int) string {
+	cfg, t := chCfg(ch), chStr(ch, "type")
+	var vals []string
+	for _, f := range secretFields[t] {
+		if v := get(cfg, f); truthy(v) {
+			vals = append(vals, pyStr(v))
+		}
+	}
+	if t == "email" && truthy(get(cfg, "password")) { // máy chủ SMTP có thể lặp lại lệnh AUTH
+		pw := cfg.Str("password")
+		for _, x := range []string{pw, "\x00" + cfg.Str("username") + "\x00" + pw} {
+			vals = append(vals, base64.StdEncoding.EncodeToString([]byte(x)))
+		}
+	}
+	return cut(redact.Text(text, vals...), limit)
 }
 
 // isDigits = str.isdigit() (chữ số Unicode).
@@ -355,8 +379,18 @@ func (n *Notifier) Upsert(data jsonx.Ordered) (jsonx.Ordered, error) {
 	}
 	if old != nil && get(old, "type") == ctype {
 		oc := chCfg(old)
+		// Apprise dùng Key HOẶC danh sách URL: nhập cái mới thì bỏ cái cũ (Key cũ còn lại sẽ thắng URL vừa nhập)
+		other := map[string]string{}
+		if ctype == "apprise" {
+			switch {
+			case truthy(get(cfg, "urls")):
+				other["key"] = "urls"
+			case truthy(get(cfg, "key")):
+				other["urls"] = "key"
+			}
+		}
 		for _, f := range secretFields[ctype] {
-			if !truthy(get(cfg, f)) {
+			if !truthy(get(cfg, f)) && other[f] == "" {
 				v, ok := oc.Get(f)
 				if !ok {
 					v = ""

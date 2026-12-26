@@ -1511,8 +1511,8 @@ def _openapi_schema() -> dict:
         title="AppManager Pro API", version=APP_VERSION, routes=routes,
         description=(
             "Send an API token (Settings → API tokens) in the header `Authorization: Bearer amp_…`.\n\n"
-            "Permissions: **read** = every GET; **update** = read + check for updates, update an app, update all, "
-            "start / stop / restart; **full** = everything except account, 2FA, API tokens and registry passwords.\n\n"
+            "Permissions: **read** = every GET except notification channels and the activity log; **update** = read + check for updates, update an app, update all, "
+            "start / stop / restart; **full** = also `/api/notify*` and `/api/audit`: everything except account, 2FA, API tokens and registry passwords.\n\n"
             "Updates run in the background: `POST /api/apps/{name}/update` returns a job; poll `GET /api/jobs/{id}`.\n\n"
             "`GET /api/health` needs no token (returns only `status`); with a token it also returns the version and app counts."
         ),

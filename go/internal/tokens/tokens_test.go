@@ -75,7 +75,8 @@ func TestScopesMatchPython(t *testing.T) {
 	paths := []string{"/api/auth/me", "/api/authx", "/api/tokens", "/api/tokens/delete", "/api/system/registry-logins", "/api/servers",
 		"/api/servers/1/check", "/api/users", "/api/sso/test", "/api/config/export", "/api/homeos-link", "/api/apps", "/api/apps/x/update",
 		"/api/apps/x/check", "/api/apps/x/start", "/api/apps/x/kill", "/api/apps/x/y/update", "/api/update-all", "/api/updates/check",
-		"/api/backups/restore", "/api/vulns/scan", "/api/vulns/accept", "/api/vulns/install", "/api/settings", "/api/health", "/openapi.json"}
+		"/api/backups/restore", "/api/vulns/scan", "/api/vulns/accept", "/api/vulns/install", "/api/settings", "/api/health", "/openapi.json",
+		"/api/notify", "/api/notify/webpush", "/api/notify/test", "/api/notifyx", "/api/audit", "/api/audit/x", "/api/auditx"}
 	type c struct{ S, M, P string }
 	var cases []c
 	for _, s := range []string{"read", "update", "full", "bogus"} {

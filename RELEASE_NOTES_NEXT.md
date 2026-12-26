@@ -1,4 +1,7 @@
 # Ghi chú cho bản phát hành kế tiếp — mỗi dòng bắt đầu bằng "- "
+- **API Tokens — check your scripts:** notification channels (`/api/notify…`) and the activity log (`/api/audit`) now need a Token with **full** access. A `read` or `update` Token gets 403. It could read webhook addresses and other details that let someone send messages in your name.
+- The webhook address, ntfy topic, Signal numbers and Apprise key are hidden like the other notification secrets. Leave the field empty when editing to keep the saved value.
+- When a notification cannot be sent, the saved error and the activity log no longer contain the address or any key of the channel. Lines written by an older version stay in the activity log. If a channel failed before this update and someone else could read that log, change its Token or key.
 - A database value is treated as encrypted only when it has the full sealed form, not merely because it starts with `v1:`. Other settings are not scanned, so a note that looks similar does not block startup.
 - The key mount is refused when its host path is anywhere under `/DATA/AppData`, including this app's own folder. `/DATA/appmanager-pro-secret` on the same disk is still accepted.
 - If the key file is missing or does not match the database, the server stays up. Open `/secret-recovery`, sign in, and restore a `.ampbak`. A backup code is required when the account uses an authenticator. Set `AMP_SECRET_RECOVERY=1` only if you mean to restore with the account password alone. Every other API stays unavailable until that restore finishes.

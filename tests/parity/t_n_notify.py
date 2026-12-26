@@ -114,8 +114,8 @@ try:
           and list(ch) == ["id", "type", "name", "enabled", "private", "events", "config", "last"] and ch["name"] == ""
           and ch["events"] == ["security", "security", "update_success"] and ch["enabled"] is True and ch["private"] is False
           and ch["last"] == {}
-          and ch["config"] == {"url": "https://hook.test/w", "secret": "", "num": "1.0", "big": "100000000000000000000", "flag": "True",
-                               "nest": "{'a': [1, \"b'\"]}", "e": "100.0", "neg": "0", "uni": "x", "has_secret": True}
+          and ch["config"] == {"url": "", "secret": "", "num": "1.0", "big": "100000000000000000000", "flag": "True",
+                               "nest": "{'a': [1, \"b'\"]}", "e": "100.0", "neg": "0", "uni": "x", "has_url": True, "has_secret": True}
           and list(ch["config"])[-1] == "has_secret", json.dumps(ch))
 
     # sửa: bí mật để trống = giữ bí mật cũ; tên dài cắt 60 ký tự; chuyển cuối danh sách
