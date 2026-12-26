@@ -472,7 +472,7 @@ All endpoints except login/setup and `/api/health` require the session cookie or
 | `GET` | `/api/auth/security` | 2FA status |
 | `POST` | `/api/auth/2fa/{setup,enable,disable,backup-codes}` | Manage two-factor authentication |
 | `POST` | `/api/auth/password` | Change password |
-| `GET` | `/api/audit` | Activity log |
+| `GET` | `/api/audit` | Activity log (API Token: full access only) |
 | `GET` | `/api/apps` | List apps with update status |
 | `POST` | `/api/updates/check` | Re-check all registries |
 | `POST` | `/api/apps/{name}/check` | Re-check one app now |

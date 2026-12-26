@@ -27,6 +27,7 @@ import httpx
 
 from app.core import aes, ec256
 from app.core.database import get_setting, set_setting
+from app.core.redact import redact
 
 VAPID_SETTING = "webpush_vapid"
 SUBS_SETTING = "webpush_subs"
@@ -177,7 +178,7 @@ async def send_one(client: httpx.AsyncClient, s: dict[str, Any], message: dict[s
     try:
         r = await client.post(s["endpoint"], content=body, headers=headers)
     except httpx.HTTPError as exc:
-        _mark(s["id"], False, f"connection: {str(exc)[:150]}")
+        _mark(s["id"], False, f"connection: {redact(str(exc), [s['endpoint']])[:150]}")
         return False, f"{s.get('name')}: cannot reach the push service"
     if r.status_code in (200, 201, 202, 204):
         _mark(s["id"], True)
@@ -185,7 +186,7 @@ async def send_one(client: httpx.AsyncClient, s: dict[str, Any], message: dict[s
     if r.status_code in (404, 410):  # thiết bị đã huỷ đăng ký / hết hạn
         _mark(s["id"], False, drop=True)
         return False, f"{s.get('name')}: subscription expired — removed (turn notifications on again on that device)"
-    detail = (r.text or "")[:150].strip()
+    detail = redact((r.text or "")[:4000], [s["endpoint"], s["auth"]])[:150].strip()
     _mark(s["id"], False, f"HTTP {r.status_code} {detail}")
     return False, f"{s.get('name')}: push service answered HTTP {r.status_code} {detail}".strip()
 

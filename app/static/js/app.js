@@ -3251,8 +3251,8 @@
             googlechat: [{ k: 'webhook_url', secret: true, ph: 'https://chat.googleapis.com/v1/spaces/…' }],
             mattermost: [{ k: 'webhook_url', secret: true, ph: 'https://mattermost.example.com/hooks/…' }],
             matrix: [{ k: 'server', ph: 'https://matrix.org' }, { k: 'access_token', secret: true, ph: 'syt_…' }, { k: 'room_id', ph: '!abc123:matrix.org' }],
-            signal: [{ k: 'server', ph: 'http://192.168.1.10:8080' }, { k: 'number', ph: '+84901234567' }, { k: 'recipients', ph: '+84912345678, group.abc…' }],
-            ntfy: [{ k: 'server', ph: 'https://ntfy.sh', optional: true }, { k: 'topic', ph: 'appmanager-…' }, { k: 'token', secret: true, ph: 'tk_…', optional: true }],
+            signal: [{ k: 'server', ph: 'http://192.168.1.10:8080' }, { k: 'number', secret: true, ph: '+84901234567' }, { k: 'recipients', secret: true, ph: '+84912345678, group.abc…' }],
+            ntfy: [{ k: 'server', ph: 'https://ntfy.sh', optional: true }, { k: 'topic', secret: true, ph: 'appmanager-…' }, { k: 'token', secret: true, ph: 'tk_…', optional: true }],
             gotify: [{ k: 'server', ph: 'https://gotify.example.com' }, { k: 'app_token', secret: true, ph: 'A…' }],
             bark: [{ k: 'server', ph: 'https://api.day.app', optional: true }, { k: 'device_key', secret: true, ph: 'xxxxxxxxxxxxxxxxxxxx' }],
             pushover: [{ k: 'app_token', secret: true, ph: 'azGDORePK8gMaC0QOYAMyEEuzJnyUi' }, { k: 'user_key', secret: true, ph: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG' }],
@@ -3260,8 +3260,8 @@
             email: [{ k: 'host', ph: 'smtp.gmail.com' }, { k: 'security', options: ['starttls', 'ssl', 'none'] }, { k: 'port', ph: '587', optional: true },
                     { k: 'username', ph: 'you@gmail.com', optional: true }, { k: 'password', secret: true, ph: '…', optional: true },
                     { k: 'sender', ph: 'AppManager <you@gmail.com>' }, { k: 'to', ph: 'you@example.com, …' }],
-            apprise: [{ k: 'server', ph: 'http://192.168.1.10:8000' }, { k: 'key', ph: 'appmanager', optional: true }, { k: 'urls', secret: true, ph: 'whatsapp://…, line://…', optional: true }],
-            webhook: [{ k: 'url', ph: 'https://example.com/hook' }, { k: 'secret', secret: true, ph: '…', optional: true }],
+            apprise: [{ k: 'server', ph: 'http://192.168.1.10:8000' }, { k: 'key', secret: true, ph: 'appmanager', optional: true }, { k: 'urls', secret: true, ph: 'whatsapp://…, line://…', optional: true }],
+            webhook: [{ k: 'url', secret: true, ph: 'https://example.com/hook' }, { k: 'secret', secret: true, ph: '…', optional: true }],
           }[type] || [];
         },
         notifyGroups() {
