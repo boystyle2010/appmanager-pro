@@ -68,6 +68,7 @@ from app.core.database import (
     DATA_DIR,
     add_audit,
     create_user,
+    LastAdminError,
     delete_user,
     get_user_by_oidc_sub,
     list_users,
@@ -1088,7 +1089,11 @@ async def api_user_save(payload: UserPayload, request: Request, response: Respon
     if payload.password:
         fields["password_hash"] = await asyncio.to_thread(hash_password, payload.password); changes.append("password reset")
     if fields:
-        update_user_fields(name, **fields)
+        try:
+            if not update_user_fields(name, **fields):  # vừa bị xoá trong lúc băm mật khẩu
+                raise HTTPException(status_code=404, detail="Account not found")
+        except LastAdminError as exc:  # Quản trị kia vừa bị hạ / khoá / xoá sau lúc kiểm tra ở trên
+            raise HTTPException(status_code=400, detail=str(exc))
         revoke_sessions(name)  # vai trò / mật khẩu / khoá có hiệu lực ngay trên mọi thiết bị của người đó
         if name == me:
             set_session_cookie(response, request, name, remember=True)  # tự sửa mình: giữ đăng nhập ở thiết bị này
@@ -1103,9 +1108,10 @@ async def api_user_delete(payload: UserNamePayload, request: Request, me: str = 
         raise HTTPException(status_code=404, detail="Account not found")
     if cur["username"] == me:
         raise HTTPException(status_code=400, detail="You cannot delete your own account")
-    if (cur["role"] or "admin") == "admin" and users_mod.active_admins(list_users(), exclude=cur["username"]) == 0:
-        raise HTTPException(status_code=400, detail="Keep at least one active administrator")
-    delete_user(cur["username"])
+    try:
+        delete_user(cur["username"])
+    except LastAdminError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     audit(request, me, "user_delete", cur["username"], cur["role"] or "admin")
     return {"ok": True}
 
@@ -1192,9 +1198,11 @@ async def api_oidc_callback(request: Request, code: str = "", state: str = "", e
         return _sso_fail(request, "This account is disabled. Ask an administrator.", u["username"])
     # Vai trò của tài khoản do SSO tạo đồng bộ theo nhóm mỗi lần đăng nhập (không hạ Quản trị cuối cùng)
     if (u["auth_source"] or "local") == "oidc" and info["role"] != (u["role"] or "admin"):
-        demote = (u["role"] or "admin") == "admin"
-        if not (demote and users_mod.active_admins(list_users(), exclude=u["username"]) == 0):
+        try:
             update_user_fields(u["username"], role=info["role"])
+        except LastAdminError:
+            pass
+        else:
             audit(request, u["username"], "user_edit", u["username"], f"role {u['role']} -> {info['role']} (SSO groups)")
     clear_failed_attempts(ip)
     update_user_fields(u["username"], last_login=time.strftime("%Y-%m-%d %H:%M:%S"), last_ip=ip, email=info["email"] or u["email"])
