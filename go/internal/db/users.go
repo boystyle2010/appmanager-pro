@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -55,10 +56,46 @@ func (d *DB) CreateUser(username, passwordHash, role, createdBy string) error {
 	return err
 }
 
-// DeleteUser = delete_user().
+// ErrLastAdmin = LastAdminError: thao tác sẽ làm mất Quản trị đang hoạt động cuối cùng.
+var ErrLastAdmin = errors.New("Keep at least one active administrator") //nolint:staticcheck // câu hiện cho người dùng, giống bản Python
+
+// ErrNoUser: tài khoản không còn (vừa bị xoá).
+var ErrNoUser = errors.New("Account not found") //nolint:staticcheck
+
+// keepsAdmin = _KEEPS_ADMIN: nằm NGAY TRONG câu UPDATE / DELETE. Đếm trước rồi mới ghi thì hai yêu cầu cùng lúc đều qua
+// và không còn Quản trị nào. Vai trò trống = Quản trị (database cũ).
+const keepsAdmin = ` AND (COALESCE(NULLIF(role, ''), 'admin') != 'admin' OR COALESCE(disabled, 0) != 0 OR EXISTS (
+	SELECT 1 FROM users o WHERE o.id != users.id AND COALESCE(NULLIF(o.role, ''), 'admin') = 'admin' AND COALESCE(o.disabled, 0) = 0))`
+
+// writeUser ghi 1 tài khoản. guard: từ chối nếu đây là Quản trị cuối cùng.
+func (d *DB) writeUser(query string, args []any, username string, guard bool) error {
+	query += " WHERE username = ?"
+	if guard {
+		query += keepsAdmin
+	}
+	res, err := d.Exec(query, append(args, username)...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	var found int
+	if err := d.QueryRow("SELECT COUNT(*) FROM users WHERE username = ?", username).Scan(&found); err != nil {
+		return err
+	}
+	if found > 0 && guard {
+		return ErrLastAdmin
+	}
+	return ErrNoUser
+}
+
+// DeleteUser = delete_user(). Xoá tài khoản đã mất không phải lỗi.
 func (d *DB) DeleteUser(username string) error {
-	_, err := d.Exec("DELETE FROM users WHERE username = ?", username)
-	return err
+	if err := d.writeUser("DELETE FROM users", nil, username, true); !errors.Is(err, ErrNoUser) {
+		return err
+	}
+	return nil
 }
 
 // CreateFirstAdmin = create_first_admin(): chỉ khi bảng users còn trống. Kiểm tra + thêm trong MỘT giao dịch ghi
@@ -101,9 +138,11 @@ var userFieldAllowed = map[string]bool{"password_hash": true, "totp_secret": tru
 	"last_ip": true, "auth_source": true, "oidc_sub": true, "email": true}
 
 // UpdateUserFields = update_user_fields(): chỉ các cột cho phép (thứ tự cột theo slice để câu SQL ổn định).
+// Hạ vai trò / khoá Quản trị cuối cùng → ErrLastAdmin, không cột nào bị đổi.
 func (d *DB) UpdateUserFields(username string, fields ...Field) error {
 	var sets []string
 	var args []any
+	guard := false
 	for _, f := range fields {
 		if !userFieldAllowed[f.Col] {
 			continue
@@ -124,14 +163,19 @@ func (d *DB) UpdateUserFields(username string, fields ...Field) error {
 			}
 			val = sealed
 		}
+		switch f.Col {
+		case "role":
+			guard = guard || (val != "admin" && val != "" && val != nil)
+		case "disabled":
+			guard = guard || (val != 0 && val != false && val != nil)
+		}
 		sets = append(sets, f.Col+" = ?")
 		args = append(args, val)
 	}
 	if len(sets) == 0 {
 		return nil
 	}
-	_, err := d.Exec("UPDATE users SET "+strings.Join(sets, ", ")+" WHERE username = ?", append(args, username)...)
-	return err
+	return d.writeUser("UPDATE users SET "+strings.Join(sets, ", "), args, username, guard)
 }
 
 // Field là một cặp cột / giá trị cho UpdateUserFields.

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/oidc"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
-	"github.com/boystyle2010/appmanager-pro/go/internal/users"
 )
 
 // ---- Đăng nhập một lần SSO / OIDC (app/main.py mục 0.23)
@@ -235,9 +235,12 @@ func (s *Server) apiOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		cur = "admin"
 	}
 	if orLocal(u) == "oidc" && info.Role != cur {
-		list, _ := s.db.ListUsers()
-		if !(cur == "admin" && users.ActiveAdmins(rowsAsMaps(list), uname) == 0) {
-			_ = s.db.UpdateUserFields(uname, db.Field{Col: "role", Val: info.Role})
+		switch err := s.db.UpdateUserFields(uname, db.Field{Col: "role", Val: info.Role}); {
+		case errors.Is(err, db.ErrLastAdmin): // giữ vai trò, vẫn đăng nhập
+		case err != nil:
+			writeHTTPError(w, err)
+			return
+		default:
 			s.audit(r, uname, "user_edit", uname, fmt.Sprintf("role %s -> %s (SSO groups)", pyx.Str(u["role"]), info.Role), true)
 		}
 	}
@@ -259,14 +262,6 @@ func orLocal(u db.Row) string {
 		return v
 	}
 	return "local"
-}
-
-func rowsAsMaps(rows []db.Row) []map[string]any {
-	out := make([]map[string]any, len(rows))
-	for i, r := range rows {
-		out[i] = r
-	}
-	return out
 }
 
 func oidcRandom() string {

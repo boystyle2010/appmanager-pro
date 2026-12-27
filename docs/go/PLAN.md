@@ -208,6 +208,7 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 | FIX-37 | `_parse_volume_entry` | cờ sau đường dẫn chỉ giữ `ro`; `:Z`, `:z`, `:cached`, `:ro,Z` mất khi lưu | giữ các token còn lại, `ro` vẫn là read-only | Mount SELinux / cache không bị tuột cờ |
 | FIX-38 | `_parse_env_entries` + ghi lại danh sách env | dòng `DEBUG` (không có `=`, lấy từ máy chủ) thành `DEBUG=`. Giá trị `true`/`false` của khoá mật thành ô tick | `from_host` giữ `KEY` không có `=`. Khoá mật không thành checkbox | Biến lấy từ host và mật khẩu không bị đổi nghĩa |
 | FIX-39 | `merge_ui_into_yaml` title CasaOS | title dạng map luôn ghi thêm `en_US`, bỏ quên `en_us` đang có | sửa đúng khoá ngôn ngữ đang có (`en_US`, không thì `en_us`, không thì khoá đầu) | Không nhân đôi title |
+| FIX-40 | `app/main.py` `api_user_save` / `api_user_delete` / `api_oidc_callback` | đếm Quản trị rồi mới ghi: hai yêu cầu cùng lúc (Python: khi kèm đặt lại mật khẩu) đều qua, không còn Quản trị nào | điều kiện nằm trong câu UPDATE / DELETE (`_KEEPS_ADMIN` / `keepsAdmin`), sửa cả Python và Go | Người đến sau nhận 400 như trước |
 | FIX-02 | `app/main.py` (mọi `@app.get`) | `HEAD` trên route GET trả 405 (FastAPI không tự thêm HEAD) → công cụ giám sát dùng HEAD (Uptime Kuma…) báo lỗi | `HEAD` = GET không có thân | Chỉ thêm cách gọi mới, không đổi gì đang chạy |
 
 ## 8. Tiến độ
