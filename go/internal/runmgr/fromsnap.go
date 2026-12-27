@@ -18,11 +18,18 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 		buf := []string{}
 		log = &buf
 	}
+	release, free := Work(name)
+	if !free {
+		return false, busyMsg
+	}
+	defer release()
 	attrs := asMap(snapshot["attrs"])
 	built := BuildCreateConfig(attrs, asMap(snapshot["image_config"]), imageRef)
 	backup := name + OldSuffix
-	if err := clearStale(ctx, eng, dataDir, name, backup); err != nil {
+	if note, err := ClearStale(ctx, eng, dataDir, name, backup); err != nil {
 		return false, err.Error()
+	} else if note != "" {
+		*log = append(*log, strings.TrimSpace(note))
 	}
 	old, err := eng.Inspect(ctx, name)
 	if err != nil {
@@ -59,9 +66,7 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 	*log = append(*log, "New container: "+why)
 	if ok {
 		if old != nil {
-			if eng.Remove(ctx, docker.S(old, "Id"), false, false) == nil {
-				ClearPending(dataDir, name)
-			}
+			*log = append(*log, strings.TrimSpace(FinishOld(ctx, eng, dataDir, name, backup, docker.S(old, "Id"), true)))
 		}
 		if cur, ierr := eng.Inspect(ctx, name); ierr == nil {
 			saveSnapshot(dataDir, name, cur, asMap(snapshot["image_config"]))

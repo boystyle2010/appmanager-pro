@@ -224,7 +224,7 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		baseline = &p
 	}
 
-	pull := append(u.composeCmd(composePath), "pull")
+	pull := append(u.composeCmd(composePath, name), "pull")
 	if service != "" {
 		pull = append(pull, service)
 	}
@@ -245,7 +245,7 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 
 	// FIX-24: `--remove-orphans` khi chỉ `up` một service xoá mọi container không khai báo trong file
 	// (kể cả service khác của cùng project). Chỉ dùng khi cập nhật cả file.
-	up := append(u.composeCmd(composePath), "up", "-d")
+	up := append(u.composeCmd(composePath, name), "up", "-d")
 	if service == "" {
 		up = append(up, "--remove-orphans")
 	} else {

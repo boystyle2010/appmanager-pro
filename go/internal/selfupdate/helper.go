@@ -27,7 +27,6 @@ type World struct {
 	Remove      func(name string, force bool) error
 	Tag         func(imageID, repo, tag string) error
 	ImageOf     func(name string) string
-	RefOf       func(name string) string // Config.Image
 	IDOf        func(name string) string // ID đầy đủ; "" = không có / không hỏi được
 	HasImage    func(ref string) bool
 	RemoveImage func(id string) error
@@ -147,6 +146,15 @@ func jobWindow(job jsonx.Ordered) int {
 // composeCmd = docker compose [-p project] [--env-file stack.env] -f file ….
 // FIX-34: helper Python không truyền -p nên stack Portainer bị tạo lại sai project.
 func composeCmd(job jsonx.Ordered, compose string, args ...string) []string {
+	if v, _ := job.Get("compose_cmd"); v != nil { // AppManager chạy từ nhiều file: lệnh gốc dựng sẵn, đủ mọi -f
+		if xs, ok := v.([]any); ok && len(xs) > 0 {
+			var cmd []string
+			for _, x := range xs {
+				cmd = append(cmd, pyx.Str(x))
+			}
+			return append(cmd, args...)
+		}
+	}
 	cmd := []string{"docker", "compose"}
 	if p := strings.TrimSpace(job.Str("compose_project")); p != "" {
 		cmd = append(cmd, "-p", p)
@@ -343,9 +351,16 @@ func (w *World) runMode(job jsonx.Ordered) int {
 		}
 	}
 	backup := name + "-amp-old"
-	if msg := w.clearStale(job, name, backup); msg != "" {
+	if msg := w.clearStale(backup); msg != "" {
 		w.writeResult(job, "failed", msg)
 		return 1
+	}
+	if w.IDOf != nil {
+		mark, _ := json.Marshal(leftover{backup, w.IDOf(name)})
+		if err := pyx.WriteOver(leftoverPath(w.DataDir), string(mark)); err != nil {
+			w.writeResult(job, "failed", "Cannot record the update in the data folder: "+err.Error()+"; nothing was changed")
+			return 1
+		}
 	}
 	w.log(fmt.Sprintf("==> Stopping %s and keeping it as %s", name, backup))
 	if w.Stop != nil {
@@ -399,6 +414,7 @@ func (w *World) runMode(job jsonx.Ordered) int {
 			if err := w.Remove(backup, false); err != nil {
 				w.log(fmt.Sprintf("[WARN] Could not remove %s: %s", backup, err.Error()))
 			} else {
+				_ = os.Remove(leftoverPath(w.DataDir))
 				w.log(fmt.Sprintf("==> Removed %s (volumes and data kept)", backup))
 			}
 		}
@@ -493,13 +509,25 @@ func (w *World) whatRuns(job jsonx.Ordered, name string) int {
 	return runsNew
 }
 
-// clearStale xoá container "<tên>-amp-old" còn sót của lần tự cập nhật trước. Chỉ xoá khi nó đang dừng và chạy cùng
-// kho image với AppManager; container khác trùng tên → trả câu lỗi, không đụng vào.
-func (w *World) clearStale(job jsonx.Ordered, name, backup string) string {
+// leftoverPath = file ghi {"name", "id"} của container cũ mà AppManager đang giữ tạm trong lúc tự cập nhật.
+func leftoverPath(dataDir string) string { return filepath.Join(dataDir, "self-update-leftover.json") }
+
+type leftover struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
+}
+
+// clearStale xoá container "<tên>-amp-old" còn sót của lần tự cập nhật trước: chỉ khi đúng ID đã ghi trong leftoverPath
+// và nó đang dừng. Trùng tên, cùng image cũng không đủ (FIX-54) → trả câu lỗi, không đụng vào.
+func (w *World) clearStale(backup string) string {
 	if w.Exists == nil || !w.Exists(backup) {
 		return ""
 	}
-	if w.Running != nil && w.Running(backup) || w.RefOf != nil && !sameRepo(w.RefOf(backup), w.RefOf(name)) {
+	var mark leftover
+	if b, err := os.ReadFile(leftoverPath(w.DataDir)); err == nil {
+		_ = json.Unmarshal(b, &mark)
+	}
+	if w.Running != nil && w.Running(backup) || w.IDOf == nil || mark.ID == "" || mark.Name != backup || mark.ID != w.IDOf(backup) {
 		return "A container named " + backup + " already exists and was not left by AppManager. Rename or remove it first; nothing was changed"
 	}
 	if w.Remove != nil {
@@ -507,18 +535,8 @@ func (w *World) clearStale(job jsonx.Ordered, name, backup string) string {
 			return "Cannot remove the leftover container " + backup + ": " + err.Error() + "; nothing was changed"
 		}
 	}
+	_ = os.Remove(leftoverPath(w.DataDir))
 	return ""
-}
-
-func sameRepo(a, b string) bool {
-	cut := func(ref string) string {
-		ref = strings.SplitN(ref, "@", 2)[0]
-		if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-			ref = ref[:i]
-		}
-		return ref
-	}
-	return a != "" && cut(a) == cut(b)
 }
 
 func (w *World) recover(job jsonx.Ordered) {
@@ -548,8 +566,10 @@ func (w *World) recover(job jsonx.Ordered) {
 				w.writeResult(job, "rolled_back", "Interrupted; previous version restored")
 				return
 			}
-			if old && w.Remove != nil {
-				_ = w.Remove(backup, false)
+			if old && oldID != "" && w.Remove != nil { // không biết ID thì chỉ trùng tên: không xoá
+				if w.Remove(backup, false) == nil {
+					_ = os.Remove(leftoverPath(w.DataDir))
+				}
 			}
 			w.writeResult(job, "success", "Completed after an interruption")
 			return

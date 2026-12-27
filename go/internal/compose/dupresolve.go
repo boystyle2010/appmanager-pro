@@ -13,8 +13,8 @@ import (
 )
 
 // VisibleDuplicates = visible_duplicate_files().
-func VisibleDuplicates(container, composePath string, names []string, casa, appdata string, get func(string) string) []string {
-	others := FindOtherComposeFiles(composePath, names, casa, appdata)
+func VisibleDuplicates(container, composePath string, names []string, casa, appdata string, get func(string) string, own ...string) []string {
+	others := FindOtherComposeFiles(composePath, names, casa, appdata, own...)
 	if others == nil {
 		others = []string{}
 	}
@@ -27,6 +27,7 @@ func VisibleDuplicates(container, composePath string, names []string, casa, appd
 // DupInput = resolve_duplicate_compose() không cần HTTP.
 type DupInput struct {
 	Name, Action, Project, ComposePath string
+	Own                                []string // mọi file compose của app khi nó chạy từ nhiều file
 	Found                              bool
 	Status, Health                     string
 	Restarting                         bool
@@ -51,7 +52,7 @@ func ResolveDuplicates(in DupInput) jsonx.Ordered {
 		return dupErr("No docker-compose.yml found")
 	}
 	names := []string{in.Project, in.Name, filepath.Base(filepath.Dir(path))}
-	others := FindOtherComposeFiles(path, names, in.CasaDir, in.AppDataDir)
+	others := FindOtherComposeFiles(path, names, in.CasaDir, in.AppDataDir, in.Own...)
 	if len(others) == 0 {
 		return jsonx.Ordered{{Key: "ok", Val: true}, {Key: "message", Val: "No other compose file differs from the running one."}}
 	}

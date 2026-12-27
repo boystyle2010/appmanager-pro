@@ -2,7 +2,10 @@ package selfupdate
 
 import (
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 )
 
 // FIX-44: helper bị chạy lại sau khi bị cắt — kết quả phải đúng với container đang chạy thật.
@@ -43,23 +46,78 @@ func TestInterruptedResultMatchesWhatRuns(t *testing.T) {
 	}
 }
 
-func TestRunModeKeepsForeignOldName(t *testing.T) {
-	dir := t.TempDir()
-	job := composeJob(dir, "recreate", 30)
-	writeJob(t, dir, job.Set("run_body", map[string]any{"Image": "x"}))
-	touched := false
-	w := baseWorld(dir)
-	w.Exists = func(string) bool { return true }
-	w.RefOf = func(n string) string {
-		if n == "app" {
-			return "ghcr.io/x/app:1"
+// FIX-54: cùng tên, cùng image nhưng không có dấu đúng ID → không phải của AppManager.
+func TestRunModeClearsOnlyRecordedLeftover(t *testing.T) {
+	for mark, mine := range map[string]bool{"": false, `{"name":"app-amp-old","id":"else"}`: false, `{"name":"app-amp-old","id":"id-app-amp-old"}`: true} {
+		dir := t.TempDir()
+		job := composeJob(dir, "recreate", 30)
+		writeJob(t, dir, job.Set("run_body", map[string]any{"Image": "x"}))
+		if mark != "" {
+			_ = os.WriteFile(leftoverPath(dir), []byte(mark), 0o644)
 		}
-		return "nginx:1"
+		var removed []string
+		stopped := false
+		w := baseWorld(dir)
+		w.Exists = func(string) bool { return true }
+		w.Running = func(n string) bool { return n == "app" }
+		w.IDOf = func(n string) string { return "id-" + n }
+		w.Stop = func(string) error { stopped = true; return nil }
+		w.Remove = func(n string, _ bool) error { removed = append(removed, n); return nil }
+		w.Create = func(string, map[string]any, map[string]map[string]any) (string, error) {
+			if b, _ := os.ReadFile(leftoverPath(dir)); string(b) != `{"name":"app-amp-old","id":"id-app"}` {
+				t.Errorf("the container that is renamed now is not recorded: %s", b)
+			}
+			return "n", nil
+		}
+		w.Healthy = func(string, int) (bool, string) { return true, "ok" }
+		w.RunJob()
+		status := resultOf(t, dir).Str("status")
+		if mine != (status == "success") || mine != stopped || !mine && len(removed) != 0 {
+			t.Fatal(mark, status, removed)
+		}
+		if _, err := os.Stat(leftoverPath(dir)); mine && err == nil {
+			t.Fatal("record not cleared")
+		}
 	}
-	w.Stop = func(string) error { touched = true; return nil }
-	w.Remove = func(string, bool) error { touched = true; return nil }
-	w.RunJob()
-	if res := resultOf(t, dir); touched || res.Str("status") != "failed" {
-		t.Fatal(touched, res.Str("message"))
+}
+
+func TestInterruptedKeepsOldNameWithoutID(t *testing.T) {
+	for _, id := range []string{"", "id-app-amp-old"} {
+		dir := t.TempDir()
+		job := composeJob(dir, "update", 30)
+		writeJob(t, dir, job.Set("old_container_id", id))
+		_ = os.WriteFile(ProgressPath(dir), []byte(`{"started": 1}`), 0o644)
+		removed := 0
+		w := baseWorld(dir)
+		w.Exists = func(string) bool { return true }
+		w.Start = func(string) error { return nil }
+		w.Healthy = func(string, int) (bool, string) { return true, "ok" }
+		w.IDOf = func(n string) string { return "id-" + n }
+		w.ImageOf = func(string) string { return "sha256:brand-new" }
+		w.Remove = func(string, bool) error { removed++; return nil }
+		w.RunJob()
+		if (removed == 1) != (id != "") {
+			t.Fatal(id, removed)
+		}
+	}
+}
+
+// FIX-51: AppManager chạy từ nhiều file compose.
+func TestComposeCmdOfSeveralFiles(t *testing.T) {
+	base := []string{"docker", "compose", "-p", "x", "--project-directory", "/s", "-f", "/s/a.yml", "-f", "/t/b.yml"}
+	r := Request{ComposePath: "/t/b.yml", ComposeCmd: base, ComposeFiles: []string{"/s/a.yml", "/t/b.yml"}, DataDir: t.TempDir()}
+	js, _ := jsonx.Dumps(jobJSON(r, ""), jsonx.PyDefault)
+	obj, _ := jsonx.Loads([]byte(js))
+	if got := strings.Join(composeCmd(obj.(jsonx.Ordered), r.ComposePath, "pull"), " "); got != strings.Join(base, " ")+" pull" {
+		t.Fatal(got)
+	}
+	if b := strings.Join(specOf(r, "/d").Binds, " "); !strings.Contains(b, "/s:/s:rw") || !strings.Contains(b, "/t:/t:rw") {
+		t.Fatal(b)
+	}
+	r = Request{ComposePath: "/s/a.yml", ComposeProject: "x"}
+	js, _ = jsonx.Dumps(jobJSON(r, ""), jsonx.PyDefault)
+	obj, _ = jsonx.Loads([]byte(js))
+	if got := strings.Join(composeCmd(obj.(jsonx.Ordered), r.ComposePath, "pull"), " "); got != "docker compose -p x -f /s/a.yml pull" {
+		t.Fatal(got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -19,7 +20,65 @@ func WriteText(path, text string) error { return writeFile(path, text, false) }
 // WriteOver như WriteText nhưng symlink ở đường dẫn đích bị THAY bằng file thật (file .bak, file tạm của mình).
 func WriteOver(path, text string) error { return writeFile(path, text, true) }
 
+// checkFolder (FIX-55): từ chối khi một thư mục trên đường dẫn là symlink dẫn sang chỗ của app khác. Vẫn cho phép symlink
+// người dùng tự đặt để chuyển dữ liệu sang ổ khác: cả /DATA, cả AppData, hoặc thư mục của riêng một app.
+func checkFolder(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	folder := filepath.Dir(abs)
+	refuse := func(link string) error {
+		return fmt.Errorf("%s is a symbolic link to another folder; AppManager does not write through links. Replace it with a real folder first", link)
+	}
+	for _, d := range [][2]string{{"APPDATA_DIR", "/DATA/AppData"}, {"CASAOS_APPS_DIR", "/var/lib/casaos/apps"}} {
+		root := os.Getenv(d[0])
+		if root == "" {
+			root = d[1]
+		}
+		if root, err = filepath.Abs(root); err != nil {
+			return err
+		}
+		real := Realpath(root)
+		base := root
+		if !within(folder, base) {
+			if base = real; !within(folder, base) {
+				continue
+			}
+		}
+		cur, depth := base, 0
+		for _, part := range strings.Split(folder[len(base):], "/") {
+			if part == "" {
+				continue
+			}
+			cur = filepath.Join(cur, part)
+			if isLink(cur) && (depth > 0 || within(Realpath(cur), real)) {
+				return refuse(cur)
+			}
+			depth++
+		}
+		return nil
+	}
+	if parent := Realpath(filepath.Dir(folder)); isLink(folder) && parent != "/" && within(Realpath(folder), parent) {
+		return refuse(folder)
+	}
+	return nil
+}
+
+// within: path chính là dir hoặc nằm trong dir (so chuỗi).
+func within(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, strings.TrimRight(dir, "/")+"/")
+}
+
+func isLink(p string) bool {
+	st, err := os.Lstat(p)
+	return err == nil && st.Mode()&fs.ModeSymlink != 0
+}
+
 func writeFile(path, text string, replaceLink bool) error {
+	if err := checkFolder(path); err != nil {
+		return err
+	}
 	perm := fs.FileMode(0o666) // file mới: umask quyết định, như Path.write_text
 	uid, gid := -1, -1
 	st, err := os.Lstat(path)

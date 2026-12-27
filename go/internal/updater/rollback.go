@@ -42,7 +42,7 @@ func (u *Service) rollback(ctx context.Context, composePath, composeDir, service
 		return false, "Previous image is unknown"
 	}
 
-	cmd := append(u.composeCmd(composePath), "up", "-d", "--force-recreate", "--no-deps")
+	cmd := append(u.composeCmd(composePath, name), "up", "-d", "--force-recreate", "--no-deps")
 	if service != "" {
 		cmd = append(cmd, service)
 	}
@@ -117,9 +117,9 @@ func (u *Service) diag(ctx context.Context, name string) string {
 	return u.Diagnostics(ctx, name)
 }
 
-func (u *Service) composeCmd(path string) []string {
+func (u *Service) composeCmd(path, name string) []string {
 	if u.Apps != nil {
-		return u.Apps.ComposeCmd(path)
+		return u.Apps.ComposeCmd(path, name)
 	}
 	return []string{"docker", "compose", "-f", path}
 }

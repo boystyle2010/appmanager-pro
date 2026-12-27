@@ -2,8 +2,8 @@ package docker
 
 import (
 	"context"
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -40,12 +40,7 @@ func (c *Client) ImageUsers(ctx context.Context, imageID, exclude string) ([]Ima
 	return out, nil
 }
 
-func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	return p
-}
+func realPath(p string) string { return pyx.Realpath(p) }
 
 func usesFolder(src, path, root string) bool {
 	if !bindCovers(src, path) {

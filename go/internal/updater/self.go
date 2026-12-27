@@ -25,6 +25,21 @@ func (u *Service) launchSelf(ctx context.Context, r selfupdate.Request) error {
 		return u.SelfTrigger(ctx, r)
 	}
 	r.DataDir = u.DataDir
+	if r.ComposePath != "" && u.Apps != nil {
+		if _, err := u.Apps.ByName(ctx, r.OwnName); err != nil { // cập nhật danh sách file compose của AppManager
+			return err
+		}
+		if files := u.Apps.ComposeFiles(r.OwnName); len(files) > 1 {
+			r.ComposeCmd, r.ComposeFiles = u.Apps.ComposeCmd(r.ComposePath, r.OwnName), files
+		} else if u.Docker != nil {
+			if o, err := u.Docker.InspectContainer(ctx, r.OwnName); err == nil {
+				cfg := docker.Labels(docker.M(docker.M(o, "Config"), "Labels"))["com.docker.compose.project.config_files"]
+				if _, serr := os.Stat(cfg); strings.Contains(cfg, ",") && serr != nil {
+					return fmt.Errorf("AppManager runs from several compose files and not all of them can be read: %s", cfg)
+				}
+			}
+		}
+	}
 	if u.DB != nil {
 		r.HealthWait = u.DB.GetSetting("health_wait_seconds", "25")
 		r.Prune = strings.ToLower(u.DB.GetSetting("prune_old_images", "true")) == "true"

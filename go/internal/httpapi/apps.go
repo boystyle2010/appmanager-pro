@@ -56,7 +56,7 @@ func (s *Server) apiApps(w http.ResponseWriter, r *http.Request) {
 		if a.ComposePath != "" {
 			project, _ := a.Get("project")
 			names := []string{project.(string), a.Name, filepath.Base(filepath.Dir(a.ComposePath))}
-			n, skipped = compose.DuplicateState(a.Name, a.ComposePath, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir, get)
+			n, skipped = compose.DuplicateState(a.Name, a.ComposePath, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir, get, s.apps.ComposeFiles(a.Name)...)
 		}
 		a.Ordered = append(a.Ordered, jsonx.KV{Key: "backups", Val: bs}, jsonx.KV{Key: "latest_backup", Val: latest},
 			jsonx.KV{Key: "dup_compose", Val: n}, jsonx.KV{Key: "dup_skipped", Val: skipped})

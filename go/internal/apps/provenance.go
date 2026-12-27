@@ -163,37 +163,60 @@ func (p provenance) byCompose() bool {
 	return p.imageKnown && hash != "" && hash != p.imageLabels[lblHash]
 }
 
-// owns: file `path` (và các file kèm theo) có đúng là file compose của container không.
-func (s *Service) owns(p provenance, service, path string, extra ...string) bool {
+// owns: file `path` có đúng là file compose của container không.
+func (s *Service) owns(p provenance, service, path string) bool {
 	if service == "" {
 		return false
 	}
-	trusted := p.byCompose()
-	for i, f := range append([]string{path}, extra...) {
-		info := s.composes.get(f)
-		if !info.readable {
-			if i == 0 { // file đang hỏng cú pháp: vẫn cho mở để sửa khi nhãn đáng tin
-				return trusted
-			}
-			continue
-		}
-		img, found := info.images[service]
-		if !found {
-			if info.include && trusted {
+	info := s.composes.get(path)
+	if !info.readable { // file đang hỏng cú pháp: vẫn cho mở để sửa khi nhãn đáng tin
+		return p.byCompose()
+	}
+	img, found := info.images[service]
+	if !found {
+		return info.include && p.byCompose()
+	}
+	if p.byCompose() { // image ghi bằng biến, build tại chỗ, hoặc vừa đổi trong file mà chưa áp dụng
+		return true
+	}
+	if img != "" && !strings.Contains(img, "$") {
+		for _, ref := range p.refs {
+			if imageRepo(ref) == imageRepo(img) {
 				return true
-			}
-			continue
-		}
-		if trusted { // image ghi bằng biến, build tại chỗ, hoặc vừa đổi trong file mà chưa áp dụng
-			return true
-		}
-		if img != "" && !strings.Contains(img, "$") {
-			for _, ref := range p.refs {
-				if imageRepo(ref) == imageRepo(img) {
-					return true
-				}
 			}
 		}
 	}
 	return false
+}
+
+// pick (FIX-51): app chạy từ nhiều file (`docker compose -f a.yml -f b.yml`) → file để xem / sửa / nâng tag = file SAU
+// CÙNG ghi image của service (file đó có hiệu lực). "" = không file nào khai báo service này. Chỉ nhận khi chính Compose
+// tạo container: các file này sẽ được chạy cùng nhau, nhãn giả có thể kèm một file lạ.
+func (s *Service) pick(p provenance, service string, files []string) string {
+	if service == "" || !p.byCompose() {
+		return ""
+	}
+	if !s.composes.get(files[0]).readable { // đang hỏng cú pháp: vẫn cho mở để sửa
+		return files[0]
+	}
+	found, image, include := "", "", false
+	for _, f := range files {
+		info := s.composes.get(f)
+		include = include || info.include
+		if img, ok := info.images[service]; ok {
+			found = f
+			if img != "" {
+				image = f
+			}
+		}
+	}
+	switch {
+	case image != "":
+		return image
+	case found != "":
+		return found
+	case include:
+		return files[0]
+	}
+	return ""
 }

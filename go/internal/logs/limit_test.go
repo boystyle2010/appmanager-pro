@@ -37,6 +37,15 @@ func TestLogsAreBounded(t *testing.T) {
 			frame(5, []byte("last\n"))
 		case "huge": // khai 4 GB nhưng chỉ có vài byte
 			frame(0xffffffff, []byte("tail\n"))
+		case "one", "one\n": // một dòng 20 MB, có / không có xuống dòng
+			frame(4, []byte("old\n"))
+			b := bytes.Repeat([]byte("é"), 1<<19)
+			for i := 0; i < 20; i++ {
+				frame(uint32(len(b)), b)
+			}
+			if mode != "one" {
+				frame(1, []byte("\n"))
+			}
 		case "endless":
 			b := bytes.Repeat([]byte("a"), 1<<20)
 			for i := 0; i < 8; i++ {
@@ -61,6 +70,14 @@ func TestLogsAreBounded(t *testing.T) {
 	mode = "huge"
 	if res, err = Fetch(context.Background(), dc, "x", "all", "", "", 100); err != nil || res.Str("text") != "tail\n" {
 		t.Fatal(res, err)
+	}
+	for _, mode = range []string{"one", "one\n"} {
+		res, err = Fetch(context.Background(), dc, "x", "all", "", "", 100)
+		n := len(res.Str("text"))
+		tr, _ := res.Get("truncated")
+		if err != nil || n > MaxText || n < MaxText-8 || tr != true || strings.Contains(res.Str("text"), "\ufffd") {
+			t.Fatal(mode, n, tr, err)
+		}
 	}
 	mode = "endless"
 	_, write, err := Download(context.Background(), dc, "x", "all", "", "")

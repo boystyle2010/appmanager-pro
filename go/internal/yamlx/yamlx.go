@@ -12,6 +12,9 @@ import (
 // MaxNodes: số node tối đa sau khi bung hết alias. File compose thật chỉ vài nghìn.
 const MaxNodes = 200_000
 
+// MaxDepth: số khối lồng nhau tối đa (bản Python cũng dừng ở đây; sâu hơn thì ruamel tràn ngăn xếp).
+const MaxDepth = 100
+
 // Error có dòng / cột để trình soạn compose chỉ đúng chỗ.
 type Error struct {
 	Line, Col int
@@ -32,10 +35,22 @@ func Unmarshal(b []byte, doc *yaml.Node) error {
 	return nil
 }
 
+// UnmarshalMap = Unmarshal rồi giải ra map (cho chỗ chỉ cần giá trị): cùng lỗi có số dòng như trình soạn compose.
+func UnmarshalMap(b []byte, out *map[string]any) error {
+	var doc yaml.Node
+	if err := Unmarshal(b, &doc); err != nil {
+		return err
+	}
+	if len(doc.Content) == 0 {
+		return nil
+	}
+	return doc.Decode(out)
+}
+
 // Check trả *Error khi có alias vòng hoặc bung ra quá MaxNodes.
 func Check(n *yaml.Node) error {
 	c := checker{size: map[*yaml.Node]int{}, open: map[*yaml.Node]bool{}}
-	total := c.walk(n)
+	total := c.walk(n, 0)
 	if c.err != nil {
 		return c.err
 	}
@@ -52,12 +67,18 @@ type checker struct {
 }
 
 // walk: số node sau khi bung alias (chặn trên ở MaxNodes+1 để không tràn số).
-func (c *checker) walk(n *yaml.Node) int {
+func (c *checker) walk(n *yaml.Node, depth int) int {
 	if n == nil || c.err != nil {
 		return 0
 	}
 	if v, ok := c.size[n]; ok {
 		return v
+	}
+	if n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode {
+		if depth++; depth > MaxDepth {
+			c.err = &Error{n.Line, n.Column, "too many nested levels"}
+			return 0
+		}
 	}
 	c.open[n] = true
 	total := 1
@@ -68,7 +89,7 @@ func (c *checker) walk(n *yaml.Node) int {
 			}
 			return
 		}
-		total = min(total+c.walk(x), MaxNodes+1)
+		total = min(total+c.walk(x, depth), MaxNodes+1)
 	}
 	if n.Kind == yaml.AliasNode {
 		add(n.Alias, n)

@@ -165,7 +165,7 @@ def _newest(stream: Iterator[bytes], limit: int) -> tuple[bytes, bool]:
         dropped = True
     if dropped:
         cut = out.find(b"\n")
-        if cut >= 0:
+        if 0 <= cut < len(out) - 1:  # cả đoạn giữ lại là một dòng quá dài: giữ phần cuối của nó
             del out[:cut + 1]
     return bytes(out), dropped
 
@@ -186,16 +186,20 @@ def fetch(name: str, rng: str = "1h", q: str = "", level: str = "", limit: int =
     lines = raw.decode("utf-8", errors="replace").splitlines()
     matched = [ln for ln in lines if flt.match(ln)]
     start = max(0, len(matched) - limit)
-    size = 0
+    size, cut_line = 0, False
     for i in range(len(matched) - 1, start - 1, -1):
         size += len(matched[i].encode("utf-8")) + 1
-        if size > MAX_TEXT and i < len(matched) - 1:
+        if size > MAX_TEXT:
             start = i + 1
             break
+    if matched and start == len(matched):  # riêng dòng mới nhất đã quá dài: giữ phần cuối của nó
+        start -= 1
+        matched[-1] = matched[-1].encode("utf-8")[-(MAX_TEXT - 1):].decode("utf-8", errors="ignore")
+        cut_line = True
     return {
         "name": name, "range": rng, "q": q, "level": level,
         "scanned": len(lines), "capped": dropped or len(lines) >= MAX_SCAN,
-        "matched": len(matched), "truncated": start > 0,
+        "matched": len(matched), "truncated": start > 0 or cut_line,
         "text": "\n".join(matched[start:]) + ("\n" if matched else ""),
     }
 

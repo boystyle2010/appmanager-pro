@@ -3,6 +3,7 @@ package runmgr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func (e *mem) Inspect(_ context.Context, name string) (docker.Obj, error) {
 	if o, ok := e.byName[name]; ok {
 		return o, nil
 	}
-	return nil, errors.New("no such container: " + name)
+	return nil, fmt.Errorf("%w: no such container: %s", docker.ErrNotFound, name)
 }
 
 func (e *mem) InspectImage(_ context.Context, ref string) (docker.Obj, error) {
@@ -80,6 +81,7 @@ func (e *mem) Rename(_ context.Context, id, newName string) error {
 	e.byName[newName] = o
 	e.byName[docker.S(o, "Id")] = o
 	e.renamed = append(e.renamed, newName)
+	e.order = append(e.order, newName)
 	return nil
 }
 
@@ -486,7 +488,7 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 		}
 	}
 	mark("web-amp-old")
-	lines := Recover(ctx, e, dir, nil)
+	lines, _ := Recover(ctx, e, dir, nil, true)
 	if len(lines) != 1 || lines[0] != "web: restored the previous container from web-amp-old and started it" {
 		t.Fatal(lines)
 	}
@@ -498,7 +500,7 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 	e.put(runCtr("web", "new-id", true))
 	e.put(runCtr("web-amp-old", "old-id", false))
 	mark("web-amp-old")
-	lines = Recover(ctx, e, dir, nil)
+	lines, _ = Recover(ctx, e, dir, nil, true)
 	if len(lines) != 1 || !strings.Contains(lines[0], "removed the leftover web-amp-old") || e.byName["web-amp-old"] != nil {
 		t.Fatal(lines)
 	}
@@ -506,7 +508,7 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 	e = &mem{}
 	e.put(runCtr("web", "new-id", false))
 	e.put(runCtr("web-amp-old", "old-id", false))
-	lines = Recover(ctx, e, dir, map[string]bool{"web": true})
+	lines, _ = Recover(ctx, e, dir, map[string]bool{"web": true}, true)
 	if len(lines) != 0 {
 		t.Fatal("busy app must be skipped", lines)
 	}
@@ -514,10 +516,11 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 	e = &mem{}
 	broken := runCtr("web", "new-id", false)
 	broken["State"] = map[string]any{"Running": true, "Restarting": true, "Status": "restarting"}
+	broken["RestartCount"] = 6.0
 	e.put(broken)
 	e.put(runCtr("web-pre-compose-2", "old-id", false))
 	mark("web-pre-compose-2")
-	lines = Recover(ctx, e, dir, nil)
+	lines, _ = Recover(ctx, e, dir, nil, true)
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "web: the new container was not running; removed it") || !strings.Contains(joined, "restored the previous container from web-pre-compose-2 and started it") {
 		t.Fatal(lines)

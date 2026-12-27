@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func (e *runEng) Inspect(_ context.Context, name string) (docker.Obj, error) {
 	if name == "myapp" || name == docker.S(e.obj, "Id") {
 		return e.obj, nil
 	}
-	return nil, errors.New("no such container: " + name)
+	return nil, fmt.Errorf("%w: no such container: %s", docker.ErrNotFound, name)
 }
 func (e *runEng) InspectImage(_ context.Context, ref string) (docker.Obj, error) {
 	if o, ok := e.images[ref]; ok {

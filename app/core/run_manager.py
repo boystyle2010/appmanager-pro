@@ -20,6 +20,8 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Optional
 
+import docker
+
 from app.core import run_pending, yaml_safe
 from app.core.database import DATA_DIR
 
@@ -292,6 +294,33 @@ def _fix_links(links: Optional[list]) -> Optional[list]:
     return [str(l).replace(OLD_SUFFIX + ":", ":", 1) if str(l).split(":", 1)[0].endswith(OLD_SUFFIX) else l for l in links]
 
 
+SAVE_MAX_WAIT = 120  # sửa cấu hình: trình duyệt đang chờ câu trả lời nên không đợi healthcheck lâu hơn
+
+
+def finish_old(old: Any, name: str, backup_name: str, was_running: bool) -> str:
+    """
+    Bản mới chạy được -> xoá container cũ. Healthcheck của bản mới CHƯA báo gì -> giữ container cũ cùng dấu của nó:
+    recover_interrupted_sync xem lại mỗi phút, healthy thì xoá, unhealthy thì trả container cũ về. Trả câu nhật ký.
+    """
+    try:
+        st = (_client().containers.get(name).attrs or {}).get("State") or {}
+        if was_running and (st.get("Health") or {}).get("Status") == "starting":
+            return (f"==> The healthcheck has not reported yet: {backup_name} is kept until it does, and comes back by itself "
+                    "if the new container turns out unhealthy\n")
+    except Exception as exc:
+        logger.warning("Cannot check the new container %s: %s", name, exc)
+    try:
+        old.remove(v=False)
+        run_pending.clear(name)
+        return f"==> Removed {backup_name} (volumes and data kept)\n"
+    except Exception as exc:
+        try:
+            run_pending.save(name, backup_name, old.id, was_running, done=True)
+        except Exception:
+            logger.exception("Cannot update the pending marker of %s", name)
+        return f"[WARN] Could not remove {backup_name}: {exc}\n"
+
+
 async def recreate_stream(
     name: str, image_ref: str, send_log: LogCallback, *, window: int = 25, pull: bool = True,
     force: bool = False, auto_rollback: bool = True, network_mode: str = "", yaml_text: str = "",
@@ -300,6 +329,17 @@ async def recreate_stream(
     Tạo lại container `name` bằng image `image_ref` (cùng cấu hình). Trả về
     {"ok", "changed", "rolled_back", "reason", "old_image_id", "new_image_id"}.
     """
+    with run_pending.working(name) as free:
+        if not free:
+            return {"ok": False, "reason": run_pending.BUSY}
+        return await _recreate(name, image_ref, send_log, window=window, pull=pull, force=force,
+                               auto_rollback=auto_rollback, network_mode=network_mode, yaml_text=yaml_text)
+
+
+async def _recreate(
+    name: str, image_ref: str, send_log: LogCallback, *, window: int, pull: bool, force: bool, auto_rollback: bool,
+    network_mode: str, yaml_text: str,
+) -> dict[str, Any]:
     from app.core.updater import _diagnostics_sync, _wait_healthy
 
     client = _client()
@@ -363,10 +403,12 @@ async def recreate_stream(
     dependents = await asyncio.to_thread(_dependents_sync, name, attrs.get("Id") or "")
     was_running = (attrs.get("State") or {}).get("Running", False)
     backup_name = f"{name}{OLD_SUFFIX}"
-    try:  # còn sót container -amp-old của lần trước (vd mất điện giữa chừng) -> xoá trước
-        await asyncio.to_thread(run_pending.clear_stale, client, name, backup_name)
+    try:  # còn container giữ tạm của lần trước (vd mất điện giữa chừng) -> dọn trước
+        note = await asyncio.to_thread(run_pending.clear_stale, client, name, backup_name)
     except Exception as exc:
         return {"ok": False, "reason": str(exc)}
+    if note:
+        await send_log(note)
     try:
         run_pending.save(name, backup_name, old.id, was_running)
     except Exception as exc:
@@ -396,18 +438,13 @@ async def recreate_stream(
         healthy, reason = (True, "Container created (it was stopped before, so it is left stopped)")
         if was_running:
             await send_log(f"==> Checking the new container for {window}s...\n")
-            healthy, reason = await _wait_healthy(name, send_log, window, None)
+            healthy, reason = await _wait_healthy(name, send_log, window, None, **({"max_wait": SAVE_MAX_WAIT} if yaml_text else {}))
     except Exception as exc:
         healthy, reason = False, f"Cannot create/start the new container: {str(exc)[:300]}"
     await send_log(f"==> {reason}\n")
 
     if healthy:
-        try:
-            await asyncio.to_thread(old.remove, v=False)
-            run_pending.clear(name)
-            await send_log(f"==> Removed {backup_name} (volumes and data kept)\n")
-        except Exception as exc:
-            await send_log(f"[WARN] Could not remove {backup_name}: {exc}\n")
+        await send_log(await asyncio.to_thread(finish_old, old, name, backup_name, was_running))
         try:
             new_c = await asyncio.to_thread(client.containers.get, name)
             await asyncio.to_thread(save_snapshot, name, new_c.attrs, new_image.attrs.get("Config") or {})
@@ -501,15 +538,24 @@ def recreate_from_snapshot_sync(name: str, snapshot: dict[str, Any], image_ref: 
     Khôi phục: tạo lại container `name` từ bản cấu hình đã lưu (lúc sao lưu) với image `image_ref`, rồi chạy.
     Container hiện tại (nếu còn) được giữ tạm dưới tên <name>-amp-old cho tới khi container mới chạy ổn.
     """
+    with run_pending.working(name) as free:
+        if not free:
+            return False, run_pending.BUSY
+        return _recreate_from_snapshot(name, snapshot, image_ref, log)
+
+
+def _recreate_from_snapshot(name: str, snapshot: dict[str, Any], image_ref: str, log: list[str]) -> tuple[bool, str]:
     client = _client()
     attrs = snapshot.get("attrs") or {}
     built = build_create_config(attrs, snapshot.get("image_config") or {}, image_ref)
     old = None
     backup_name = f"{name}{OLD_SUFFIX}"
     try:
-        run_pending.clear_stale(client, name, backup_name)
+        note = run_pending.clear_stale(client, name, backup_name)
     except Exception as exc:
         return False, str(exc)
+    if note:
+        log.append(note.strip())
     try:
         old = client.containers.get(name)
     except Exception:
@@ -544,11 +590,7 @@ def recreate_from_snapshot_sync(name: str, snapshot: dict[str, Any], image_ref: 
     log.append(f"New container: {why}")
     if ok:
         if old is not None:
-            try:
-                old.remove(v=False)
-                run_pending.clear(name)
-            except Exception:
-                pass
+            log.append(finish_old(old, name, backup_name, True).strip())
         try:
             save_snapshot(name, client.containers.get(name).attrs, snapshot.get("image_config") or {})
         except Exception:
@@ -790,62 +832,77 @@ def settings_differ(cur: dict[str, Any], snap: dict[str, Any]) -> bool:
 
 
 # ---------------------------------------------------------------- tự phục hồi sau sự cố (mất điện / Docker khởi động lại)
-def recover_interrupted_sync(busy: Optional[set[str]] = None) -> list[str]:
+def recover_interrupted_sync(busy: Optional[set[str]] = None, startup: bool = True) -> list[str]:
     """
     Chỉ đụng container có dấu của AppManager (run_pending: đúng tên + đúng ID), không dựa vào mỗi cái tên.
     Cập nhật / sửa / chuyển compose bị cắt ngang (mất điện, Docker hoặc AppManager khởi động lại) có thể để lại
     container cũ dưới tên tạm (<tên>-amp-old, <tên>-pre-compose-<số>):
       - không còn container tên gốc -> đổi tên container cũ về tên gốc và chạy lại (nếu trước đó nó đang chạy);
-      - container mới đã có và đang chạy ổn -> xoá container cũ (giữ volume);
+      - container mới CHẮC CHẮN chạy ổn (healthcheck healthy / chạy liền vài chục giây) -> xoá container cũ (giữ volume);
+      - chưa chắc (healthcheck còn "starting", vừa chạy) -> chưa đụng gì, lần xem lại sau (mỗi phút, startup=False) quyết định;
       - container mới có nhưng không chạy được -> xoá container mới, trả container cũ về và chạy lại.
-    `busy`: các app đang được cập nhật trong tiến trình này (bỏ qua). Trả về danh sách việc đã làm.
+    Container cũ được cố ý giữ (tắt tự trả lại) không bao giờ bị xoá hay tự đổi về.
+    `busy`: các app đang được cập nhật trong tiến trình này (bỏ qua). Trả về danh sách việc đã làm; không hỏi được Docker -> lỗi.
     """
     import re as _re
 
     busy = busy or set()
     client = _client()
     actions: list[str] = []
-    try:
-        containers = client.containers.list(all=True)
-    except Exception:
-        return actions
-    names = {c.name: c for c in containers}
+    containers = client.containers.list(all=True)
     for c in containers:
         m = _re.match(r"^(.+?)(?:-amp-old|-pre-compose-\d+)$", c.name)
-        if not m:
+        if not m or m.group(1) in busy:
             continue
-        base = m.group(1)
-        if base in busy:
-            continue
-        old_name = c.name
-        mark = run_pending.load(base)
-        if not mark or mark.get("leftover") != old_name or mark["old_id"] != c.id:
+        with run_pending.working(m.group(1)) as free:
+            if free:
+                actions += _recover_one(client, m.group(1), c, startup)
+    return actions + (_recover_before_rename(client, busy, containers) if startup else [])
+
+
+def _recover_one(client: Any, base: str, c: Any, startup: bool) -> list[str]:
+    old_name = c.name
+    mark = run_pending.load(base)
+    if not mark or mark.get("leftover") != old_name or mark["old_id"] != c.id:
+        if startup:
             logger.info("Recovery: left %s alone, not created by AppManager", old_name)
-            continue  # FIX-43: chỉ trùng tên, không phải container AppManager giữ tạm
-        was_running = bool(mark.get("was_running"))
-        cur = names.get(base)
+        return []  # FIX-43: chỉ trùng tên, không phải container AppManager giữ tạm
+    if mark.get("kept"):
+        return []  # người dùng đã tắt tự trả lại: giữ cả hai container như lúc kết thúc
+    was_running = bool(mark.get("was_running"))
+    try:
+        c.reload()
+        if c.name != old_name:
+            return []  # vừa được xử lý xong ở nơi khác
         try:
-            if cur is not None:
-                cur.reload()
-                st = cur.attrs.get("State") or {}
-                health = (st.get("Health") or {}).get("Status") or ""
-                if st.get("Running") and not st.get("Restarting") and health != "unhealthy":
-                    c.remove(v=False)
-                    run_pending.clear(base)
-                    actions.append(f"{base}: the new container is running; removed the leftover {old_name}")
-                    continue
-                if mark.get("kept"):
-                    continue  # người dùng đã tắt tự trả lại: giữ cả hai container như lúc kết thúc
-                cur.remove(force=True)
-                actions.append(f"{base}: the new container was not running; removed it")
-            c.rename(base)
-            run_pending.clear(base)
-            if was_running or (cur is not None):
+            cur = client.containers.get(base)
+        except docker.errors.NotFound:
+            cur = None
+        actions = []
+        if cur is not None:
+            state = "ok" if mark.get("done") else run_pending.container_state(cur.attrs or {}, startup)
+            if state == "wait":
+                return []
+            if state == "stopped":  # người dùng tự tắt app lúc còn đang chờ: để nguyên, không bật bản cũ lên
+                run_pending.save(base, old_name, c.id, was_running, kept=True)
+                return []
+            if state == "ok":
+                c.remove(v=False)
+                run_pending.clear(base)
+                return [f"{base}: the new container is running; removed the leftover {old_name}"]
+            cur.remove(force=True)
+            actions.append(f"{base}: the new container was not running; removed it")
+        elif mark.get("done") or not startup:  # app bị người dùng gỡ trong lúc chờ: không tự dựng lại bản cũ
+            return [f"{base}: {run_pending.set_aside(c, base)}"]
+        c.rename(base)
+        try:
+            if was_running:
                 c.start()
-            actions.append(f"{base}: restored the previous container from {old_name}" + (" and started it" if (was_running or cur is not None) else ""))
-        except Exception as exc:
-            actions.append(f"{base}: could not recover {old_name}: {exc}")
-    return actions + _recover_before_rename(client, busy, containers)
+        finally:
+            run_pending.clear(base)
+        return actions + [f"{base}: restored the previous container from {old_name}" + (" and started it" if was_running else "")]
+    except Exception as exc:
+        return [f"{base}: could not recover {old_name}: {exc}"]
 
 
 def _recover_before_rename(client: Any, busy: set[str], containers: list[Any]) -> list[str]:

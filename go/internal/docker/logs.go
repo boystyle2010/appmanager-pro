@@ -142,7 +142,7 @@ func (s *LogStream) All(limit int) (out []byte, dropped bool, err error) {
 		out, dropped = out[len(out)-limit:], true
 	}
 	if dropped {
-		if i := bytes.IndexByte(out, '\n'); i >= 0 {
+		if i := bytes.IndexByte(out, '\n'); i >= 0 && i < len(out)-1 { // cả đoạn giữ lại là một dòng quá dài: giữ phần cuối
 			out = out[i+1:]
 		}
 	}

@@ -112,7 +112,7 @@ func cut(s string, n int) string {
 }
 
 // restoreVersion = _restore_version(): đưa compose + image về đúng lúc sao lưu. Trả (đã tạo lại container, thông báo).
-func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, currentImageID string, log *[]string) (bool, string, error) {
+func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, name, currentImageID string, log *[]string) (bool, string, error) {
 	imageID := metaStr(meta, "image_id")
 	imageRef := metaStr(meta, "image_ref")
 	composePath := metaStr(meta, "compose_path")
@@ -131,6 +131,21 @@ func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, curren
 			return false, "Image was not changed: docker-compose.yml of the app is unknown.", nil
 		}
 		return false, "", nil
+	}
+	// App chạy từ nhiều file compose: phải đọc được đủ các file rồi mới tạo lại (thiếu một file là mất cấu hình trong đó)
+	files, _ := metaAny(meta, "compose_files").([]any)
+	if s.Lookup != nil {
+		path, manage, found := s.Lookup(ctx, name)
+		if found && path == "" && manage == "compose" || !found && len(files) > 0 {
+			names := []string{composePath}
+			if len(files) > 0 {
+				names = nil
+				for _, f := range files {
+					names = append(names, pyx.Str(f))
+				}
+			}
+			return false, "Image and docker-compose.yml were not changed: this app runs from several compose files and they cannot all be used: " + strings.Join(names, ", "), nil
+		}
 	}
 	current, err := pyx.ReadText(composePath)
 	if err != nil {
@@ -188,8 +203,8 @@ func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, curren
 			*log = append(*log, "Image reference in docker-compose.yml reverted (previous file saved as .bak)")
 		}
 	}
-	*log = append(*log, fmt.Sprintf("$ docker compose -f %s up -d --force-recreate --no-deps %s", composePath, service))
-	args := append(s.ComposeCmd(composePath), "up", "-d", "--force-recreate", "--no-deps", service)
+	args := append(s.ComposeCmd(composePath, name), "up", "-d", "--force-recreate", "--no-deps", service)
+	*log = append(*log, "$ "+strings.Join(args, " "))
 	cctx, cancel := context.WithTimeout(ctx, 600*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)

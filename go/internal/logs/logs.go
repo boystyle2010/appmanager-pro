@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
@@ -156,10 +157,20 @@ func Fetch(ctx context.Context, dc *docker.Client, name, rng, q, level string, l
 	from := max(0, len(matched)-int(limit))
 	size := 0
 	for i := len(matched) - 1; i >= from; i-- {
-		if size += len(matched[i]) + 1; size > MaxText && i < len(matched)-1 {
+		if size += len(matched[i]) + 1; size > MaxText {
 			from = i + 1
 			break
 		}
+	}
+	cutLine := false
+	if len(matched) > 0 && from == len(matched) { // riêng dòng mới nhất đã quá dài: giữ phần cuối của nó
+		from--
+		last := matched[from]
+		last = last[len(last)-(MaxText-1):]
+		for len(last) > 0 && !utf8.RuneStart(last[0]) {
+			last = last[1:]
+		}
+		matched[from], cutLine = last, true
 	}
 	if len(matched) > 0 {
 		text = strings.Join(matched[from:], "\n") + "\n"
@@ -167,7 +178,7 @@ func Fetch(ctx context.Context, dc *docker.Client, name, rng, q, level string, l
 	return jsonx.Ordered{
 		{Key: "name", Val: name}, {Key: "range", Val: rng}, {Key: "q", Val: q}, {Key: "level", Val: level},
 		{Key: "scanned", Val: len(lines)}, {Key: "capped", Val: dropped || len(lines) >= MaxScan},
-		{Key: "matched", Val: len(matched)}, {Key: "truncated", Val: from > 0},
+		{Key: "matched", Val: len(matched)}, {Key: "truncated", Val: from > 0 || cutLine},
 		{Key: "text", Val: text},
 	}, nil
 }

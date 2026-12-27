@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ type Request struct {
 	Extra jsonx.Ordered
 	// ComposeProject = nhãn com.docker.compose.project. Rỗng = không thêm -p (FIX-34).
 	ComposeProject string
+	// ComposeCmd + ComposeFiles: AppManager chạy từ nhiều file compose → lệnh gốc đủ mọi -f. nil = một file.
+	ComposeCmd, ComposeFiles []string
 	// Running: job hiện tại còn container phụ. nil + job còn non → coi như đang chạy (không ghi đè).
 	Running func() bool
 	// OnAbandon ghi Lịch sử khi helper đã chết mà job chưa hết 20 phút. nil = chỉ xoá job.
@@ -180,6 +183,7 @@ func jobJSON(r Request, _ string) jsonx.Ordered {
 		{Key: "service", Val: r.Service},
 		{Key: "compose_project", Val: r.ComposeProject},
 		{Key: "compose_path", Val: r.ComposePath},
+		{Key: "compose_cmd", Val: append([]string{}, r.ComposeCmd...)},
 		{Key: "compose_original", Val: original},
 		{Key: "old_image_id", Val: r.OwnImageID},
 		{Key: "old_container_id", Val: r.OwnID},
@@ -202,7 +206,17 @@ func jobJSON(r Request, _ string) jsonx.Ordered {
 
 func specOf(r Request, dataHost string) Spec {
 	binds := []string{"/var/run/docker.sock:/var/run/docker.sock:rw"}
-	if dir := strings.TrimRight(filepath.Dir(r.ComposePath), string(filepath.Separator)); r.ComposePath != "" && dir != "" && dir != "." {
+	var dirs []string
+	for _, f := range append([]string{r.ComposePath}, r.ComposeFiles...) {
+		if dir := strings.TrimRight(filepath.Dir(f), string(filepath.Separator)); f != "" && dir != "" && dir != "." {
+			dirs = append(dirs, dir)
+		}
+	}
+	if i := slices.Index(r.ComposeCmd, "--project-directory"); i >= 0 && i+1 < len(r.ComposeCmd) {
+		dirs = append(dirs, r.ComposeCmd[i+1])
+	}
+	slices.Sort(dirs)
+	for _, dir := range slices.Compact(dirs) {
 		binds = append(binds, dir+":"+dir+":rw")
 	}
 	binds = append(binds, dataHost+":"+r.DataDir+":rw")

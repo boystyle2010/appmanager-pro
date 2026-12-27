@@ -2,6 +2,7 @@ package compose
 
 import (
 	"fmt"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -165,7 +166,7 @@ func (d *Deployer) Deploy(appIDRaw, raw string, log func(string)) map[string]any
 		log = func(string) {}
 	}
 	var parsed map[string]any
-	if err := yaml.Unmarshal([]byte(raw), &parsed); err != nil {
+	if err := yamlx.UnmarshalMap([]byte(raw), &parsed); err != nil {
 		log(fmt.Sprintf("[ERROR] YAML syntax error: %s\n", err.Error()))
 		return map[string]any{"ok": false, "error": err.Error()}
 	}

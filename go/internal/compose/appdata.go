@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 )
 
 // dataTargets: các thư mục thật sự thuộc app để xoá khi gỡ (FIX-45). Thư mục AppData suy từ mount đầu tiên có thể là
@@ -48,12 +50,7 @@ func within(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
-func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	return filepath.Clean(p)
-}
+func realPath(p string) string { return pyx.Realpath(p) }
 
 // folderUsers: container khác đang dùng một trong các thư mục này. Không hỏi được Docker → lỗi (không được xoá).
 func (u *Uninstaller) folderUsers(paths []string, except string) ([]string, error) {
@@ -155,10 +152,10 @@ func mountsIn(table, dir string) ([]string, error) {
 }
 
 func filterMounts(all []string, dir string) []string {
-	real := realPath(dir)
+	real, clean := realPath(dir), filepath.Clean(dir)
 	var out []string
 	for _, m := range all {
-		if within(m, real) {
+		if within(m, real) || within(m, clean) {
 			out = append(out, m)
 		}
 	}

@@ -12,7 +12,7 @@ import (
 // BodyFromYAML = body_from_yaml(): cấu hình tạo container từ YAML (đúng 1 service).
 func BodyFromYAML(attrs, oldImageCfg map[string]any, yamlText, name string) (Built, error) {
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(yamlText), &doc); err != nil {
+	if err := yamlx.UnmarshalMap([]byte(yamlText), &doc); err != nil {
 		return Built{}, err
 	}
 	svcs, _ := doc["services"].(map[string]any)

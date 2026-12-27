@@ -482,7 +482,7 @@ func TestRunSnapshotUsesHook(t *testing.T) {
 	s := New(t.TempDir(), t.TempDir(), nil)
 	meta := jsonx.Ordered{{Key: "run_snapshot", Val: jsonx.Ordered{{Key: "attrs", Val: jsonx.Ordered{}}}}, {Key: "compose_path", Val: ""}}
 	var log []string
-	if _, _, err := s.restoreVersion(t.Context(), meta, "", &log); err == nil {
+	if _, _, err := s.restoreVersion(t.Context(), meta, "app", "", &log); err == nil {
 		t.Fatal("no hook: want error")
 	}
 	called := ""
@@ -490,14 +490,14 @@ func TestRunSnapshotUsesHook(t *testing.T) {
 		called = cur
 		return true, "Image 1 and container settings restored.", nil
 	}
-	ok, msg, err := s.restoreVersion(t.Context(), meta, "sha256:cur", &log)
+	ok, msg, err := s.restoreVersion(t.Context(), meta, "app", "sha256:cur", &log)
 	if !ok || err != nil || called != "sha256:cur" || msg != "Image 1 and container settings restored." {
 		t.Fatalf("hook not used: %v %q %v %q", ok, msg, err, called)
 	}
 	// có compose_path → không dùng nhánh docker run
 	called = ""
 	meta = append(meta[:1], jsonx.KV{Key: "compose_path", Val: "/nope/docker-compose.yml"})
-	if _, _, err := s.restoreVersion(t.Context(), meta, "x", &log); err != nil || called != "" {
+	if _, _, err := s.restoreVersion(t.Context(), meta, "app", "x", &log); err != nil || called != "" {
 		t.Fatalf("compose path set: hook must not run (%v %q)", err, called)
 	}
 }

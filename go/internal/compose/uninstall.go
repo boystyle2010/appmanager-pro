@@ -30,7 +30,9 @@ type Uninstaller struct {
 	FolderUsers func(path, except string) ([]string, error)
 	MountPoints func() ([]string, error) // nil = /proc/self/mountinfo
 	StackNames  func(project, except string) []string
-	ComposeCmd  func(path string) []string
+	ComposeCmd  func(path, name string) []string
+	// Released: app đã gỡ mà AppManager còn giữ container cũ của nó → đổi sang tên thường, trả câu nhật ký.
+	Released    func(name string) string
 	Run         func(cmd []string, cwd string) (int, string)
 	StopRemove  func(name string, removeImage bool, imageID string) error
 	RemoveImage func(id string) (string, error)
@@ -123,7 +125,7 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 	shared := info.ComposePath != "" && info.Service != "" && others > 0
 	composeExists := info.ComposePath != "" && isFile(info.ComposePath)
 	if shared && composeExists {
-		cmd := append(u.cmd(info.ComposePath), "rm", "-s", "-f", info.Service)
+		cmd := append(u.cmd(info.ComposePath, name), "rm", "-s", "-f", info.Service)
 		rc, out := u.run(cmd, filepath.Dir(info.ComposePath))
 		logs = append(logs, strings.TrimSpace(out))
 		if rc != 0 {
@@ -140,7 +142,7 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 			logs = append(logs, "Kept the AppData folder because it may be shared by the other services.")
 		}
 	} else if composeExists {
-		cmd := append(u.cmd(info.ComposePath), "down", "--remove-orphans")
+		cmd := append(u.cmd(info.ComposePath, name), "down", "--remove-orphans")
 		if removeImages {
 			cmd = append(cmd, "--rmi", "all")
 		}
@@ -168,6 +170,9 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 	if removeAppData && info.AppData != "" {
 		logs = append(logs, u.removeAppData(info)...)
 	}
+	if u.Released != nil {
+		logs = append(logs, u.Released(name))
+	}
 	if len(also) > 0 {
 		for _, other := range also {
 			r := u.Uninstall(other, false, false, false, "", nil)
@@ -185,9 +190,9 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 	return map[string]any{"ok": true, "logs": joinLogs(logs)}
 }
 
-func (u *Uninstaller) cmd(path string) []string {
+func (u *Uninstaller) cmd(path, name string) []string {
 	if u.ComposeCmd != nil {
-		return u.ComposeCmd(path)
+		return u.ComposeCmd(path, name)
 	}
 	return []string{"docker", "compose", "-f", path}
 }
@@ -238,13 +243,7 @@ func safeSub(target, parent string) bool {
 	if target == "" || parent == "" {
 		return false
 	}
-	t, err1 := filepath.EvalSymlinks(target)
-	p, err2 := filepath.EvalSymlinks(parent)
-	if err1 != nil || err2 != nil {
-		t, p = target, parent
-	}
-	t, _ = filepath.Abs(t)
-	p, _ = filepath.Abs(p)
+	t, p := realPath(target), realPath(parent)
 	if t == p {
 		return false
 	}

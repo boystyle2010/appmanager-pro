@@ -114,7 +114,7 @@ def _probe_container_sync(name: str) -> dict[str, Any]:
     }
 
 
-HEALTH_MAX_WAIT = 120
+HEALTH_MAX_WAIT = 600  # app có start_period dài: chờ đúng theo healthcheck của nó, không coi "đang chạy" là đạt
 
 
 def _healthcheck_limit(hc: dict[str, Any]) -> int:
@@ -147,13 +147,13 @@ def _judge(info: dict[str, Any], base_count: int) -> Optional[tuple[bool, str]]:
 
 
 async def _wait_healthy(
-    name: str, send_log: LogCallback, window: int, baseline: Optional[dict] = None
+    name: str, send_log: LogCallback, window: int, baseline: Optional[dict] = None, max_wait: int = HEALTH_MAX_WAIT
 ) -> tuple[bool, str]:
     """
     Theo dõi container mới trong `window` giây. Coi là hỏng nếu: thoát với mã lỗi, đang restart liên tục,
     RestartCount tăng, hoặc healthcheck báo unhealthy. Có healthcheck 'healthy' thì kết luận ngay.
     Container có healthcheck mà hết `window` vẫn 'starting' -> đợi tiếp tới khi healthcheck kịp kết luận
-    (start_period + vài lần kiểm tra, tối đa 120 s) thay vì coi "đang chạy" là đạt.
+    (start_period + vài lần kiểm tra, tối đa max_wait giây) thay vì coi "đang chạy" là đạt.
     """
     progress = HEALTH_PROGRESS.get()
     waited = 0
@@ -174,7 +174,7 @@ async def _wait_healthy(
             return True, "Healthcheck is healthy"
         waiting_hc = info["health"] == "starting" and info["hc_limit"] > 0
         if waiting_hc:
-            limit = max(window, info["hc_limit"])
+            limit = max(window, min(max_wait, info["hc_limit"]))
         if progress:
             try:
                 progress(waited, limit, waiting_hc)
@@ -186,7 +186,7 @@ async def _wait_healthy(
         await asyncio.sleep(step)
         waited += step
     if last == "running" and info["health"] == "starting":
-        # start_period rất dài (> 120 s): không chờ được tới lúc healthcheck kết luận -> đang chạy là đạt
+        # hết max_wait mà healthcheck chưa kết luận -> đang chạy là đạt (docker run: container cũ còn được giữ, xem finish_old)
         return True, f"Running after {waited}s (healthcheck has not reported yet)"
     return (last == "running"), (f"Status after {waited}s: {last}")
 
@@ -274,7 +274,7 @@ async def _rollback_to_previous(
     elif not compose_changed and not data_backup:
         return False, "Previous image is unknown"
 
-    cmd = [*compose_cmd(compose_path), "up", "-d", "--force-recreate", "--no-deps"]
+    cmd = [*compose_cmd(compose_path, container_name), "up", "-d", "--force-recreate", "--no-deps"]
     if service:
         cmd.append(service)
 
@@ -313,6 +313,37 @@ async def _rollback_to_previous(
     return ok, reason
 
 
+_RECOVERED = False  # đã phục hồi xong một lượt kể từ khi AppManager khởi động
+
+
+def recover_and_record() -> None:
+    """
+    Phục hồi container bị cắt ngang lúc cập nhật / sửa + ghi Lịch sử. Gọi khi khởi động và mỗi phút (xem lại những app mà
+    lần trước healthcheck của container mới chưa kết luận).
+    """
+    global _RECOVERED
+    from app.core import run_pending
+    from app.core.run_manager import recover_interrupted_sync
+
+    startup = not _RECOVERED
+    if not startup and not any(not (run_pending.load(n) or {"kept": True}).get("kept") for n in run_pending.names()):
+        return
+    busy = {n for n, lock in _UPDATE_LOCKS.items() if lock.locked()}
+    if SELF_JOB_FILE.exists():  # container phụ đang cập nhật AppManager: nó tự lo container cũ / rollback
+        try:
+            busy.add(_own_container(get_docker_client()).name)
+        except Exception:
+            busy.add("appmanager-pro")
+    lines = recover_interrupted_sync(busy, startup)
+    _RECOVERED = True
+    for line in lines:
+        logger.warning("Recovery: %s", line)
+        if not startup and "could not recover" in line:
+            continue  # thử lại mỗi phút: không ghi Lịch sử mỗi lần
+        name = line.split(":", 1)[0]
+        add_update_history(name, name, "", "", "recovery", "rolled_back" if "restored" in line else "success", line[:300])
+
+
 SELF_HELPER_NAME = "appmanager-pro-self-updater"
 SELF_JOB_FILE = DATA_DIR / "self-update-job.json"
 SELF_RESULT_FILE = DATA_DIR / "self-update-result.json"
@@ -344,7 +375,6 @@ def _trigger_self_update_helper(
     mode: "update" (pull + tạo lại) hoặc "recreate" (sau khi sửa compose).
     compose_original: nội dung compose trước khi đổi (để trả lại khi rollback); None = compose không đổi.
     """
-    compose_dir = str(Path(compose_path).parent) if compose_path else ""
     client = get_docker_client()
     try:
         client.containers.get(SELF_HELPER_NAME).remove(force=True)
@@ -353,6 +383,19 @@ def _trigger_self_update_helper(
     collect_self_update_result()  # kết quả cũ chưa đọc (nếu có) -> ghi lại trước khi ghi đè
 
     own = _own_container(client)
+    folders: set[str] = set()  # thư mục (đường dẫn host) container phụ cần: của mọi file compose + thư mục project
+    base_cmd: list[str] = []
+    if compose_path:
+        try:
+            get_app_by_name(own.name)  # cập nhật COMPOSE_SETS
+        except Exception:
+            logger.exception("Cannot list the compose files of AppManager")
+        base_cmd = compose_cmd(compose_path, own.name)
+        files = ((own.attrs.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.project.config_files") or ""
+        if "," in files and not Path(files).is_file() and base_cmd.count("-f") < 2:
+            raise RuntimeError(f"AppManager runs from several compose files and not all of them can be read: {files}")
+        folders = {str(Path(compose_path).parent)} | {str(Path(v).parent) for k, v in zip(base_cmd, base_cmd[1:]) if k == "-f"}
+        folders |= {v for k, v in zip(base_cmd, base_cmd[1:]) if k == "--project-directory"}
     labels = (own.attrs.get("Config") or {}).get("Labels") or {}
     data_volume: dict[str, dict[str, str]] = {}
     for m in own.attrs.get("Mounts") or []:
@@ -371,6 +414,7 @@ def _trigger_self_update_helper(
         "container": own.name,
         "service": labels.get("com.docker.compose.service") or "",
         "compose_path": compose_path,
+        "compose_cmd": base_cmd,
         "compose_original": compose_original,
         "old_image_id": own.image.id,
         "old_container_id": own.id,
@@ -415,7 +459,7 @@ def _trigger_self_update_helper(
             detach=True,
             volumes={
                 "/var/run/docker.sock": {"bind": "/var/run/docker.sock", "mode": "rw"},
-                **({compose_dir: {"bind": compose_dir, "mode": "rw"}} if compose_dir else {}),
+                **{d: {"bind": d, "mode": "rw"} for d in sorted(folders)},
                 **data_volume,
             },
             name=SELF_HELPER_NAME,
@@ -819,7 +863,7 @@ async def _update_app_stream_impl(
         baseline = None
 
     # Bước 1: docker compose pull
-    pull_cmd = [*compose_cmd(compose_path), "pull"]
+    pull_cmd = [*compose_cmd(compose_path, container_name), "pull"]
     if service:
         pull_cmd.append(service)
     await send_log(f"$ {' '.join(pull_cmd)}\n")
@@ -838,7 +882,7 @@ async def _update_app_stream_impl(
         return {"ok": False, "error": f"Pull failed (exit {rc})"}
 
     # Bước 2: docker compose up -d
-    up_cmd = [*compose_cmd(compose_path), "up", "-d", "--remove-orphans"]
+    up_cmd = [*compose_cmd(compose_path, container_name), "up", "-d", "--remove-orphans"]
     if service:
         up_cmd.append(service)
     await send_log(f"\n$ {' '.join(up_cmd)}\n")

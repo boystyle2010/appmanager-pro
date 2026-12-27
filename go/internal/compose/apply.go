@@ -2,6 +2,7 @@ package compose
 
 import (
 	"fmt"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"os"
 	"path/filepath"
 	"sort"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
-	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -24,6 +24,7 @@ const (
 type Probe struct {
 	ID, Status, Health string
 	Restarting         bool
+	HCLimit            int // giây để healthcheck kịp kết luận (0 = không có healthcheck)
 	RestartCount       int
 	ExitCode           int
 }
@@ -35,7 +36,7 @@ type Applier struct {
 	// Held = lock.locked() (không chiếm). nil = không ai giữ.
 	Held         func(name string) bool
 	Validate     func(yaml, dir string) (bool, string)
-	Up           func(composePath, dir string, extra []string) (int, string)
+	Up           func(name, composePath, dir string, extra []string) (int, string)
 	Probe        func(name string) (Probe, error)
 	Wait         func(name string, log func(string), window int, base *Probe) (bool, string)
 	Diag         func(name string) string
@@ -54,10 +55,25 @@ type Applier struct {
 	// SyncWatch: test chạy theo dõi trong cùng goroutine.
 	SyncWatch bool
 
+	// Shared: tiến trình + số lần sửa của mọi app. Máy chủ dựng một Applier cho mỗi request nên phải dùng CHUNG
+	// (FIX-56): không thì /compose/apply-status luôn trống và lần lưu mới không huỷ được theo dõi của lần trước.
+	Shared *ApplyState
+
+	who string
+}
+
+// ApplyState = _APPLY_STATE + _WATCH_TASKS.
+type ApplyState struct {
 	mu    sync.Mutex
 	state map[string]jsonx.Ordered
 	gen   map[string]int
-	who   string
+}
+
+func (a *Applier) shared() *ApplyState {
+	if a.Shared == nil {
+		a.Shared = &ApplyState{}
+	}
+	return a.Shared
 }
 
 func (a *Applier) now() time.Time {
@@ -86,40 +102,44 @@ func (a *Applier) ProgressName() string            { return a.who }
 func (a *Applier) SetState(name string, kv ...any) { a.set(name, kv...) }
 
 func (a *Applier) set(name string, kv ...any) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.state == nil {
-		a.state = map[string]jsonx.Ordered{}
+	sh := a.shared()
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.state == nil {
+		sh.state = map[string]jsonx.Ordered{}
 	}
-	st := a.state[name]
+	st := sh.state[name]
 	for i := 0; i+1 < len(kv); i += 2 {
 		st = st.Set(kv[i].(string), kv[i+1])
 	}
 	st = st.Set("at", jsonx.PyFloat(float64(a.now().UnixNano())/1e9))
-	a.state[name] = st
+	sh.state[name] = st
 }
 
 func (a *Applier) nextGen(name string) int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.gen == nil {
-		a.gen = map[string]int{}
+	sh := a.shared()
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.gen == nil {
+		sh.gen = map[string]int{}
 	}
-	a.gen[name]++
-	return a.gen[name]
+	sh.gen[name]++
+	return sh.gen[name]
 }
 
 func (a *Applier) generation(name string) int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.gen[name]
+	sh := a.shared()
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	return sh.gen[name]
 }
 
 // Status = apply_status(). Thứ tự khoá = thứ tự đã ghi (until bị bỏ; remaining thêm cuối khi phase watch).
 func (a *Applier) Status(name string) jsonx.Ordered {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	st := append(jsonx.Ordered(nil), a.state[name]...)
+	sh := a.shared()
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	st := append(jsonx.Ordered(nil), sh.state[name]...)
 	if len(st) == 0 {
 		return jsonx.Ordered{{Key: "phase", Val: ""}}
 	}
@@ -153,11 +173,12 @@ func (a *Applier) Apply(name, title, version, service, composePath, raw string, 
 	}
 	g := a.nextGen(name) // lần sửa mới huỷ theo dõi cũ (theo dõi cũ thấy generation lệch thì dừng, không trả compose)
 	a.who = name
-	a.mu.Lock()
-	if a.state != nil {
-		delete(a.state, name)
+	sh := a.shared()
+	sh.mu.Lock()
+	if sh.state != nil {
+		delete(sh.state, name)
 	}
-	a.mu.Unlock()
+	sh.mu.Unlock()
 	a.set(name, "phase", "apply", "waited", 0, "total", 0, "hc", false)
 	res, after := a.locked(name, title, version, service, composePath, raw, isSelf)
 	if unlock != nil {
@@ -233,7 +254,7 @@ func (a *Applier) locked(name, title, version, service, composePath, raw string,
 	}
 	rc, upLogs := 1, ""
 	if a.Up != nil {
-		rc, upLogs = a.Up(composePath, dir, nil)
+		rc, upLogs = a.Up(name, composePath, dir, nil)
 	}
 	started := a.mono()
 	lines = append(lines, upLogs)
@@ -264,7 +285,11 @@ func (a *Applier) locked(name, title, version, service, composePath, raw string,
 		remaining := 0
 		if unchanged == "" && a.Probe != nil {
 			if now, err := a.Probe(newName); err == nil && now.Status == "running" {
-				remaining = int(WatchTotalSeconds - (a.mono() - started))
+				total := WatchTotalSeconds
+				if now.Health == "starting" { // healthcheck chưa kết luận: theo dõi tới khi nó kịp báo (FIX-53)
+					total = max(total, now.HCLimit)
+				}
+				remaining = int(float64(total) - (a.mono() - started))
 			}
 		}
 		res := jsonx.Ordered{{Key: "ok", Val: true}, {Key: "backup", Val: backup}, {Key: "backups", Val: backs}}
@@ -309,7 +334,7 @@ func (a *Applier) restore(name, path, rollback string, window int, lines *[]stri
 	*lines = append(*lines, "==> The app did not start correctly with the new compose. Restoring the previous docker-compose.yml...")
 	rc, logs := 1, ""
 	if a.Up != nil {
-		rc, logs = a.Up(path, filepath.Dir(path), []string{"--force-recreate"})
+		rc, logs = a.Up(name, path, filepath.Dir(path), []string{"--force-recreate"})
 	}
 	if logs != "" {
 		*lines = append(*lines, logs)
@@ -450,10 +475,11 @@ func (a *Applier) watch(g int, name, newName, title, version, path, raw, rollbac
 }
 
 func (a *Applier) drop(name string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.state != nil {
-		delete(a.state, name)
+	sh := a.shared()
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if sh.state != nil {
+		delete(sh.state, name)
 	}
 }
 
@@ -592,7 +618,7 @@ func safeName(name string) string {
 
 func nameAfter(raw, service, fallback string) string {
 	var doc map[string]any
-	if yaml.Unmarshal([]byte(raw), &doc) != nil {
+	if yamlx.UnmarshalMap([]byte(raw), &doc) != nil {
 		return fallback
 	}
 	svcs, _ := doc["services"].(map[string]any)

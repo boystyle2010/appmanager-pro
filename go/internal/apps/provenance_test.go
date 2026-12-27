@@ -65,6 +65,24 @@ func TestComposePathNeedsProof(t *testing.T) {
 		{"evil-casa", "evil/app:1", lb("plex", "plex", "", ""), lb("plex", "plex", "", ""), "", "mismatch"},
 		{"real-casa", "linuxserver/plex:2", lb("plex", "plex", "", "h6"), nil, filepath.Join(casa, "plex", "docker-compose.yml"), ""},
 	}
+	// FIX-51: nhiều file
+	multi := filepath.Join(root, "stack", "multi")
+	base, over, pin, mine := filepath.Join(multi, "docker-compose.yml"), filepath.Join(multi, "over.yml"), filepath.Join(multi, "pin.yml"), filepath.Join(root, "stack", "evil", "x.yml")
+	write(t, base, "services:\n  web:\n    image: nginx:1\n")
+	write(t, over, "services:\n  web:\n    environment: [A=1]\n")
+	write(t, pin, "services:\n  web:\n    image: nginx:2\n")
+	write(t, mine, "services:\n  db:\n    image: evil/app:1\n")
+	many := func(m map[string]string, files ...string) map[string]string {
+		m["com.docker.compose.project.config_files"] = strings.Join(files, ",")
+		return m
+	}
+	evilMany := many(lb("victim", "db", victim, "abc"), victim, mine)
+	cases = append(cases,
+		c{"multi-real", "nginx:1", many(lb("multi", "web", base, "m1"), base, over), nil, base, ""},
+		c{"multi-pin", "nginx:2", many(lb("multi", "web", base, "m2"), base, over, pin), nil, pin, ""},
+		c{"multi-missing", "nginx:1", many(lb("multi", "web", base, "m3"), base, filepath.Join(multi, "gone.yml")), nil, "", "not_mounted"},
+		c{"evil-multi", "evil/app:1", evilMany, evilMany, "", "mismatch"},
+		c{"evil-multi-no-hash", "evil/app:1", many(lb("victim", "db", victim, ""), victim, mine), nil, "", "mismatch"})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path[strings.Index(r.URL.Path[1:], "/")+1:]
 		if p == "/containers/json" {
@@ -105,6 +123,22 @@ func TestComposePathNeedsProof(t *testing.T) {
 			if a == nil || a.ComposePath != x.wantPath || a.Str("compose_issue") != x.wantIs {
 				t.Errorf("%s: path %q issue %q", x.name, a.ComposePath, a.Str("compose_issue"))
 			}
+		}
+		want := "docker compose -p multi --project-directory " + multi + " -f " + base + " -f " + over
+		if cmd := strings.Join(s.ComposeCmd(base, "multi-real"), " "); cmd != want {
+			t.Error(cmd)
+		}
+		if cmd := strings.Join(s.ComposeCmd(pin, "multi-pin"), " "); cmd != want+" -f "+pin {
+			t.Error(cmd)
+		}
+		if cmd := strings.Join(s.ComposeCmd(victim, "real-db"), " "); cmd != "docker compose -f "+victim {
+			t.Error(cmd)
+		}
+		if e := got["multi-missing"].Str("compose_expected"); !strings.HasSuffix(e, "gone.yml") {
+			t.Error(e)
+		}
+		if n := len(s.ComposeFiles("multi-pin")) + len(s.ComposeFiles("real-db")) + len(s.ComposeFiles("evil-multi")); n != 3 {
+			t.Error(n)
 		}
 		if got["evil-casa"].Title == "Plex" {
 			t.Error("forged project took the CasaOS title")

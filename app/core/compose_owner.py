@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from ruamel.yaml import YAML
 
@@ -96,27 +96,39 @@ class Provenance:
         value = self.labels.get(LBL_HASH) or ""
         return bool(self.image_known and value and value != (self.image_labels.get(LBL_HASH) or ""))
 
-    def owns(self, service: str, path: str, extra: Optional[list[str]] = None) -> bool:
-        """File `path` (và các file kèm theo) có đúng là file compose của container không."""
+    def owns(self, service: str, path: str) -> bool:
+        """File `path` có đúng là file compose của container không."""
         if not service:
             return False
-        trusted = self.by_compose
-        for i, f in enumerate([path, *(extra or [])]):
+        info = _info(path)
+        if not info.readable:  # file đang hỏng cú pháp: vẫn cho mở để sửa khi nhãn đáng tin
+            return self.by_compose
+        if service not in info.images:
+            return info.include and self.by_compose
+        if self.by_compose:  # image ghi bằng biến, build tại chỗ, hoặc vừa đổi trong file mà chưa áp dụng
+            return True
+        img = info.images[service]
+        return bool(img and "$" not in img and any(image_repo(r) == image_repo(img) for r in self.refs if r))
+
+    def pick(self, service: str, files: list[str]) -> str:
+        """
+        App chạy từ nhiều file (`docker compose -f a.yml -f b.yml`): file để xem / sửa / nâng tag = file SAU CÙNG ghi image
+        của service (file đó có hiệu lực). "" = không file nào khai báo service này.
+        Chỉ nhận khi chính Compose tạo container: các file này sẽ được chạy cùng nhau, nhãn giả có thể kèm một file lạ.
+        """
+        if not service or not self.by_compose:
+            return ""
+        if not _info(files[0]).readable:  # đang hỏng cú pháp: vẫn cho mở để sửa
+            return files[0]
+        found = image = ""
+        include = False
+        for f in files:
             info = _info(f)
-            if not info.readable:
-                if i == 0:  # file đang hỏng cú pháp: vẫn cho mở để sửa khi nhãn đáng tin
-                    return trusted
-                continue
-            if service not in info.images:
-                if info.include and trusted:
-                    return True
-                continue
-            if trusted:  # image ghi bằng biến, build tại chỗ, hoặc vừa đổi trong file mà chưa áp dụng
-                return True
-            img = info.images[service]
-            if img and "$" not in img and any(image_repo(r) == image_repo(img) for r in self.refs if r):
-                return True
-        return False
+            include = include or info.include
+            if service in info.images:
+                found = f
+                image = f if info.images[service] else image
+        return image or found or (files[0] if include else "")
 
 
 def of(labels: dict[str, str], image_labels: dict[str, str], image: Any, image_ref: str) -> Provenance:

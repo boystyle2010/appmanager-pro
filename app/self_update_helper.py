@@ -26,11 +26,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app.core.safe_write import write_text
+from app.core.safe_write import write_over, write_text
 
 DATA_DIR = Path(os.getenv("APP_DATA_DIR", "/app/data"))
 JOB_FILE = DATA_DIR / "self-update-job.json"
 RESULT_FILE = DATA_DIR / "self-update-result.json"
+LEFTOVER_FILE = DATA_DIR / "self-update-leftover.json"  # {"name", "id"} của container cũ mà AppManager đang giữ tạm
 PROBE = (
     "import urllib.request,sys\n"
     "try:\n"
@@ -226,15 +227,15 @@ def edit_compose(job: dict[str, Any], service: str) -> None:
     write_text(path, buf.getvalue())
 
 
-def _repo(ref: str) -> str:
-    ref = (ref or "").split("@", 1)[0]
-    return ref[: ref.rfind(":")] if ref.rfind(":") > ref.rfind("/") else ref
+def base_cmd(job: dict[str, Any]) -> list[str]:
+    """`docker compose …` do AppManager dựng sẵn (đủ -p và mọi -f khi chạy từ nhiều file); việc của bản cũ chỉ có một file."""
+    return list(job.get("compose_cmd") or ["docker", "compose", "-f", job["compose_path"]])
 
 
 def clear_stale(client, name: str, backup_name: str) -> str:
     """
-    Xoá container "<tên>-amp-old" còn sót của lần tự cập nhật trước. Chỉ xoá khi nó đang dừng và chạy cùng kho image với
-    AppManager; container khác trùng tên -> trả câu lỗi, không đụng vào.
+    Xoá container "<tên>-amp-old" còn sót của lần tự cập nhật trước: chỉ khi đúng ID đã ghi trong LEFTOVER_FILE và nó đang
+    dừng. Trùng tên, cùng image cũng không đủ -> trả câu lỗi, không đụng vào.
     """
     import docker
 
@@ -242,13 +243,16 @@ def clear_stale(client, name: str, backup_name: str) -> str:
         stale = client.containers.get(backup_name)
     except docker.errors.NotFound:
         return ""
-    ref = _repo((stale.attrs.get("Config") or {}).get("Image") or "")
-    own = _repo((client.containers.get(name).attrs.get("Config") or {}).get("Image") or "")
-    if stale.status == "running" or not ref or ref != own:
+    try:
+        mark = json.loads(LEFTOVER_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        mark = {}
+    if stale.status == "running" or mark.get("name") != backup_name or mark.get("id") != stale.id:
         return (f"A container named {backup_name} already exists and was not left by AppManager. "
                 "Rename or remove it first; nothing was changed")
     try:
         stale.remove(force=True)
+        LEFTOVER_FILE.unlink(missing_ok=True)
     except Exception as exc:
         return f"Cannot remove the leftover container {backup_name}: {exc}; nothing was changed"
     return ""
@@ -301,6 +305,11 @@ def run_mode(client, job: dict[str, Any]) -> int:
         write_result(job, "failed", msg)
         return 1
     old = client.containers.get(name)
+    try:
+        write_over(LEFTOVER_FILE, json.dumps({"name": backup_name, "id": old.id}))
+    except Exception as exc:
+        write_result(job, "failed", f"Cannot record the update in the data folder: {exc}; nothing was changed")
+        return 1
     log(f"==> Stopping {name} and keeping it as {backup_name}")
     try:
         old.stop(timeout=20)
@@ -329,6 +338,7 @@ def run_mode(client, job: dict[str, Any]) -> int:
     if ok:
         try:
             old.remove(v=False)
+            LEFTOVER_FILE.unlink(missing_ok=True)
             log(f"==> Removed {backup_name} (volumes and data kept)")
         except Exception as exc:
             log(f"[WARN] Could not remove {backup_name}: {exc}")
@@ -414,9 +424,10 @@ def recover_interrupted(client, job: dict[str, Any]) -> None:
             if state == "previous":
                 write_result(job, "rolled_back", "Interrupted; previous version restored")
                 return
-            if old is not None:
+            if old is not None and job.get("old_container_id"):  # không biết ID thì chỉ trùng tên: không xoá
                 try:
                     old.remove(v=False)
+                    LEFTOVER_FILE.unlink(missing_ok=True)
                 except Exception:
                     pass
             write_result(job, "success", "Completed after an interruption")
@@ -434,7 +445,7 @@ def recover_interrupted(client, job: dict[str, Any]) -> None:
             compose = job.get("compose_path") or ""
             if compose:
                 svc = [job["service"]] if job.get("service") else []
-                run(["docker", "compose", "-f", compose, "up", "-d", "--force-recreate", "--no-deps", *svc], str(Path(compose).parent))
+                run([*base_cmd(job), "up", "-d", "--force-recreate", "--no-deps", *svc], str(Path(compose).parent))
             ok, why = wait_healthy(client, name, window)
             write_result(job, "rolled_back" if ok else "failed", f"Interrupted; previous version {'restored' if ok else 'did not start: ' + why}")
             return
@@ -497,12 +508,12 @@ def main() -> int:
             return 1
 
     if job.get("mode") == "update":
-        if run(["docker", "compose", "-f", compose, "pull", *svc_args], cwd) != 0:
+        if run([*base_cmd(job), "pull", *svc_args], cwd) != 0:
             restore_compose(job)
             write_result(job, "failed", "docker compose pull failed; nothing was changed")
             return 1
 
-    rc = run(["docker", "compose", "-f", compose, "up", "-d", "--force-recreate", "--no-deps", *svc_args], cwd)
+    rc = run([*base_cmd(job), "up", "-d", "--force-recreate", "--no-deps", *svc_args], cwd)
     if rc == 0:
         log(f"==> Checking the new container for up to {window}s...")
         ok, reason = wait_healthy(client, name, window)
@@ -535,7 +546,7 @@ def main() -> int:
             log(f"[ERROR] Cannot re-tag previous image: {exc}")
 
     def recreate_and_check() -> tuple[bool, str]:
-        rc = run(["docker", "compose", "-f", compose, "up", "-d", "--force-recreate", "--no-deps", *svc_args], cwd)
+        rc = run([*base_cmd(job), "up", "-d", "--force-recreate", "--no-deps", *svc_args], cwd)
         if rc != 0:
             return False, f"docker compose up failed (exit {rc})"
         return wait_healthy(client, name, window)

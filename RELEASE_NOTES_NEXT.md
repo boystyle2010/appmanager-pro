@@ -34,3 +34,12 @@
 - Each notification channel sends on its own, so a slow or unreachable one no longer delays the others, and critical messages go first.
 - Very large logs no longer use a lot of memory: the log window shows the newest part (up to 4 MB of text).
 - Saving the schedule while a scheduled job is running no longer starts that job a second time.
+- An app started from several compose files (`docker compose -f a.yml -f b.yml`) is now always updated, edited, restored and removed with all of them. Before, only the first file was used and the settings in the others were lost. If one of the files cannot be read, the app is left alone and the missing file is named.
+- A previous container that you chose to keep (automatic rollback off) is never deleted. The next update renames it to `<app>-kept-<id>` instead, so it shows up in the app list.
+- Apps with a slow health check are followed until the check answers (up to 10 minutes when updating). For containers started with `docker run`, the previous one is kept until then and comes back by itself if the new one turns out unhealthy.
+- A self-update only removes a leftover `appmanager-pro-amp-old` that AppManager recorded itself, not any stopped container with that name and image.
+- Compose files are no longer written through a linked folder that leads into another app. Moving AppData, or one app's folder, to another disk with a link still works.
+- Compose files nested more than 100 levels deep are reported with their line, and using the same anchor name twice is no longer reported as an error.
+- A single log line larger than 4 MB shows its newest part instead of an empty or oversized log window.
+- Editing the settings of a `docker run` app checks the new container before the previous one is removed, and downloads a new image when needed.
+- After saving a compose file, the progress of the background check is shown again.

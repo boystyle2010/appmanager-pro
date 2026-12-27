@@ -28,6 +28,7 @@ type Service struct {
 	Now           func() time.Time
 	// ComposeProjects = COMPOSE_PROJECTS: file compose (đường dẫn host) → tên project (stack Portainer).
 	ComposeProjects map[string]string
+	composeSets     map[string]composeSet // tên container → app chạy từ NHIỀU file compose (cập nhật mỗi lần liệt kê app)
 	composes        composeCache
 	projMu          sync.Mutex
 }
@@ -301,13 +302,39 @@ func ManageKind(labels map[string]string) string {
 	return "run"
 }
 
-// ComposeCmd = compose_cmd(path): lệnh docker compose cho một file; stack Portainer cần đúng tên project (-p) và file
+// composeSet = các file của một app chạy bằng `docker compose -f a.yml -f b.yml`.
+type composeSet struct {
+	files           []string
+	project, folder string
+	portainer       bool
+}
+
+// ComposeFiles: mọi file compose của container khi nó chạy từ nhiều file; nil = chỉ một file.
+func (s *Service) ComposeFiles(container string) []string {
+	s.projMu.Lock()
+	defer s.projMu.Unlock()
+	return append([]string(nil), s.composeSets[container].files...)
+}
+
+// ComposeCmd = compose_cmd(path, container): lệnh docker compose cho một app. App chạy từ nhiều file: phải đưa đủ các
+// file, đúng thứ tự — thiếu một file là mất cấu hình trong file đó (FIX-51). Stack Portainer cần đúng tên project (-p) và file
 // biến stack.env.
-func (s *Service) ComposeCmd(path string) []string {
+func (s *Service) ComposeCmd(path, container string) []string {
 	cmd := []string{"docker", "compose"}
 	s.projMu.Lock()
+	set := s.composeSets[container]
 	project := s.ComposeProjects[path]
 	s.projMu.Unlock()
+	if contains(set.files, path) {
+		cmd = append(cmd, "-p", set.project, "--project-directory", set.folder)
+		if env := filepath.Join(filepath.Dir(set.files[0]), "stack.env"); set.portainer && isFile(env) {
+			cmd = append(cmd, "--env-file", env)
+		}
+		for _, f := range set.files {
+			cmd = append(cmd, "-f", f)
+		}
+		return cmd
+	}
 	if project != "" {
 		cmd = append(cmd, "-p", project)
 		if env := filepath.Join(filepath.Dir(path), "stack.env"); isFile(env) {

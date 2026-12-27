@@ -22,9 +22,13 @@ func resolve(p string) string {
 	return a
 }
 
-// FindOtherComposeFiles = find_other_compose_files(): file compose KHÁC NỘI DUNG cho cùng app ở CasaOS / AppData.
-func FindOtherComposeFiles(composePath string, names []string, casaosDir, appdataDir string) []string {
+// FindOtherComposeFiles = find_other_compose_files(): file compose KHÁC NỘI DUNG cho cùng app ở CasaOS / AppData. own: mọi file của app.
+func FindOtherComposeFiles(composePath string, names []string, casaosDir, appdataDir string, own ...string) []string {
 	current := resolve(composePath)
+	mine := map[string]bool{current: true} // các file cùng tạo nên app (-f a.yml -f b.yml) khác nhau là đúng, không phải bản trùng
+	for _, f := range own {
+		mine[resolve(f)] = true
+	}
 	text, err := os.ReadFile(current)
 	if err != nil {
 		return nil
@@ -43,7 +47,7 @@ func FindOtherComposeFiles(composePath string, names []string, casaosDir, appdat
 			for _, f := range []string{"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"} {
 				p := filepath.Join(base, n, f)
 				st, err := os.Stat(p)
-				if err != nil || !st.Mode().IsRegular() || resolve(p) == current {
+				if err != nil || !st.Mode().IsRegular() || mine[resolve(p)] {
 					continue
 				}
 				if b, err := os.ReadFile(p); err == nil && string(b) != string(text) {
@@ -77,8 +81,8 @@ func DupFingerprint(composePath string, others []string) string {
 }
 
 // DuplicateState = duplicate_compose_state(): (số file khác nội dung, đã bấm Skip cho đúng trạng thái này chưa).
-func DuplicateState(container, composePath string, names []string, casaosDir, appdataDir string, getSetting func(k string) string) (int, bool) {
-	others := FindOtherComposeFiles(composePath, names, casaosDir, appdataDir)
+func DuplicateState(container, composePath string, names []string, casaosDir, appdataDir string, getSetting func(k string) string, own ...string) (int, bool) {
+	others := FindOtherComposeFiles(composePath, names, casaosDir, appdataDir, own...)
 	if len(others) == 0 {
 		return 0, false
 	}

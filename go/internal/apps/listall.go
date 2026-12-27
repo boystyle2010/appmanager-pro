@@ -197,21 +197,57 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 			configFiles = strings.Join(parts, ",")
 			portainerStack = true
 		}
-		composePath := ""
-		if configFiles != "" {
-			var files []string
+		composePath, missing := "", ""
+		var files []string
+		if strings.Contains(configFiles, ",") && isFile(configFiles) {
+			files = []string{configFiles} // một file mà tên có dấu phẩy
+		} else {
 			for _, x := range strings.Split(configFiles, ",") {
-				files = append(files, strings.TrimSpace(x))
-			}
-			if files[0] != "" && isFile(files[0]) {
-				if s.owns(origin, service, files[0], files[1:]...) {
-					composePath = files[0]
-				} else {
-					foreign = files[0]
+				if x = strings.TrimSpace(x); x != "" {
+					files = append(files, x)
 				}
 			}
 		}
-		if composePath == "" && workingDir != "" {
+		var set composeSet
+		if len(files) > 1 {
+			for _, f := range files {
+				if !isFile(f) {
+					missing = f
+					break
+				}
+			}
+			if missing == "" {
+				if composePath = s.pick(origin, service, files); composePath == "" {
+					foreign = files[0]
+				} else {
+					set = composeSet{files: files, project: labels["com.docker.compose.project"], folder: workingDir, portainer: portainerStack}
+					if set.project == "" {
+						set.project = project
+					}
+					if set.folder == "" {
+						set.folder = filepath.Dir(files[0])
+					}
+				}
+			}
+		} else if len(files) == 1 && isFile(files[0]) {
+			if s.owns(origin, service, files[0]) {
+				composePath = files[0]
+			} else {
+				foreign = files[0]
+			}
+		}
+		s.projMu.Lock()
+		if set.files != nil {
+			if s.composeSets == nil {
+				s.composeSets = map[string]composeSet{}
+			}
+			s.composeSets[name] = set
+		} else {
+			delete(s.composeSets, name)
+		}
+		s.projMu.Unlock()
+		// Nhiều file mà thiếu / không khớp: không thử file khác, chạy lại bằng một file sẽ mất cấu hình của các file còn lại
+		if composePath == "" && workingDir != "" && len(files) < 2 {
 			for _, cand := range []string{"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"} {
 				if p := filepath.Join(workingDir, cand); isFile(p) {
 					if s.owns(origin, service, p) {
@@ -223,7 +259,7 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 				}
 			}
 		}
-		if composePath == "" && meta != nil && !metaOnly {
+		if composePath == "" && meta != nil && !metaOnly && len(files) < 2 {
 			composePath = meta.ComposePath
 		}
 		if composePath != "" && portainerStack && project != "" {
@@ -249,6 +285,8 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		case manage == "run" && !hasCompose:
 		case manage == "external":
 			issue = "external"
+		case !hasCompose && missing != "":
+			issue, expected, mount = ComposeHint("", missing, portainerRoot)
 		case !hasCompose && foreign != "":
 			issue, expected = "mismatch", foreign
 		case !hasCompose:
@@ -321,6 +359,10 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		if srcURL == "" {
 			srcURL = sourceURL
 		}
+		var composeFiles []string
+		if hasCompose && len(files) > 1 {
+			composeFiles = files
+		}
 		manageOut := manage
 		if hasCompose {
 			manageOut = "compose"
@@ -333,7 +375,7 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 			{Key: "uptime", Val: parseUptime(docker.S(state, "StartedAt"), status, now)}, {Key: "image", Val: imageRef},
 			{Key: "image_id", Val: imageID}, {Key: "version", Val: version}, {Key: "local_digests", Val: strSlice(digests)},
 			{Key: "port_map", Val: portMap}, {Key: "scheme", Val: scheme}, {Key: "index", Val: indexPath},
-			{Key: "compose_path", Val: composePath}, {Key: "appdata_path", Val: appdata},
+			{Key: "compose_path", Val: composePath}, {Key: "compose_files", Val: strSlice(composeFiles)}, {Key: "appdata_path", Val: appdata},
 			{Key: "can_update", Val: hasCompose || manage == "run"}, {Key: "can_edit", Val: hasCompose || manage == "run"},
 			{Key: "manage", Val: manageOut}, {Key: "compose_issue", Val: issue}, {Key: "compose_expected", Val: expected},
 			{Key: "compose_mount", Val: mount}, {Key: "portainer_stack", Val: portainerStack}, {Key: "project", Val: project},
