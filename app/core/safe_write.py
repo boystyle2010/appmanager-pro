@@ -3,7 +3,7 @@ Ghi file compose an toàn (FIX-46). Chỉ dùng thư viện chuẩn: container p
 
 Ghi ra file tạm cùng thư mục -> fsync -> đổi tên, giữ quyền và chủ của file cũ: mất điện / hết dung lượng giữa chừng thì
 file cũ còn nguyên. File đích là symlink thì từ chối: thư mục app thường được mount vào container, container đó có thể
-trỏ docker-compose.yml sang file của app khác.
+trỏ docker-compose.yml sang file của app khác. Thư mục chứa file cũng có thể bị thay bằng symlink như vậy (xem _check_folder).
 """
 from __future__ import annotations
 
@@ -24,7 +24,41 @@ def write_over(path: Union[str, Path], text: str) -> None:
     _write(str(path), text, True)
 
 
+def _within(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def _check_folder(path: str) -> None:
+    """
+    Từ chối khi một thư mục trên đường dẫn là symlink dẫn sang chỗ của app khác. Vẫn cho phép symlink người dùng tự đặt để
+    chuyển dữ liệu sang ổ khác: cả /DATA, cả AppData, hoặc thư mục của riêng một app (AppData/<app> -> ổ khác).
+    """
+    folder = os.path.dirname(os.path.abspath(path))
+    link = ""
+    for env, default in (("APPDATA_DIR", "/DATA/AppData"), ("CASAOS_APPS_DIR", "/var/lib/casaos/apps")):
+        root = os.path.abspath(os.getenv(env) or default)
+        real = os.path.realpath(root)
+        base = next((r for r in (root, real) if _within(folder, r)), "")
+        if not base:
+            continue
+        cur = base
+        for depth, part in enumerate(p for p in folder[len(base):].split("/") if p):
+            cur = os.path.join(cur, part)
+            if os.path.islink(cur) and (depth > 0 or _within(os.path.realpath(cur), real)):
+                link = cur
+                break
+        break
+    else:
+        parent = os.path.realpath(os.path.dirname(folder))
+        if os.path.islink(folder) and parent != "/" and _within(os.path.realpath(folder), parent):
+            link = folder
+    if link:
+        raise OSError(f"{link} is a symbolic link to another folder; AppManager does not write through links. "
+                      "Replace it with a real folder first")
+
+
 def _write(path: str, text: str, replace_link: bool) -> None:
+    _check_folder(path)
     try:
         st = os.lstat(path)
     except FileNotFoundError:

@@ -34,7 +34,7 @@ from typing import Any
 
 from app.core.database import DATA_DIR
 from app.core import yaml_safe
-from app.core.docker_client import APPDATA_DIR, compose_cmd, get_docker_client
+from app.core.docker_client import APPDATA_DIR, COMPOSE_SETS, compose_cmd, get_app_by_name, get_docker_client
 from app.core.safe_write import write_over, write_text
 
 BACKUP_ROOT = DATA_DIR / "app-backups"
@@ -308,6 +308,7 @@ def create_backup(
             "skipped": skipped[:200], "skipped_count": len(skipped),
             "image_id": image_id, "image_ref": image_ref, "image_digest": image_digest,
             "compose_path": compose_path, "service": service, "compose_text": compose_text,
+            **({"compose_files": COMPOSE_SETS[container_name]["files"]} if container_name in COMPOSE_SETS else {}),
             # container docker run: cấu hình đầy đủ lúc sao lưu (để tạo lại đúng container, kể cả khi đã bị xoá)
             "run_snapshot": run_snapshot,
         }),
@@ -443,7 +444,7 @@ def _pull_previous_image(client, meta: dict[str, Any], log: list[str]) -> str:
     return ""
 
 
-def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: list[str]) -> tuple[bool, str]:
+def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: list[str], container_name: str = "") -> tuple[bool, str]:
     """
     Đưa app về đúng trạng thái lúc sao lưu: docker-compose.yml + image. Trả về (đã_tạo_lại_container, thông_báo).
     Không làm gì nếu container đang chạy đúng image đó và compose không khác.
@@ -460,6 +461,12 @@ def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: l
             return False, "Image was not changed: docker-compose.yml of the app is unknown."
         return False, ""
 
+    # App chạy từ nhiều file compose: phải đọc được đủ các file rồi mới tạo lại (thiếu một file là mất cấu hình trong đó)
+    app = get_app_by_name(container_name) if container_name else None
+    if (app and not app.get("compose_path") and app.get("manage") == "compose") or (not app and meta.get("compose_files")):
+        return False, ("Image and docker-compose.yml were not changed: this app runs from several compose files and they "
+                       "cannot all be used: " + ", ".join(meta.get("compose_files") or [compose_path]))
+    base = compose_cmd(compose_path, container_name)
     current_text = Path(compose_path).read_text(encoding="utf-8")
     compose_differs = compose_text is not None and compose_text != current_text
     image_differs = bool(image_id) and image_id != current_image_id
@@ -493,9 +500,10 @@ def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: l
     elif image_differs and _set_compose_image(compose_path, service, image_ref):
         log.append("Image reference in docker-compose.yml reverted (previous file saved as .bak)")
 
-    log.append(f"$ docker compose -f {compose_path} up -d --force-recreate --no-deps {service}")
+    cmd = [*base, "up", "-d", "--force-recreate", "--no-deps", service]
+    log.append("$ " + " ".join(cmd))
     proc = subprocess.run(
-        [*compose_cmd(compose_path), "up", "-d", "--force-recreate", "--no-deps", service],
+        cmd,
         cwd=str(Path(compose_path).parent), capture_output=True, text=True, timeout=600,
     )
     out = (proc.stdout or "") + (proc.stderr or "")
@@ -698,7 +706,7 @@ def restore_backup(
     version_note = ""
     if restore_version:
         try:
-            recreated, version_note = _restore_version(client, meta, current_image_id, log)
+            recreated, version_note = _restore_version(client, meta, current_image_id, log, container_name)
         except Exception as exc:
             log.append(f"[ERROR] {exc}")
             return {"ok": True, "warning": f"{base_msg} {exc}", "log": log}

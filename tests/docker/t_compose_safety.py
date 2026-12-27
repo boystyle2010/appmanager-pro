@@ -4,6 +4,8 @@ Chạy: S=<thư mục tạm> python tests/docker/t_compose_safety.py"""
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -99,7 +101,8 @@ def labels(project, service, file="", digest=""):
 
 def t_owner():
     from app.core import compose_owner
-    from app.core.docker_client import list_all_apps
+    from app.core import docker_client
+    from app.core.docker_client import compose_cmd, list_all_apps
 
     victim = put(STACK / "victim/docker-compose.yml", "services:\n  db:\n    image: postgres:16\n  web:\n    image: ${WEB_IMAGE}\n")
     broken = put(STACK / "broken/docker-compose.yml", "services:\n  web: [\n")
@@ -122,6 +125,20 @@ def t_owner():
         ("evil-casa", "evil/app:1", casa_evil, casa_evil, "", "mismatch"),
         ("real-casa", "linuxserver/plex:2", labels("plex", "plex", "", "h6"), None, plex, ""),
     ]
+    # nhiều file: override của app thật, file lạ kèm sau file của app khác, thiếu một file
+    base = put(STACK / "multi/docker-compose.yml", "services:\n  web:\n    image: nginx:1\n")
+    over = put(STACK / "multi/docker-compose.override.yml", "services:\n  web:\n    environment: [A=1]\n")
+    pin = put(STACK / "multi/pin.yml", "services:\n  web:\n    image: nginx:2\n")
+    mine = put(STACK / "evil/x.yml", "services:\n  db:\n    image: evil/app:1\n")
+    many = lambda first, *rest: {"com.docker.compose.project.config_files": ",".join((first, *rest))}  # noqa: E731
+    evil_many = evil | many(victim, mine)
+    cases += [
+        ("multi-real", "nginx:1", labels("multi", "web", base, "m1") | many(base, over), None, base, ""),
+        ("multi-pin", "nginx:2", labels("multi", "web", base, "m2") | many(base, over, pin), None, pin, ""),
+        ("multi-missing", "nginx:1", labels("multi", "web", base, "m3") | many(base, str(STACK / "multi/gone.yml")), None, "", "not_mounted"),
+        ("evil-multi", "evil/app:1", evil_many, evil_many, "", "mismatch"),
+        ("evil-multi-no-hash", "evil/app:1", labels("victim", "db", victim) | many(victim, mine), None, "", "mismatch"),
+    ]
     CONT.clear()
     for name, image, lb, il, _p, _i in cases:
         cont(name, image, lb, il)
@@ -132,6 +149,18 @@ def t_owner():
         check(f"C1 compose files are only taken by the container they describe ({turn})", not bad, bad)
     check("C2 a forged label gives no edit / update right and shows the file it points to",
           not apps["evil-image"]["can_update"] and not apps["evil-image"]["can_edit"] and apps["evil-image"]["compose_expected"] == victim)
+    folder = str(STACK / "multi")
+    want = ["docker", "compose", "-p", "multi", "--project-directory", folder, "-f", base, "-f", over]
+    check("C5 an app started from several files is always run with all of them, in order", compose_cmd(base, "multi-real") == want
+          and compose_cmd(pin, "multi-pin") == [*want, "-f", pin] and compose_cmd(victim, "real-db") == ["docker", "compose", "-f", victim],
+          compose_cmd(base, "multi-real"))
+    check("C6 a missing file: the app is not changed, and the missing file is named",
+          not apps["multi-missing"]["can_update"] and apps["multi-missing"]["compose_expected"].endswith("gone.yml"), apps["multi-missing"])
+    from app.core.compose_manager import find_other_compose_files
+    twin, side = put(DATA / "twin/docker-compose.yml", "services:\n  a: {image: x}\n"), put(DATA / "twin/compose.yml", "services:\n  a: {cpus: 1}\n")
+    before = find_other_compose_files(twin, ["twin"])
+    docker_client.COMPOSE_SETS["twin"] = {"files": [twin, side], "project": "twin", "folder": str(DATA / "twin"), "portainer": False}
+    check("C7 the app's own second file is not reported as a duplicate", before == [side] and find_other_compose_files(twin, ["twin"]) == [])
     check("C3 a forged CasaOS project does not take the app's title", apps["evil-casa"]["title"] == "evil-casa")
     same = {"nginx": "docker.io/library/nginx", "docker.io/nginx:1": "docker.io/library/nginx", "a/b:1": "docker.io/a/b",
             "ghcr.io/a/b@sha256:0": "ghcr.io/a/b", "localhost:5000/x:1": "localhost:5000/x", "reg:5000/a/b": "reg:5000/a/b"}
@@ -217,6 +246,50 @@ async def t_recover():
     lines = rm.recover_interrupted_sync()
     check("R5 cut between stop and rename: the old container is started again", box.log == ["start foo-id"] and len(lines) == 1, (lines, box.log))
 
+    # healthcheck chưa báo, vừa chạy, người dùng tắt, cố ý giữ
+    from datetime import datetime, timedelta, timezone
+    ago = lambda s: (datetime.now(timezone.utc) - timedelta(seconds=s)).isoformat()  # noqa: E731
+    starting, healthy, sick = ({"Health": {"Status": x}} for x in ("starting", "healthy", "unhealthy"))
+
+    def again(new, startup=False, keep_mark=False, **mark):
+        nonlocal box
+        box = Box(new, Cont("foo-amp-old", "mine", False))
+        if not keep_mark:
+            run_pending.save("foo", "foo-amp-old", "mine", True, **mark)
+        return rm.recover_interrupted_sync(startup=startup)
+
+    for start in (True, False):
+        res = again(Cont("foo", "new", True, **starting), start)
+        check(f"H1 healthcheck still starting: the old container is kept (startup={start})", res == [] and box.log == [] and run_pending.load("foo"), box.log)
+    again(Cont("foo", "new", True, **sick), keep_mark=True)
+    check("H2 it turns unhealthy later: the old container comes back", box.get("foo").id == "mine" and box.get("foo").status == "running", box.log)
+    again(Cont("foo", "new", True, **healthy))
+    check("H3 it turns healthy: only then the old one is removed", [c.id for c in box.items] == ["new"] and run_pending.load("foo") is None, box.log)
+    again(Cont("foo", "new", True, StartedAt=ago(3)))
+    quiet = box.log == []
+    again(Cont("foo", "new", True, StartedAt=ago(60)))
+    check("H4 no healthcheck: a container that just started is not trusted yet", quiet and [c.id for c in box.items] == ["new"], box.log)
+    again(Cont("foo", "new", False, ExitCode=137, **starting))
+    check("H5 the user stops the app while waiting: nothing is replaced, both are kept", box.log == [] and run_pending.load("foo")["kept"], box.log)
+    for state in (starting, healthy, {}):
+        again(Cont("foo", "new", True, **state), True, kept=True)
+        if box.log:
+            break
+    check("K1 a container kept on purpose is never removed by recovery", box.log == [], box.log)
+    again(Cont("foo", "new", False, ExitCode=1), True, done=True)
+    check("K2 the new version already worked: a leftover does not bring the old one back", [c.id for c in box.items] == ["new"], box.log)
+    again(Cont("foo", "new", False, Status="created"), True, keep_mark=run_pending.save("foo", "foo-amp-old", "mine", False) is None)
+    check("K3 an app that was stopped is restored but not started", box.get("foo").id == "mine" and "start mine" not in box.log, box.log)
+    box = Box(Cont("foo-amp-old", "mine12345678", False))
+    run_pending.save("foo", "foo-amp-old", "mine12345678", True)
+    rm.recover_interrupted_sync(startup=False)
+    check("K6 the app was removed while waiting: it does not come back, the old container only gets a normal name",
+          box.items[0].name == "foo-kept-mine1234" and box.log == ["rename mine12345678"] and run_pending.load("foo") is None, box.log)
+    with run_pending.working("foo"):
+        again(Cont("foo", "new", True, **sick), True)
+    check("K4 recovery does not touch an app that is being changed", box.log == [], box.log)
+    run_pending.clear("foo")
+
     async def fine(*_a, **_k):
         seen.append(run_pending.load("web"))
         return True, "ok"
@@ -241,6 +314,29 @@ async def t_recover():
     res = await rm.recreate_stream("web", "ex/app:2", log, pull=False)
     check("R7 a normal update writes the marker first and removes it at the end", res["ok"] and seen and seen[0]["old_id"] == "cid-old"
           and run_pending.load("web") is None and [c.id for c in box.items] == ["new-id"], (res, seen, box.log))
+    for label, cur, mark in (("kept on purpose", {}, {"kept": True}), ("the current one is not proven", starting, {})):
+        box = Box(Cont("web", "cid-old", True, **cur), Cont("web-amp-old", "mine12345678", False))
+        run_pending.save("web", "web-amp-old", "mine12345678", True, **mark)
+        res = await rm.recreate_stream("web", "ex/app:2", log, pull=False)
+        check(f"K5 next update, {label}: the earlier container gets a normal name instead of being deleted",
+              res["ok"] and box.get("mine12345678").name == "web-kept-mine1234" and run_pending.load("web") is None, (res, box.log))
+    box = Box(Cont("web", "cid-old", True))
+    make = rm._create_sync
+    rm._create_sync = lambda name, built: (make(name, built), box.get("new-id").attrs["State"].update(starting))[0]
+    res = await rm.recreate_stream("web", "ex/app:2", log, pull=False)
+    check("H6 update ends while the healthcheck is still starting: the old container stays available", res["ok"]
+          and box.get("web-amp-old").id == "cid-old" and run_pending.load("web")["old_id"] == "cid-old", (res, box.log))
+    box.get("new-id").attrs["State"]["Health"] = {"Status": "unhealthy"}
+    updater.get_docker_client = lambda: box
+    updater._RECOVERED = True  # lượt xem lại mỗi phút, không phải lúc khởi động
+    updater.recover_and_record()
+    from app.core.database import get_update_history
+    top = get_update_history(1)[0]
+    check("H7 unhealthy a minute later: rolled back and written to the history", box.get("web").id == "cid-old" and top["status"] == "rolled_back"
+          and top["container_name"] == "web", (box.log, top))
+    rm._create_sync = make
+    lim = updater._healthcheck_limit({"Interval": 30 * 10**9, "StartPeriod": 240 * 10**9, "Retries": 3})
+    check("H8 a start_period over two minutes is waited for", lim == 365, lim)
 
 
 # ---------------------------------------------------------------- 3. tự cập nhật bị cắt ngang
@@ -264,6 +360,19 @@ def t_self():
         res = json.loads(h.RESULT_FILE.read_text())
         check(f"S1 interrupted self-update, {name}: {status}", res["status"] == status
               and (Path(path).read_text() == "ORIGINAL\n") == restored, res)
+    for label, mark in (("same image, no record", None), ("record of another container", "else"), ("recorded by AppManager", "mine")):
+        box = Box(Cont("app", "old", True), Cont("app-amp-old", "mine", False))
+        h.LEFTOVER_FILE.unlink(missing_ok=True)
+        if mark:
+            h.LEFTOVER_FILE.write_text(json.dumps({"name": "app-amp-old", "id": mark}))
+        msg = h.clear_stale(box, "app", "app-amp-old")
+        check(f"S3 leftover of a self-update, {label}", (box.log == ["remove mine"] and not msg) if mark == "mine" else (box.log == [] and "not left by AppManager" in msg), (msg, box.log))
+    for oid, gone in (("mine", True), ("", False)):
+        box = Box(Cont("app", "new", True, img_id="sha256:new"), Cont("app-amp-old", "mine", False))
+        h.recover_interrupted(box, {"container": "app", "mode": "update", "old_container_id": oid, "old_image_id": "sha256:old", "run_body": {}})
+        check(f"S4 after an interruption only the recorded container is removed (id {'known' if oid else 'unknown'})", (len(box.items) == 1) == gone, box.log)
+    check("S5 the helper runs every compose file it was given", h.base_cmd({"compose_cmd": ["docker", "compose", "-f", "a", "-f", "b"], "compose_path": "a"})[-1] == "b"
+          and h.base_cmd({"compose_path": "a"}) == ["docker", "compose", "-f", "a"])
     box = Box(Cont("app", "old", True), Cont("app-amp-old", "mine", False, "nginx:1"))
     h.run_mode(box, {"container": "app", "mode": "recreate", "run_body": {}})
     res = json.loads(h.RESULT_FILE.read_text())
@@ -337,6 +446,47 @@ async def t_write():
     check("W2 never writes through a link", refused and victim.read_text() == "victim" and not p.is_symlink())
     check("W3 no temporary files left", not list(p.parent.glob(".*")))
 
+    # thư mục trên đường dẫn là symlink
+    disk = S / "disk"
+    (disk / "big").mkdir(parents=True, exist_ok=True)
+    (DATA / "app1/stack").mkdir(parents=True, exist_ok=True)
+    put(DATA / "victim/docker-compose.yml", "victim")
+    links = {"to another app": (DATA / "link1", DATA / "victim"), "inside the app's folder": (DATA / "app1/stack/in", disk / "big"),
+             "outside AppData, to a neighbour": (STACK / "link2", STACK / "other"), "app moved to another disk": (DATA / "big", disk / "big")}
+    for label, (link, target) in links.items():
+        if not link.is_symlink():
+            link.symlink_to(target)
+        errs = []
+        for fn in (write_text, write_over):
+            try:
+                fn(link / "docker-compose.yml", "written")
+            except OSError as exc:
+                errs.append(str(exc))
+        good = label == "app moved to another disk"
+        check(f"W6 the folder is a link, {label}: {'written' if good else 'refused'}", len(errs) == (0 if good else 2)
+              and all(str(link) in e for e in errs) and ("written" in [f.read_text() for f in target.glob("*.yml")]) == good, errs)
+        if good:
+            (target / "docker-compose.yml").unlink()
+    old_root, moved = os.environ["APPDATA_DIR"], S / "moved"
+    if not moved.is_symlink():
+        moved.symlink_to(DATA)
+    os.environ["APPDATA_DIR"] = str(moved)
+    write_text(moved / "app1/docker-compose.yml", "ok")
+    os.environ["APPDATA_DIR"] = old_root
+    check("W7 AppData itself may be a link", (DATA / "app1/docker-compose.yml").read_text() == "ok")
+
+    # nhiều file, lệnh docker compose thật (`config` không cần daemon)
+    from app.core import docker_client
+    if shutil.which("docker") and subprocess.run(["docker", "compose", "version"], capture_output=True).returncode == 0:
+        base = put(STACK / "real/docker-compose.yml", "services:\n  web:\n    image: nginx:1\n")
+        over = put(STACK / "real/over.yml", "services:\n  web:\n    environment: {A: kept}\n")
+        docker_client.COMPOSE_SETS["real"] = {"files": [base, over], "project": "real", "folder": str(STACK / "real"), "portainer": False}
+        out = subprocess.run([*docker_client.compose_cmd(base, "real"), "config"], capture_output=True, text=True).stdout
+        alone = await cm.validate_compose_yaml(Path(over).read_text(), str(STACK / "real"))
+        both = await cm.validate_compose_yaml(Path(over).read_text(), str(STACK / "real"), "real", over)
+        check("W8 real docker compose: settings of the second file are kept, and it is checked together with the first",
+              "A: kept" in out and "nginx:1" in out and not alone[0] and both[0], (out, alone, both))
+
     async def valid(*_a):
         return True, ""
 
@@ -379,6 +529,12 @@ def t_yaml():
         locate_compose_error(text, "services.web.ports.0 bad")
         check(f"Y1 {name}: reported as a YAML error with its line", len(errs) == 2 and all("alias" in e for e in errs) and problems
               and problems[0]["sev"] == "error" and "alias" in problems[0]["msg"] and time.time() - t0 < 5, (errs, problems))
+    again = "x: &a\n  y: &a 1\n  z: *a\nservices:\n  a:\n    image: x\n"
+    check("Y3 an anchor name used twice is not a loop", not [p for p in lint(again) if p["sev"] == "error"], lint(again))
+    nested = "\n".join("  " * i + "a:" for i in range(400))
+    for label, text in (("brackets", "x: " + "[" * 3000 + "]" * 3000), ("maps", "x: " + "{a: " * 2000 + "1" + "}" * 2000), ("indentation", nested)):
+        p = lint(f"services:\n  a:\n    image: x\n{text}\n")
+        check(f"Y4 too many nested levels ({label}): an error with its line", p and "too many nested levels" in p[0]["msg"] and p[0]["line"] >= 4, p[:1])
     ok = "x-e: &e\n  A: 1\nservices:\n  a:\n    image: x\n    environment: *e\n  b:\n    image: x\n    environment:\n      <<: *e\n"
     check("Y2 normal anchors still work", not [p for p in lint(ok) if p["sev"] == "error"], lint(ok))
 
@@ -453,6 +609,14 @@ def t_logs():
     r = logs.fetch("x", "all")
     check("L4 ordinary logs are unchanged", r["text"] == "one\nERROR two\nthree\n" and not r["capped"] and not r["truncated"], r)
     check("L5 the download has every line", b"".join(logs.download("x", "all", level="error")[1]).endswith(b"ERROR two\n"))
+    for label, blob in (("without a line break", b"a" * (20 << 20)), ("ending with a line break", b"a" * (20 << 20) + b"\n")):
+        LOGS["gen"] = lambda blob=blob: iter([frame(b"old\n"), frame(blob)])
+        r = logs.fetch("x", "all")
+        check(f"L7 one line of 20 MB {label}: its end is shown, at most 4 MB", logs.MAX_TEXT - 8 < len(r["text"].encode()) <= logs.MAX_TEXT
+              and r["capped"] and r["truncated"], (len(r["text"]), r["capped"], r["truncated"]))
+    LOGS["gen"] = lambda: iter([frame(b"before\n"), frame("é".encode() * (3 << 20) + b"\n")])
+    r = logs.fetch("x", "all")
+    check("L8 the cut never splits a character", len(r["text"].encode()) <= logs.MAX_TEXT and "\ufffd" not in r["text"] and r["truncated"], len(r["text"]))
     CONT["id-x"]["Config"]["Tty"] = True
     LOGS["gen"] = lambda: iter([b"plain \xc3", b"\xa9\n"])
     check("L6 containers with a terminal", logs.fetch("x", "all")["text"] == "plain é\n")

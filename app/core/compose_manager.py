@@ -9,9 +9,10 @@ from typing import Any, Awaitable, Callable, Optional
 
 from ruamel.yaml import YAML
 
-from app.core import appdata_remove, yaml_safe
+from app.core import appdata_remove, run_pending, yaml_safe
 from app.core.database import DATA_DIR, get_setting, set_setting
 from app.core.docker_client import (
+    COMPOSE_SETS,
     compose_cmd,
     APPDATA_DIR,
     CASAOS_APPS_DIR,
@@ -466,7 +467,10 @@ def generate_deploy_yaml(form: dict[str, Any]) -> str:
     return buf.getvalue()
 
 
-async def validate_compose_yaml(yaml_text: str, compose_dir: str) -> tuple[bool, str]:
+async def validate_compose_yaml(
+    yaml_text: str, compose_dir: str, container_name: str = "", compose_path: str = ""
+) -> tuple[bool, str]:
+    """container_name + compose_path: app chạy từ nhiều file thì kiểm tra cùng các file còn lại."""
     try:
         ryaml = _make_yaml()
         parsed = yaml_safe.load(ryaml, yaml_text)
@@ -479,8 +483,11 @@ async def validate_compose_yaml(yaml_text: str, compose_dir: str) -> tuple[bool,
     tmp_file = Path(compose_dir) / ".appmanager-validate.tmp.yml"
     try:
         write_over(tmp_file, yaml_text)
+        cmd = ["docker", "compose", "-f", str(tmp_file)]
+        if compose_path in (COMPOSE_SETS.get(container_name) or {}).get("files", []):
+            cmd = [str(tmp_file) if x == compose_path else x for x in compose_cmd(compose_path, container_name)]
         proc = await asyncio.create_subprocess_exec(
-            "docker", "compose", "-f", str(tmp_file), "config", "-q",
+            *cmd, "config", "-q",
             cwd=compose_dir,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -601,13 +608,15 @@ def find_other_compose_files(compose_path: str, names: list[str]) -> list[str]:
         current_text = current.read_text(encoding="utf-8")
     except Exception:
         return []
+    # các file cùng tạo nên app (`-f a.yml -f b.yml`) khác nhau là đúng, không phải bản trùng
+    mine = {Path(f).resolve() for m in list(COMPOSE_SETS.values()) if str(compose_path) in m["files"] for f in m["files"]}
     found: list[str] = []
     for base in (CASAOS_APPS_DIR, APPDATA_DIR):
         for name in dict.fromkeys(n for n in names if n and re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", n)):
             for fname in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"):
                 p = base / name / fname
                 try:
-                    if not p.is_file() or p.resolve() == current:
+                    if not p.is_file() or p.resolve() == current or p.resolve() in mine:
                         continue
                     if p.read_text(encoding="utf-8") != current_text:
                         found.append(str(p))
@@ -717,7 +726,7 @@ async def resolve_duplicate_compose(container_name: str, action: str) -> dict[st
     merged = active_text
     for other in others:
         merged = _merge_compose_text(merged, Path(other).read_text(encoding="utf-8"))
-    ok_valid, valid_msg = await validate_compose_yaml(merged, str(Path(compose_path).parent))
+    ok_valid, valid_msg = await validate_compose_yaml(merged, str(Path(compose_path).parent), container_name, compose_path)
     if not ok_valid:
         return {"ok": False, "error": f"Merged file is not valid: {valid_msg}"}
 
@@ -791,9 +800,9 @@ def _container_name_after_edit(raw_yaml: str, app_info: dict[str, Any]) -> str:
     return app_info["name"]
 
 
-async def _compose_up(compose_path: str, compose_dir: str, extra: Optional[list[str]] = None) -> tuple[int, str]:
+async def _compose_up(container_name: str, compose_path: str, compose_dir: str, extra: Optional[list[str]] = None) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
-        *compose_cmd(compose_path), "up", "-d", "--remove-orphans", *(extra or []),
+        *compose_cmd(compose_path, container_name), "up", "-d", "--remove-orphans", *(extra or []),
         cwd=compose_dir,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
@@ -876,7 +885,7 @@ async def _save_and_apply_locked(
     path = Path(compose_path)
     compose_dir = str(path.parent)
 
-    ok_valid, valid_msg = await validate_compose_yaml(raw_yaml, compose_dir)
+    ok_valid, valid_msg = await validate_compose_yaml(raw_yaml, compose_dir, container_name, compose_path)
     if not ok_valid:
         return {"ok": False, "error": valid_msg}
 
@@ -933,7 +942,7 @@ async def _save_and_apply_locked(
     def progress(waited: int, total: int, hc: bool) -> None:
         _set_apply_state(container_name, phase="check", waited=waited, total=total, hc=hc)
 
-    rc, up_logs = await _compose_up(compose_path, compose_dir)
+    rc, up_logs = await _compose_up(container_name, compose_path, compose_dir)
     started = time.monotonic()
     lines.append(up_logs)
     new_name = _container_name_after_edit(raw_yaml, app_info)
@@ -955,7 +964,7 @@ async def _save_and_apply_locked(
         lines.append(f"==> Checking the app for {quick}s (then watching it in the background)...")
         token = HEALTH_PROGRESS.set(progress)
         try:
-            healthy, reason = await _wait_healthy(new_name, collect, quick, baseline)
+            healthy, reason = await _wait_healthy(new_name, collect, quick, baseline, max_wait=120)
         finally:
             HEALTH_PROGRESS.reset(token)
     else:
@@ -968,7 +977,10 @@ async def _save_and_apply_locked(
             try:
                 now = await asyncio.to_thread(_probe_container_sync, new_name)
                 if now["status"] == "running":
-                    remaining = int(WATCH_TOTAL_SECONDS - (time.monotonic() - started))
+                    total = WATCH_TOTAL_SECONDS
+                    if now["health"] == "starting":  # healthcheck chưa kết luận: theo dõi tới khi nó kịp báo
+                        total = max(total, now["hc_limit"])
+                    remaining = int(total - (time.monotonic() - started))
             except Exception:
                 remaining = 0
         res: dict[str, Any] = {
@@ -1025,10 +1037,10 @@ async def _restore_previous_compose(
         lines.append(f"[ERROR] {reason}")
         return False, reason
     lines.append("==> The app did not start correctly with the new compose. Restoring the previous docker-compose.yml...")
-    rb_rc, rb_logs = await _compose_up(compose_path, compose_dir, ["--force-recreate"])
+    rb_rc, rb_logs = await _compose_up(container_name, compose_path, compose_dir, ["--force-recreate"])
     lines.append(rb_logs)
     if rb_rc == 0:
-        rb_ok, rb_reason = await _wait_healthy(container_name, collect, window)
+        rb_ok, rb_reason = await _wait_healthy(container_name, collect, window, max_wait=120)
     else:
         rb_ok, rb_reason = False, f"docker compose up failed (exit {rb_rc})"
     lines.append(f"==> Previous compose: {rb_reason}")
@@ -1278,7 +1290,7 @@ async def uninstall_app(
 
     if shared_stack and Path(compose_path).exists():
         proc = await asyncio.create_subprocess_exec(
-            *compose_cmd(compose_path), "rm", "-s", "-f", service,
+            *compose_cmd(compose_path, container_name), "rm", "-s", "-f", service,
             cwd=str(Path(compose_path).parent),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -1302,7 +1314,7 @@ async def uninstall_app(
             remove_appdata = False
             logs.append("Kept the AppData folder because it may be shared by the other services.")
     elif compose_path and Path(compose_path).exists():
-        cmd = [*compose_cmd(compose_path), "down", "--remove-orphans"]
+        cmd = [*compose_cmd(compose_path, container_name), "down", "--remove-orphans"]
         if remove_images:
             cmd.extend(["--rmi", "all"])
         proc = await asyncio.create_subprocess_exec(
@@ -1341,6 +1353,7 @@ async def uninstall_app(
         logs += await asyncio.to_thread(
             appdata_remove.remove, app_info, data_dirs, folder_users_sync, lambda p: _is_safe_subpath(Path(p), APPDATA_DIR))
 
+    logs.append(await asyncio.to_thread(lambda: run_pending.release_uninstalled(get_docker_client(), container_name)))
     if also_remove:
         for other in also_remove:
             r = await uninstall_app(other, remove_compose=False, remove_images=False, remove_appdata=False)
