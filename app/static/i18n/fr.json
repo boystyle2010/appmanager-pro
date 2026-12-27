@@ -1032,7 +1032,7 @@
   "upCasaKeep": "Conserver le docker-compose.yml de CasaOS.",
   "upDataDelete": "Supprimer DÉFINITIVEMENT les données de {path}. Action irréversible.",
   "upDataKeep": "Conserver les données de {path} (une réinstallation les réutilise).",
-  "upDataShared": "Ce dossier est aussi utilisé par {list} : ces apps perdront des données.",
+  "upDataShared": "Conserver les données de {path} : {list} les utilise aussi.",
   "upImageDelete": "Supprimer l'image {image} pour libérer de l'espace disque. Une réinstallation la téléchargera à nouveau.",
   "upImageKeep": "Garder l'image {image} sur le disque (réinstallation rapide, sans téléchargement).",
   "upImageKeepUsed": "Garder l'image : elle est encore utilisée par {list} (la supprimer casserait ces apps).",
@@ -1257,7 +1257,12 @@
   "upd_bg_done_same": "{app} est déjà à jour",
   "upd_bg_done_warn": "{app} a été mis à jour, mais à vérifier",
   "upd_bg_done_rolledback": "{app} : échec de la mise à jour, retour à la version précédente",
-  "upd_bg_done_failed": "{app} : échec de la mise à jour"
+  "upd_bg_done_failed": "{app} : échec de la mise à jour",
+  "hintTitleMismatch": "Le fichier compose ne correspond pas à ce conteneur",
+  "mismatchTitleShort": "Le fichier compose ne correspond pas",
+  "hintCardMismatch": "Le fichier compose appartient à une autre app — affichage, démarrage et arrêt uniquement",
+  "hintMismatchMsg": "Les labels de ce conteneur pointent vers le fichier compose ci-dessous, mais ce fichier ne décrit pas ce conteneur (service ou image différents). Quiconque crée une image peut définir des labels : AppManager ne modifie donc pas et ne supprime pas ce fichier pour cette app. Si le fichier est bien celui de cette app, lancez « docker compose up -d » dans son dossier pour recréer le conteneur.",
+  "upDataNone": "Ne rien supprimer dans {path} : aucun dossier n’y appartient uniquement à cette app."
  },
  "login": {
   "accountDisabled": "Ce compte est désactivé. Demandez à un administrateur de le réactiver.",

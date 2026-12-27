@@ -2,7 +2,8 @@
 Container phụ tự cập nhật / tạo lại AppManager Pro, có kiểm tra sức khoẻ và tự rollback.
 
 Chạy bằng IMAGE CŨ (bản đang chạy ổn) trong một container riêng, vì container AppManager sẽ bị
-thay thế giữa chừng. Không import gì từ app.core để không đụng database / scheduler.
+thay thế giữa chừng. Chỉ import module thuần
+thư viện chuẩn từ app.core (safe_write) và yaml_safe để không đụng database / scheduler.
 
 Đọc việc cần làm từ <data>/self-update-job.json (AppManager ghi trước khi gọi), ghi kết quả + nhật ký vào
 <data>/self-update-result.json; AppManager (bản mới hoặc bản đã rollback) đọc và ghi vào Lịch sử.
@@ -24,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from app.core.safe_write import write_text
 
 DATA_DIR = Path(os.getenv("APP_DATA_DIR", "/app/data"))
 JOB_FILE = DATA_DIR / "self-update-job.json"
@@ -133,7 +136,7 @@ def restore_compose(job: dict[str, Any]) -> None:
     if text is None:
         return
     try:
-        Path(job["compose_path"]).write_text(text, encoding="utf-8")
+        write_text(job["compose_path"], text)
         log("==> docker-compose.yml restored to the previous content")
     except Exception as exc:
         log(f"[ERROR] Cannot restore docker-compose.yml: {exc}")
@@ -164,6 +167,8 @@ def edit_compose(job: dict[str, Any], service: str) -> None:
     """Thêm / gỡ volume (cùng đường dẫn host:container) và đặt biến môi trường cho service của AppManager."""
     from ruamel.yaml import YAML  # có sẵn trong image
 
+    from app.core import yaml_safe
+
     path = Path(job["compose_path"])
     text = path.read_text(encoding="utf-8")
     if job.get("compose_original") is None:
@@ -172,7 +177,7 @@ def edit_compose(job: dict[str, Any], service: str) -> None:
     y.preserve_quotes = True
     y.indent(mapping=2, sequence=4, offset=2)
     y.width = 4096  # không tự xuống dòng chuỗi dài
-    data = y.load(text)
+    data = yaml_safe.load(y, text)
     svcs = data.get("services") or {}
     svc = svcs.get(service) if service in svcs else next(
         (v for v in svcs.values() if isinstance(v, dict) and (v.get("container_name") == job.get("container"))), None)
@@ -218,7 +223,62 @@ def edit_compose(job: dict[str, Any], service: str) -> None:
 
     buf = io.StringIO()
     y.dump(data, buf)
-    path.write_text(buf.getvalue(), encoding="utf-8")
+    write_text(path, buf.getvalue())
+
+
+def _repo(ref: str) -> str:
+    ref = (ref or "").split("@", 1)[0]
+    return ref[: ref.rfind(":")] if ref.rfind(":") > ref.rfind("/") else ref
+
+
+def clear_stale(client, name: str, backup_name: str) -> str:
+    """
+    Xoá container "<tên>-amp-old" còn sót của lần tự cập nhật trước. Chỉ xoá khi nó đang dừng và chạy cùng kho image với
+    AppManager; container khác trùng tên -> trả câu lỗi, không đụng vào.
+    """
+    import docker
+
+    try:
+        stale = client.containers.get(backup_name)
+    except docker.errors.NotFound:
+        return ""
+    ref = _repo((stale.attrs.get("Config") or {}).get("Image") or "")
+    own = _repo((client.containers.get(name).attrs.get("Config") or {}).get("Image") or "")
+    if stale.status == "running" or not ref or ref != own:
+        return (f"A container named {backup_name} already exists and was not left by AppManager. "
+                "Rename or remove it first; nothing was changed")
+    try:
+        stale.remove(force=True)
+    except Exception as exc:
+        return f"Cannot remove the leftover container {backup_name}: {exc}; nothing was changed"
+    return ""
+
+
+def what_runs(client, job: dict[str, Any], name: str) -> str:
+    """
+    Container AppManager đang chạy là bản nào, so với lúc bắt đầu việc (FIX-44): "unchanged" = đúng container cũ, chưa ai
+    thay; "previous" = tạo lại từ bản cũ (đang trả lại thì bị cắt); "new" = bản mới.
+    """
+    try:
+        c = client.containers.get(name)
+        cid, img = c.id, (c.attrs or {}).get("Image") or ""
+    except Exception:
+        cid = img = ""
+    old_id, old_img = job.get("old_container_id") or "", job.get("old_image_id") or ""
+    if old_id and cid == old_id:
+        return "unchanged"
+    if job.get("mode") == "update":
+        if not old_img or img != old_img:
+            return "new"
+        return "previous" if old_id and cid else "unchanged"  # việc do bản cũ tạo chưa ghi ID container
+    # recreate: cùng image nên so nội dung compose — đã về bản cũ thì là đang trả lại
+    if job.get("compose_original") is not None and job.get("compose_path"):
+        try:
+            if Path(job["compose_path"]).read_text(encoding="utf-8") == job["compose_original"]:
+                return "previous"
+        except Exception:
+            pass
+    return "new"
 
 
 def run_mode(client, job: dict[str, Any]) -> int:
@@ -236,10 +296,10 @@ def run_mode(client, job: dict[str, Any]) -> int:
                 return 1
     api = client.api
     backup_name = f"{name}-amp-old"
-    try:
-        client.containers.get(backup_name).remove(force=True)
-    except Exception:
-        pass
+    msg = clear_stale(client, name, backup_name)
+    if msg:
+        write_result(job, "failed", msg)
+        return 1
     old = client.containers.get(name)
     log(f"==> Stopping {name} and keeping it as {backup_name}")
     try:
@@ -334,6 +394,9 @@ def recover_interrupted(client, job: dict[str, Any]) -> None:
         old = client.containers.get(backup_name)
     except Exception:
         old = None
+    if old is not None and job.get("old_container_id") and old.id != job["old_container_id"]:
+        log(f"==> {backup_name} was not created by this update; it is left alone")
+        old = None
     window = int(job.get("window") or 120)
     if cur is not None:
         try:
@@ -343,6 +406,14 @@ def recover_interrupted(client, job: dict[str, Any]) -> None:
             pass
         ok, reason = wait_healthy(client, name, window)
         if ok:
+            state = what_runs(client, job, name)
+            if state == "unchanged":  # bị cắt trước khi thay container: bản cũ vẫn chạy, không phải thành công
+                restore_compose(job)
+                write_result(job, "failed", "Interrupted before the change was applied; the previous version is still running")
+                return
+            if state == "previous":
+                write_result(job, "rolled_back", "Interrupted; previous version restored")
+                return
             if old is not None:
                 try:
                     old.remove(v=False)

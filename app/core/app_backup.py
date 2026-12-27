@@ -21,6 +21,7 @@ Khôi phục chỉ ghi đè đúng các file cài đặt đó; mọi file khác 
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -32,7 +33,9 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import DATA_DIR
+from app.core import yaml_safe
 from app.core.docker_client import APPDATA_DIR, compose_cmd, get_docker_client
+from app.core.safe_write import write_over, write_text
 
 BACKUP_ROOT = DATA_DIR / "app-backups"
 DEFAULT_FILE_MAX_MB = 50
@@ -388,14 +391,15 @@ def _set_compose_image(compose_path: str, service: str, image_ref: str) -> bool:
     ryaml = YAML()
     ryaml.preserve_quotes = True
     text = path.read_text(encoding="utf-8")
-    data = ryaml.load(text) or {}
+    data = yaml_safe.load(ryaml, text) or {}
     svc = (data.get("services") or {}).get(service)
     if not isinstance(svc, dict) or str(svc.get("image", "")).strip() == image_ref or "$" in str(svc.get("image", "")):
         return False
-    path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
     svc["image"] = image_ref
-    with path.open("w", encoding="utf-8") as f:
-        ryaml.dump(data, f)
+    buf = io.StringIO()
+    ryaml.dump(data, buf)
+    write_over(path.with_name(path.name + ".bak"), text)
+    write_text(path, buf.getvalue())
     return True
 
 
@@ -482,8 +486,8 @@ def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: l
             notes.append(f"image {version} unavailable")
     if compose_differs:
         path = Path(compose_path)
-        path.with_name(path.name + ".bak").write_text(current_text, encoding="utf-8")
-        path.write_text(compose_text, encoding="utf-8")
+        write_over(path.with_name(path.name + ".bak"), current_text)
+        write_text(path, compose_text)
         log.append("docker-compose.yml restored (current file saved as .bak)")
         notes.append("docker-compose.yml restored")
     elif image_differs and _set_compose_image(compose_path, service, image_ref):

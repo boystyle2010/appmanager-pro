@@ -10,3 +10,11 @@
 - The inner and outer update orbits spin on the same center as the progress ring again.
 - The sort button icon no longer joins its top line to the arrow.
 - Two administrators who demote, disable or delete each other at the same moment can no longer leave AppManager without an administrator. This also covers a role change together with a password reset, and roles synced from SSO groups.
+- A container is only linked to a docker-compose.yml that really describes it. Labels baked into an image can no longer make AppManager edit, update or delete another app's compose file; such an app is shown as "Compose file does not match".
+- After a power loss, AppManager only restores containers it set aside itself. Your own container that happens to be called `<app>-amp-old` is never renamed, started or deleted.
+- An interrupted self-update is reported as it really ended (failed or rolled back) instead of always as a success.
+- Uninstalling with "delete data" removes only the folders of that app. Data that another container uses, or that has another disk mounted inside, is kept, and a delete that fails is no longer reported as done.
+- Compose files are written in one step, so a power loss or a full disk cannot leave a half-written file. Nothing is changed when the backup cannot be saved, and links are never written through.
+- A compose file whose YAML refers to itself is reported as an error in the editor instead of breaking the page.
+- Each notification channel sends on its own, so a slow or unreachable one no longer delays the others, and critical messages go first.
+- Very large logs no longer use a lot of memory: the log window shows the newest part (up to 4 MB of text).

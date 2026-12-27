@@ -20,6 +20,7 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Optional
 
+from app.core import run_pending, yaml_safe
 from app.core.database import DATA_DIR
 
 logger = logging.getLogger(__name__)
@@ -363,10 +364,13 @@ async def recreate_stream(
     was_running = (attrs.get("State") or {}).get("Running", False)
     backup_name = f"{name}{OLD_SUFFIX}"
     try:  # còn sót container -amp-old của lần trước (vd mất điện giữa chừng) -> xoá trước
-        stale = await asyncio.to_thread(client.containers.get, backup_name)
-        await asyncio.to_thread(stale.remove, force=True)
-    except Exception:
-        pass
+        await asyncio.to_thread(run_pending.clear_stale, client, name, backup_name)
+    except Exception as exc:
+        return {"ok": False, "reason": str(exc)}
+    try:
+        run_pending.save(name, backup_name, old.id, was_running)
+    except Exception as exc:
+        return {"ok": False, "reason": f"Cannot record the update in the data folder: {exc}; nothing was changed"}
 
     stop_timeout = int((attrs.get("Config") or {}).get("StopTimeout") or 20)
     await send_log(f"==> Stopping {name} and keeping it as {backup_name} until the new container works\n")
@@ -380,6 +384,7 @@ async def recreate_stream(
                 await asyncio.to_thread(old.start)
             except Exception:
                 pass
+        run_pending.clear(name)
         return {"ok": False, "reason": f"Cannot stop / rename the container: {exc}"}
 
     new_id = ""
@@ -399,6 +404,7 @@ async def recreate_stream(
     if healthy:
         try:
             await asyncio.to_thread(old.remove, v=False)
+            run_pending.clear(name)
             await send_log(f"==> Removed {backup_name} (volumes and data kept)\n")
         except Exception as exc:
             await send_log(f"[WARN] Could not remove {backup_name}: {exc}\n")
@@ -431,6 +437,10 @@ async def recreate_stream(
         except Exception:
             pass
     if not auto_rollback:
+        try:
+            run_pending.save(name, backup_name, old.id, was_running, kept=True)
+        except Exception as exc:
+            await send_log(f"[WARN] Cannot record the kept container: {exc}\n")
         await send_log("==> Automatic rollback is disabled; the previous container is kept as "
                        f"{backup_name} (stopped).\n")
         return {"ok": False, "rolled_back": False, "reason": reason, "old_image_id": old_image_id}
@@ -439,6 +449,7 @@ async def recreate_stream(
         if new_id:
             await asyncio.to_thread(client.api.remove_container, new_id, force=True)
         await asyncio.to_thread(old.rename, name)
+        run_pending.clear(name)  # tên gốc đã về đúng container cũ
         if was_running:
             await asyncio.to_thread(old.start)
             ok, why = await _wait_healthy(name, send_log, window, None)
@@ -496,19 +507,33 @@ def recreate_from_snapshot_sync(name: str, snapshot: dict[str, Any], image_ref: 
     old = None
     backup_name = f"{name}{OLD_SUFFIX}"
     try:
-        client.containers.get(backup_name).remove(force=True)
-    except Exception:
-        pass
+        run_pending.clear_stale(client, name, backup_name)
+    except Exception as exc:
+        return False, str(exc)
     try:
         old = client.containers.get(name)
     except Exception:
         log.append(f"Container {name} does not exist any more; creating it from the saved settings")
     if old is not None:
+        was_running = bool((old.attrs.get("State") or {}).get("Running"))
+        try:
+            run_pending.save(name, backup_name, old.id, was_running)
+        except Exception as exc:
+            return False, f"Cannot record the restore in the data folder: {exc}; nothing was changed"
         try:
             old.stop(timeout=20)
         except Exception:
             pass
-        old.rename(backup_name)
+        try:
+            old.rename(backup_name)
+        except Exception as exc:
+            if was_running:
+                try:
+                    old.start()
+                except Exception:
+                    pass
+            run_pending.clear(name)
+            return False, str(exc)
     new_id = ""
     try:
         new_id = _create_sync(name, built)
@@ -521,6 +546,7 @@ def recreate_from_snapshot_sync(name: str, snapshot: dict[str, Any], image_ref: 
         if old is not None:
             try:
                 old.remove(v=False)
+                run_pending.clear(name)
             except Exception:
                 pass
         try:
@@ -537,6 +563,7 @@ def recreate_from_snapshot_sync(name: str, snapshot: dict[str, Any], image_ref: 
     if old is not None:
         try:
             old.rename(name)
+            run_pending.clear(name)
             old.start()
             log.append("Previous container started again")
         except Exception as exc:
@@ -623,12 +650,11 @@ def _parse_volumes(entries: list) -> list[str]:
 
 def body_from_yaml(attrs: dict[str, Any], old_image_cfg: dict[str, Any], yaml_text: str, name: str) -> dict[str, Any]:
     """Cấu hình tạo container từ YAML đã sửa (định dạng compose, 1 service) + cấu hình hiện tại."""
-    import io
     import shlex
 
     from ruamel.yaml import YAML
 
-    data = YAML(typ="safe").load(io.StringIO(yaml_text)) or {}
+    data = yaml_safe.load(YAML(typ="safe"), yaml_text) or {}
     svcs = data.get("services") or {}
     if not isinstance(svcs, dict) or len(svcs) != 1:
         raise ValueError("The configuration must contain exactly one service")
@@ -766,6 +792,7 @@ def settings_differ(cur: dict[str, Any], snap: dict[str, Any]) -> bool:
 # ---------------------------------------------------------------- tự phục hồi sau sự cố (mất điện / Docker khởi động lại)
 def recover_interrupted_sync(busy: Optional[set[str]] = None) -> list[str]:
     """
+    Chỉ đụng container có dấu của AppManager (run_pending: đúng tên + đúng ID), không dựa vào mỗi cái tên.
     Cập nhật / sửa / chuyển compose bị cắt ngang (mất điện, Docker hoặc AppManager khởi động lại) có thể để lại
     container cũ dưới tên tạm (<tên>-amp-old, <tên>-pre-compose-<số>):
       - không còn container tên gốc -> đổi tên container cũ về tên gốc và chạy lại (nếu trước đó nó đang chạy);
@@ -790,8 +817,12 @@ def recover_interrupted_sync(busy: Optional[set[str]] = None) -> list[str]:
         base = m.group(1)
         if base in busy:
             continue
-        snap = load_snapshot(base) or {}
-        was_running = ((snap.get("attrs") or {}).get("State") or {}).get("Running", True)
+        old_name = c.name
+        mark = run_pending.load(base)
+        if not mark or mark.get("leftover") != old_name or mark["old_id"] != c.id:
+            logger.info("Recovery: left %s alone, not created by AppManager", old_name)
+            continue  # FIX-43: chỉ trùng tên, không phải container AppManager giữ tạm
+        was_running = bool(mark.get("was_running"))
         cur = names.get(base)
         try:
             if cur is not None:
@@ -800,14 +831,43 @@ def recover_interrupted_sync(busy: Optional[set[str]] = None) -> list[str]:
                 health = (st.get("Health") or {}).get("Status") or ""
                 if st.get("Running") and not st.get("Restarting") and health != "unhealthy":
                     c.remove(v=False)
-                    actions.append(f"{base}: the new container is running; removed the leftover {c.name}")
+                    run_pending.clear(base)
+                    actions.append(f"{base}: the new container is running; removed the leftover {old_name}")
                     continue
+                if mark.get("kept"):
+                    continue  # người dùng đã tắt tự trả lại: giữ cả hai container như lúc kết thúc
                 cur.remove(force=True)
                 actions.append(f"{base}: the new container was not running; removed it")
             c.rename(base)
+            run_pending.clear(base)
             if was_running or (cur is not None):
                 c.start()
-            actions.append(f"{base}: restored the previous container from {c.name}" + (" and started it" if (was_running or cur is not None) else ""))
+            actions.append(f"{base}: restored the previous container from {old_name}" + (" and started it" if (was_running or cur is not None) else ""))
         except Exception as exc:
-            actions.append(f"{base}: could not recover {c.name}: {exc}")
+            actions.append(f"{base}: could not recover {old_name}: {exc}")
+    return actions + _recover_before_rename(client, busy, containers)
+
+
+def _recover_before_rename(client: Any, busy: set[str], containers: list[Any]) -> list[str]:
+    """Bị cắt giữa lúc dừng và đổi tên -> container cũ vẫn mang tên gốc nhưng đang dừng: chạy lại.
+    Dấu của container không còn nữa thì dọn."""
+    by_id = {c.id: c for c in containers}
+    actions: list[str] = []
+    for base in run_pending.names():
+        mark = run_pending.load(base)
+        if not mark or base in busy:
+            continue
+        if mark["old_id"] not in by_id:
+            run_pending.clear(base)
+            continue
+        try:
+            c = client.containers.get(mark["old_id"])
+            if c.name != base:
+                continue  # đang mang tên tạm: đã xử lý ở trên
+            if mark.get("was_running") and not (c.attrs.get("State") or {}).get("Running"):
+                c.start()
+                actions.append(f"{base}: the change was interrupted before it started; restored the previous container (started again)")
+            run_pending.clear(base)
+        except Exception as exc:
+            actions.append(f"{base}: could not start it again: {exc}")
     return actions

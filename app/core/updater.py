@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import io
 import os
 import threading
 import json
@@ -17,6 +18,8 @@ from app.core.database import (
     get_last_update_history_id,
     get_setting,
 )
+from app.core import yaml_safe
+from app.core.safe_write import write_over, write_text
 from app.core.compose_snapshot import rollback_compose_text, save_good
 from app.core.docker_client import GENERIC_VERSIONS, compose_cmd, get_app_by_name, get_docker_client, list_all_apps
 from app.core.registry_checker import check_one_app_by_name
@@ -252,7 +255,7 @@ async def _rollback_to_previous(
     compose_changed = False
     try:
         if Path(compose_path).read_text(encoding="utf-8") != rollback_compose:
-            await asyncio.to_thread(_write_text, compose_path, rollback_compose)
+            await asyncio.to_thread(write_text, compose_path, rollback_compose)
             compose_changed = True
             await send_log("==> docker-compose.yml restored to the previous working version.\n")
     except Exception as exc:
@@ -370,6 +373,7 @@ def _trigger_self_update_helper(
         "compose_path": compose_path,
         "compose_original": compose_original,
         "old_image_id": own.image.id,
+        "old_container_id": own.id,
         "image_ref": (own.attrs.get("Config") or {}).get("Image") or "",
         "mode": mode,
         "history_mode": history_mode,
@@ -531,7 +535,7 @@ def _bump_compose_image_tag(
 
     ryaml = YAML()
     ryaml.preserve_quotes = True
-    data = ryaml.load(original_text) or {}
+    data = yaml_safe.load(ryaml, original_text) or {}
     services = data.get("services") or {}
 
     target_svc = None
@@ -562,10 +566,14 @@ def _bump_compose_image_tag(
     if new_img == cur_img:
         return False, cur_img, "", ""
 
-    backup_path.write_text(original_text, encoding="utf-8")
     target_svc["image"] = new_img
-    with path.open("w", encoding="utf-8") as f:
-        ryaml.dump(data, f)
+    buf = io.StringIO()
+    ryaml.dump(data, buf)
+    try:
+        write_over(backup_path, original_text)
+        write_text(path, buf.getvalue())
+    except OSError as exc:
+        return False, "", "", str(exc)
 
     return True, new_img, str(backup_path), ""
 
@@ -579,10 +587,6 @@ def get_update_all_excluded() -> list[str]:
         return []
 
 
-def _write_text(path: str, text: str) -> None:
-    Path(path).write_text(text, encoding="utf-8")
-
-
 def _container_attrs_sync(name: str) -> dict[str, Any]:
     try:
         return get_docker_client().containers.get(name).attrs or {}
@@ -592,9 +596,7 @@ def _container_attrs_sync(name: str) -> dict[str, Any]:
 
 def _restore_compose_backup(compose_path: str, backup_path: str) -> None:
     if backup_path and Path(backup_path).exists():
-        Path(compose_path).write_text(
-            Path(backup_path).read_text(encoding="utf-8"), encoding="utf-8"
-        )
+        write_text(compose_path, Path(backup_path).read_text(encoding="utf-8"))
 
 
 logger = logging.getLogger("appmanager.updater")
@@ -737,8 +739,9 @@ async def _update_app_stream_impl(
                 from app.core.compose_manager import _create_backup as _compose_backup
 
                 await asyncio.to_thread(_compose_backup, container_name, pre_compose)
-            except Exception:
+            except Exception as exc:
                 logger.exception("Cannot add compose backup for %s", container_name)
+                await send_log(f"[WARN] Cannot add this docker-compose.yml to the backup list: {exc}\n")
             await send_log(f"==> Backup created: {backup_path}\n")
             await send_log(f"==> Updated compose image: {app_info['image']} -> {new_img}\n\n")
 
@@ -760,7 +763,10 @@ async def _update_app_stream_impl(
             await send_log("__SELF_UPDATE_RELOAD__\n")
             return {"ok": True, "self_update": True, "to_version": target_ver}
         except Exception as exc:
-            await asyncio.to_thread(_write_text, compose_path, pre_compose)
+            try:
+                await asyncio.to_thread(write_text, compose_path, pre_compose)
+            except OSError as werr:
+                await send_log(f"[ERROR] Cannot restore docker-compose.yml: {werr}\n")
             await send_log(f"[ERROR] Self-update failed: {exc}\n")
             add_update_history(
                 container_name, title, from_ver, target_ver, mode, "failed", str(exc)
@@ -820,8 +826,11 @@ async def _update_app_stream_impl(
     rc = await _run_cmd_stream(pull_cmd, compose_dir, send_log)
     if rc != 0:
         if bumped:
-            await asyncio.to_thread(_write_text, compose_path, pre_compose)
-            await send_log("==> docker-compose.yml restored (nothing else was changed).\n")
+            try:
+                await asyncio.to_thread(write_text, compose_path, pre_compose)
+                await send_log("==> docker-compose.yml restored (nothing else was changed).\n")
+            except OSError as werr:
+                await send_log(f"[ERROR] Cannot restore docker-compose.yml: {werr}\n")
         await send_log(f"\n[ERROR] docker compose pull failed (exit {rc}).\n")
         add_update_history(
             container_name, title, from_ver, target_ver, mode, "failed", f"Pull exit {rc}"

@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from ruamel.yaml import YAML
 
+from app.core import appdata_remove, yaml_safe
 from app.core.database import DATA_DIR, get_setting, set_setting
 from app.core.docker_client import (
     compose_cmd,
@@ -17,6 +18,7 @@ from app.core.docker_client import (
     get_app_by_name,
     get_docker_client,
 )
+from app.core.safe_write import write_over, write_text
 from app.core.compose_snapshot import compose_changed_since_created, get_good, rollback_compose_text, save_good
 from app.core.updater import (
     HEALTH_PROGRESS,
@@ -30,6 +32,9 @@ from app.core.updater import (
 BACKUPS_ROOT = DATA_DIR / "backups"
 SECRET_KEY_WORDS = ("PASS", "SECRET", "TOKEN", "API_KEY", "APIKEY", "AUTH_KEY", "PRIVATE_KEY")
 LogCallback = Callable[[str], Awaitable[None]]
+_NO_BACKUP = "Cannot save a backup of docker-compose.yml, so nothing was changed: "
+# Mở đầu lý do khi KHÔNG ghi lại được file compose cũ (không được báo là đã trả lại)
+_NOT_RESTORED = "The previous docker-compose.yml could not be written back: "
 
 
 def _make_yaml() -> YAML:
@@ -67,7 +72,7 @@ def _create_backup(container_name: str, content: str) -> str:
     bdir = _get_backup_dir(container_name)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     fname = f"compose_{ts}.yml"
-    (bdir / fname).write_text(content, encoding="utf-8")
+    write_over(bdir / fname, content)
     old_files = sorted(bdir.glob("*.yml"), key=lambda p: p.stat().st_mtime, reverse=True)[20:]
     for old in old_files:
         try:
@@ -160,7 +165,7 @@ def _parse_env_entries(env_raw: Any, x_envs_desc: dict[str, str]) -> list[dict[s
 
 def parse_yaml_to_ui(raw_yaml: str, preferred_service: Optional[str] = None) -> dict[str, Any]:
     ryaml = _make_yaml()
-    data = ryaml.load(raw_yaml) or {}
+    data = yaml_safe.load(ryaml, raw_yaml) or {}
     if not isinstance(data, dict):
         raise ValueError("Invalid YAML root: expected a mapping")
 
@@ -219,7 +224,7 @@ def _pop_matching_long(entries: list[Any], key: str, value: Any) -> Optional[dic
 
 def merge_ui_into_yaml(base_yaml: str, ui_data: dict[str, Any]) -> str:
     ryaml = _make_yaml()
-    data = ryaml.load(base_yaml) or {}
+    data = yaml_safe.load(ryaml, base_yaml) or {}
     services_map = data.setdefault("services", {})
 
     selected = ui_data.get("selected_service")
@@ -464,7 +469,7 @@ def generate_deploy_yaml(form: dict[str, Any]) -> str:
 async def validate_compose_yaml(yaml_text: str, compose_dir: str) -> tuple[bool, str]:
     try:
         ryaml = _make_yaml()
-        parsed = ryaml.load(yaml_text)
+        parsed = yaml_safe.load(ryaml, yaml_text)
         if not isinstance(parsed, dict) or "services" not in parsed:
             return False, "YAML must define a 'services' section."
     except Exception as exc:
@@ -473,7 +478,7 @@ async def validate_compose_yaml(yaml_text: str, compose_dir: str) -> tuple[bool,
     Path(compose_dir).mkdir(parents=True, exist_ok=True)
     tmp_file = Path(compose_dir) / ".appmanager-validate.tmp.yml"
     try:
-        tmp_file.write_text(yaml_text, encoding="utf-8")
+        write_over(tmp_file, yaml_text)
         proc = await asyncio.create_subprocess_exec(
             "docker", "compose", "-f", str(tmp_file), "config", "-q",
             cwd=compose_dir,
@@ -499,7 +504,7 @@ async def deploy_new_app_stream(
     """Lưu docker-compose.yml mới chuẩn CasaOS/Docker và kéo image khởi chạy live."""
     try:
         ryaml = _make_yaml()
-        parsed = ryaml.load(raw_yaml) or {}
+        parsed = yaml_safe.load(ryaml, raw_yaml) or {}
         if not isinstance(parsed, dict) or not parsed.get("services"):
             await send_log("[ERROR] YAML must include a valid 'services' block.\n")
             return {"ok": False, "error": "Invalid YAML"}
@@ -540,7 +545,11 @@ async def deploy_new_app_stream(
 
     created_dir = not target_dir.exists()
     target_dir.mkdir(parents=True, exist_ok=True)
-    compose_path.write_text(raw_yaml, encoding="utf-8")
+    try:
+        write_text(compose_path, raw_yaml)
+    except OSError as exc:
+        await send_log(f"[ERROR] {exc}\n")
+        return {"ok": False, "error": str(exc)}
     await send_log(f"==> Saved compose file: {compose_path}\n\n")
 
     async def _stream_cmd(cmd: list[str]) -> int:
@@ -646,8 +655,8 @@ def _merge_compose_text(active_text: str, other_text: str) -> str:
     các khối mở rộng x-* (vd x-casaos: tiêu đề, icon, cổng cho CasaOS) mà file đang chạy chưa có.
     """
     ry = _make_yaml()
-    active = ry.load(active_text) or {}
-    other = ry.load(other_text) or {}
+    active = yaml_safe.load(ry, active_text) or {}
+    other = yaml_safe.load(ry, other_text) or {}
     if not isinstance(active, dict) or not isinstance(other, dict):
         return active_text
     for key, val in other.items():
@@ -718,10 +727,16 @@ async def resolve_duplicate_compose(container_name: str, action: str) -> dict[st
         current = p.read_text(encoding="utf-8")
         if current == merged:
             continue
-        p.with_name(p.name + ".bak").write_text(current, encoding="utf-8")
-        if path == compose_path:
-            _create_backup(container_name, current)
-        p.write_text(merged, encoding="utf-8")
+        try:
+            write_over(p.with_name(p.name + ".bak"), current)
+            if path == compose_path:
+                try:
+                    _create_backup(container_name, current)
+                except OSError as exc:
+                    return {"ok": False, "error": _NO_BACKUP + str(exc)}
+            write_text(p, merged)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
         written.append(path)
     # File đang chạy chỉ thêm khối x-* (không ảnh hưởng container) -> ghi nhận là bản chạy tốt
     save_good(container_name, compose_path, merged)
@@ -766,7 +781,7 @@ async def get_compose_state(container_name: str, service: Optional[str] = None) 
 def _container_name_after_edit(raw_yaml: str, app_info: dict[str, Any]) -> str:
     """Tên container sau khi áp dụng compose mới (người dùng có thể đổi container_name)."""
     try:
-        data = _make_yaml().load(raw_yaml) or {}
+        data = yaml_safe.load(_make_yaml(), raw_yaml) or {}
         svc = (data.get("services") or {}).get(app_info.get("service") or "") or {}
         name = str(svc.get("container_name") or "").strip()
         if name:
@@ -868,8 +883,14 @@ async def _save_and_apply_locked(
     original_text = path.read_text(encoding="utf-8")
     attrs = await asyncio.to_thread(_container_attrs_sync, container_name)
     rollback_text, _note = rollback_compose_text(container_name, compose_path, original_text, attrs)
-    backup_file = _create_backup(container_name, original_text)
-    path.write_text(raw_yaml, encoding="utf-8")
+    try:
+        backup_file = _create_backup(container_name, original_text)
+    except OSError as exc:
+        return {"ok": False, "error": _NO_BACKUP + str(exc)}
+    try:
+        write_text(path, raw_yaml)
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
 
     if app_info.get("is_self"):
         try:
@@ -888,8 +909,12 @@ async def _save_and_apply_locked(
                         "(it is checked and rolled back automatically if it does not start)...",
             }
         except Exception as exc:
-            path.write_text(original_text, encoding="utf-8")
-            return {"ok": False, "error": f"Self-recreate failed: {exc}"}
+            msg = f"Self-recreate failed: {exc}"
+            try:
+                write_text(path, original_text)
+            except OSError as werr:
+                msg += f"; docker-compose.yml could not be restored: {werr}"
+            return {"ok": False, "error": msg}
 
     lines: list[str] = []
 
@@ -976,6 +1001,8 @@ async def _save_and_apply_locked(
         "error": (f"The app did not start with the new compose ({reason}). The previous docker-compose.yml "
                   "was restored and the app is running again.")
         if rb_ok
+        else f"The app did not start with the new compose ({reason}). {rb_reason}."
+        if rb_reason.startswith(_NOT_RESTORED)
         else (f"The app did not start with the new compose ({reason}). The previous docker-compose.yml was "
               f"restored, but the app still does not start ({rb_reason}). Check the logs."),
         "logs": "\n".join(x for x in lines if x),
@@ -991,7 +1018,12 @@ async def _restore_previous_compose(
         lines.append(text.rstrip("\n"))
 
     compose_dir = str(Path(compose_path).parent)
-    Path(compose_path).write_text(rollback_text, encoding="utf-8")
+    try:
+        write_text(compose_path, rollback_text)
+    except OSError as exc:
+        reason = f"{_NOT_RESTORED}{exc}"
+        lines.append(f"[ERROR] {reason}")
+        return False, reason
     lines.append("==> The app did not start correctly with the new compose. Restoring the previous docker-compose.yml...")
     rb_rc, rb_logs = await _compose_up(compose_path, compose_dir, ["--force-recreate"])
     lines.append(rb_logs)
@@ -1061,6 +1093,8 @@ async def _watch_after_apply(
             status = "rolled_back" if rb_ok else "failed"
             msg = (f"The app crashed after the compose change ({fail}). The previous docker-compose.yml was "
                    "restored and the app is running again." if rb_ok else
+                   f"The app crashed after the compose change ({fail}). {rb_reason}."
+                   if rb_reason.startswith(_NOT_RESTORED) else
                    f"The app crashed after the compose change ({fail}). The previous docker-compose.yml was "
                    f"restored, but the app still does not start ({rb_reason}). Check the logs.")
         try:
@@ -1160,7 +1194,7 @@ def _is_safe_subpath(target: Path, parent: Path) -> bool:
 
 async def uninstall_check(container_name: str) -> dict[str, Any]:
     """Trước khi gỡ: những gì sẽ bị ảnh hưởng (app khác dùng chung image / AppData, stack nhiều service)."""
-    from app.core.docker_client import image_users_sync, mount_users_sync
+    from app.core.docker_client import folder_users_sync, image_users_sync
 
     app_info = await asyncio.to_thread(get_app_by_name, container_name)
     if not app_info:
@@ -1171,12 +1205,18 @@ async def uninstall_check(container_name: str) -> dict[str, Any]:
         client = get_docker_client()
         stack_others = [c.name for c in await asyncio.to_thread(
             client.containers.list, all=True, filters={"label": f"com.docker.compose.project={project}"}) if c.name != container_name]
+    targets = await asyncio.to_thread(appdata_remove.targets, app_info)
+    try:
+        users = await asyncio.to_thread(appdata_remove.users, targets, container_name, folder_users_sync)
+    except Exception:
+        users = []
     return {
         "ok": True,
         "image": app_info.get("image") or "",
         "image_users": await asyncio.to_thread(image_users_sync, app_info.get("image_id") or "", container_name),
         "appdata_path": app_info.get("appdata_path") or "",
-        "appdata_users": await asyncio.to_thread(mount_users_sync, app_info.get("appdata_path") or "", container_name),
+        "appdata_delete": targets,
+        "appdata_users": users,
         "project": project,
         "stack_others": stack_others,
         "manage": app_info.get("manage") or "",
@@ -1191,7 +1231,7 @@ async def uninstall_app(
     confirm_name: str = "",
     remove_image_users: Optional[list[str]] = None,
 ) -> dict[str, Any]:
-    from app.core.docker_client import image_users_sync
+    from app.core.docker_client import folder_users_sync, image_users_sync
 
     app_info = await asyncio.to_thread(get_app_by_name, container_name)
     if not app_info:
@@ -1221,6 +1261,7 @@ async def uninstall_app(
     if also_remove:
         remove_images = False  # xoá image SAU khi đã gỡ các app đang dùng nó (bên dưới)
     appdata_path = app_info.get("appdata_path") or ""
+    data_dirs = await asyncio.to_thread(appdata_remove.targets, app_info) if remove_appdata else []
 
     # App nằm trong một stack nhiều service (vd: immich + redis)? -> chỉ gỡ đúng service này
     project = app_info.get("project") or ""
@@ -1291,18 +1332,14 @@ async def uninstall_app(
     if remove_compose and compose_path:
         cdir = Path(compose_path).parent
         if _is_safe_subpath(cdir, CASAOS_APPS_DIR):
-            await asyncio.to_thread(shutil.rmtree, cdir, True)
-            logs.append(f"Removed CasaOS app folder: {cdir}")
+            logs.append(await asyncio.to_thread(
+                appdata_remove.delete_folder, str(cdir), "Removed CasaOS app folder", "CasaOS app folder"))
         else:
             logs.append(f"Skipped compose folder removal (outside CasaOS apps dir): {cdir}")
 
     if remove_appdata and appdata_path:
-        adir = Path(appdata_path)
-        if _is_safe_subpath(adir, APPDATA_DIR) and adir.exists():
-            await asyncio.to_thread(shutil.rmtree, adir, True)
-            logs.append(f"Deleted AppData folder: {adir}")
-        else:
-            logs.append(f"Skipped AppData deletion (unsafe or missing path): {adir}")
+        logs += await asyncio.to_thread(
+            appdata_remove.remove, app_info, data_dirs, folder_users_sync, lambda p: _is_safe_subpath(Path(p), APPDATA_DIR))
 
     if also_remove:
         for other in also_remove:
