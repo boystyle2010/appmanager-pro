@@ -148,6 +148,51 @@ try:
         check(f"{name}: one administrator left ({ROUNDS} rounds)", lost == 0, f"no administrator left in {lost}/{ROUNDS} rounds")
         check(f"{name}: one request passes, the other is refused and changes nothing", lost > 0 or not odd, odd[:2])
 
+    # Tài khoản bị xoá đúng lúc đang được sửa: không lỗi 5xx, không báo xoá hai lần
+    lost, errs = 0, []
+    for i in range(ROUNDS * 5):
+        res = together(edit(a, "admin", role="viewer"), remove(b, "admin"))
+        lost += not admins()
+        errs += [x.text[:120] for x in res if x.status_code >= 500]
+        restore(two)
+    check(f"step down while being deleted: no server error, one administrator left ({ROUNDS * 5} rounds)", not errs and not lost, (len(errs), lost, errs[:2]))
+    sql("INSERT INTO users (username, password_hash, role, session_ver) SELECT 'third', password_hash, 'viewer', 1 FROM users WHERE username = 'admin'")
+    three, odd = snapshot(), []
+    n0 = sql("SELECT COUNT(*) FROM audit_log WHERE action = 'user_delete' AND target = 'third'")[0][0]
+    for _ in range(ROUNDS):
+        res = sorted(x.status_code for x in together(remove(a, "third"), remove(b, "third")))
+        if res != [200, 404]:
+            odd.append(res)
+        restore(three)
+    n1 = sql("SELECT COUNT(*) FROM audit_log WHERE action = 'user_delete' AND target = 'third'")[0][0]
+    check("two administrators delete the same account: one 200, one 404, logged once", not odd and n1 - n0 == ROUNDS, (odd[:3], n1 - n0))
+    restore(two)
+
+    def vanish(column):
+        """Trigger: tài khoản biến mất ngay trước khi cột này được ghi (dựng lại đúng khe đua, lần nào cũng trúng)."""
+        sql(f"CREATE TRIGGER vanish BEFORE UPDATE OF {column} ON users BEGIN DELETE FROM users WHERE id = OLD.id; SELECT RAISE(IGNORE); END")
+
+    # Chỉ bản Go: Python xử lý mỗi yêu cầu liền một mạch trong một luồng nên không có khe này
+    GO = os.environ.get("AMP_IMPL") == "go"
+    if GO:
+        for name, column, call in (
+            ("role change, before the write", "role", edit(a, "boss2", role="viewer")),
+            ("role change, while sessions are revoked", "session_ver", edit(a, "boss2", role="viewer")),
+            ("own password, before the write", "password_hash", lambda: b.post("/api/auth/password", json={"current_password": PW, "new_password": new_pw})),
+            ("2FA setup", "totp_pending", lambda: b.post("/api/auth/2fa/setup", json={})),
+        ):
+            vanish(column)
+            r = call()
+            sql("DROP TRIGGER vanish")
+            check(f"account deleted meanwhile, {name}: 404", r.status_code == 404 and admins() == ["admin"], (r.status_code, r.text, admins()))
+            restore(two)
+        vanish("session_ver")
+        r = b.post("/api/auth/password", json={"current_password": PW, "new_password": new_pw})
+        sql("DROP TRIGGER vanish")
+        check("account deleted meanwhile, own password while sessions are revoked: no server error, signed out",
+              r.status_code == 200 and b.get("/api/auth/me").status_code == 401, (r.status_code, r.text))
+        restore(two)
+
     # Một mình: báo lỗi rõ như trước, không đổi gì
     sql("UPDATE users SET role = 'viewer' WHERE username = 'boss2'")
     one = snapshot()
@@ -202,6 +247,16 @@ try:
           r.headers.get("location") == "/" and admins() == ["sso1"]
           and sql("SELECT COUNT(*) FROM audit_log WHERE action = 'user_edit' AND target = 'sso1'")[0][0] == n0, r.headers)
     restore(sso_two)
+
+    if GO:
+        for name, column, group in (("role sync", "role", "amp-view"), ("sign-in time", "last_login", "amp-admins")):
+            go = ticket(1, group)
+            vanish(column)
+            r = go()
+            sql("DROP TRIGGER vanish")
+            check(f"SSO account deleted meanwhile ({name}): back to the sign-in page, no session",
+                  r.status_code == 303 and "/login?sso_error=" in r.headers.get("location", "") and "amp_session" not in r.cookies, (r.status_code, r.headers))
+            restore(sso_two)
 
     # SSO hạ một người trong lúc người đó hạ người kia (kèm mật khẩu mới)
     sql("UPDATE users SET role = 'admin' WHERE username = 'admin'")

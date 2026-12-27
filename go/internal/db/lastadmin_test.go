@@ -58,7 +58,7 @@ func TestLastAdminGuard(t *testing.T) {
 	if err := d.UpdateUserFields("gone", Field{"role", "viewer"}); !errors.Is(err, ErrNoUser) {
 		t.Fatalf("missing account: %v", err)
 	}
-	if err := d.DeleteUser("gone"); err != nil {
+	if err := d.DeleteUser("gone"); !errors.Is(err, ErrNoUser) {
 		t.Fatalf("deleting a missing account: %v", err)
 	}
 }

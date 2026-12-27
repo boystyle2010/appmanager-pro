@@ -167,9 +167,6 @@ func (s *Server) apiUserSave(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, db.ErrLastAdmin): // Quản trị kia vừa bị hạ / khoá / xoá sau lúc kiểm tra ở trên
 			fail(err.Error())
 			return
-		case errors.Is(err, db.ErrNoUser): // vừa bị xoá trong lúc băm mật khẩu
-			errorJSON(w, 404, err.Error())
-			return
 		case err != nil:
 			writeHTTPError(w, err)
 			return
@@ -183,7 +180,14 @@ func (s *Server) apiUserSave(w http.ResponseWriter, r *http.Request) {
 		}
 		s.audit(r, me, "user_edit", name, strings.Join(changes, ", "), true)
 	}
-	u, _ := s.db.UserByName(name)
+	u, err := s.db.UserByName(name)
+	if err == nil && u == nil { // bị xoá ngay sau khi sửa
+		err = db.ErrNoUser
+	}
+	if err != nil {
+		writeHTTPError(w, err)
+		return
+	}
 	writeJSON(w, 200, jsonx.Ordered{{Key: "ok", Val: true}, {Key: "user", Val: users.Public(u)},
 		{Key: "self_changed", Val: name == me && len(fields) > 0}})
 }

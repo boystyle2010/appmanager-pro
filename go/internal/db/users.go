@@ -90,12 +90,9 @@ func (d *DB) writeUser(query string, args []any, username string, guard bool) er
 	return ErrNoUser
 }
 
-// DeleteUser = delete_user(). Xoá tài khoản đã mất không phải lỗi.
+// DeleteUser = delete_user(). ErrNoUser: người khác vừa xoá trước (không ghi nhật ký lần hai).
 func (d *DB) DeleteUser(username string) error {
-	if err := d.writeUser("DELETE FROM users", nil, username, true); !errors.Is(err, ErrNoUser) {
-		return err
-	}
-	return nil
+	return d.writeUser("DELETE FROM users", nil, username, true)
 }
 
 // CreateFirstAdmin = create_first_admin(): chỉ khi bảng users còn trống. Kiểm tra + thêm trong MỘT giao dịch ghi

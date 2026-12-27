@@ -224,6 +224,11 @@ func (s *Server) apiOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			u, _ = s.db.UserByName(name)
 		}
 	}
+	const deleted = "This account was just deleted. Ask an administrator."
+	if u == nil {
+		s.ssoFail(w, r, deleted, who)
+		return
+	}
 	uname := u.Str("username")
 	if u.Int("disabled") != 0 {
 		s.ssoFail(w, r, "This account is disabled. Ask an administrator.", uname)
@@ -237,6 +242,9 @@ func (s *Server) apiOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if orLocal(u) == "oidc" && info.Role != cur {
 		switch err := s.db.UpdateUserFields(uname, db.Field{Col: "role", Val: info.Role}); {
 		case errors.Is(err, db.ErrLastAdmin): // giữ vai trò, vẫn đăng nhập
+		case errors.Is(err, db.ErrNoUser):
+			s.ssoFail(w, r, deleted, uname)
+			return
 		case err != nil:
 			writeHTTPError(w, err)
 			return
@@ -244,13 +252,16 @@ func (s *Server) apiOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			s.audit(r, uname, "user_edit", uname, fmt.Sprintf("role %s -> %s (SSO groups)", pyx.Str(u["role"]), info.Role), true)
 		}
 	}
-	s.auth.ClearFailedAttempts(ip)
 	email := info.Email
 	if email == "" {
 		email = u.Str("email")
 	}
-	_ = s.db.UpdateUserFields(uname, db.Field{Col: "last_login", Val: time.Now().Format("2006-01-02 15:04:05")},
-		db.Field{Col: "last_ip", Val: ip}, db.Field{Col: "email", Val: email})
+	if err := s.db.UpdateUserFields(uname, db.Field{Col: "last_login", Val: time.Now().Format("2006-01-02 15:04:05")},
+		db.Field{Col: "last_ip", Val: ip}, db.Field{Col: "email", Val: email}); errors.Is(err, db.ErrNoUser) {
+		s.ssoFail(w, r, deleted, uname)
+		return
+	}
+	s.auth.ClearFailedAttempts(ip)
 	s.auth.SetSessionCookie(w, r, uname, info.Remember)
 	deleteOIDCCookie(w)
 	s.audit(r, uname, "login", "", "SSO ("+pyx.Str(cv("label"))+")", true)
