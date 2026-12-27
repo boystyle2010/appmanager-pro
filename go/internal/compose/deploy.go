@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -223,7 +224,7 @@ func (d *Deployer) Deploy(appIDRaw, raw string, log func(string)) map[string]any
 		log("[ERROR] " + err.Error() + "\n")
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
-	if err := os.WriteFile(composePath, []byte(raw), 0o644); err != nil {
+	if err := pyx.WriteText(composePath, raw); err != nil {
 		log("[ERROR] " + err.Error() + "\n")
 		return map[string]any{"ok": false, "error": err.Error()}
 	}

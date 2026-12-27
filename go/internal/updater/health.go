@@ -273,7 +273,7 @@ func (u *Service) containerLogs(ctx context.Context, name string, o docker.Obj, 
 		return "", err
 	}
 	defer s.Close()
-	b, err := s.All()
+	b, _, err := s.All(1 << 20)
 	if err != nil && len(b) == 0 {
 		return "", err
 	}

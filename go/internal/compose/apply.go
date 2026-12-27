@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -196,16 +197,22 @@ func (a *Applier) locked(name, title, version, service, composePath, raw string,
 	if a.RollbackText != nil {
 		rollback, _ = a.RollbackText(name, composePath, rollback)
 	}
-	backup := a.backup(name, string(original))
+	backup, err := a.backup(name, string(original))
+	if err != nil {
+		return failApply(noBackup(err)), nil
+	}
 	backs := a.listBackups(name)
-	if err := os.WriteFile(composePath, []byte(raw), 0o644); err != nil {
+	if err := pyx.WriteText(composePath, raw); err != nil {
 		return failApply(err.Error()), nil
 	}
 	if isSelf {
 		if a.Self != nil {
 			if err := a.Self(name, composePath, title, version, rollback, backup); err != nil {
-				_ = os.WriteFile(composePath, original, 0o644)
-				return failApply("Self-recreate failed: " + err.Error()), nil
+				msg := "Self-recreate failed: " + err.Error()
+				if werr := pyx.WriteText(composePath, string(original)); werr != nil {
+					msg += "; docker-compose.yml could not be restored: " + werr.Error()
+				}
+				return failApply(msg), nil
 			}
 		}
 		return jsonx.Ordered{
@@ -282,7 +289,9 @@ func (a *Applier) locked(name, title, version, service, composePath, raw string,
 	}
 	rbOK, rbReason := a.restore(name, composePath, rollback, window, &lines)
 	msg := fmt.Sprintf("The app did not start with the new compose (%s). The previous docker-compose.yml was restored and the app is running again.", reason)
-	if !rbOK {
+	if strings.HasPrefix(rbReason, errNotRestored) {
+		msg = fmt.Sprintf("The app did not start with the new compose (%s). %s.", reason, rbReason)
+	} else if !rbOK {
 		msg = fmt.Sprintf("The app did not start with the new compose (%s). The previous docker-compose.yml was restored, but the app still does not start (%s). Check the logs.", reason, rbReason)
 	}
 	return jsonx.Ordered{
@@ -292,7 +301,11 @@ func (a *Applier) locked(name, title, version, service, composePath, raw string,
 }
 
 func (a *Applier) restore(name, path, rollback string, window int, lines *[]string) (bool, string) {
-	_ = os.WriteFile(path, []byte(rollback), 0o644)
+	if err := pyx.WriteText(path, rollback); err != nil {
+		reason := errNotRestored + err.Error()
+		*lines = append(*lines, "[ERROR] "+reason)
+		return false, reason
+	}
 	*lines = append(*lines, "==> The app did not start correctly with the new compose. Restoring the previous docker-compose.yml...")
 	rc, logs := 1, ""
 	if a.Up != nil {
@@ -418,6 +431,9 @@ func (a *Applier) watch(g int, name, newName, title, version, path, raw, rollbac
 			if rbOK {
 				status = "rolled_back"
 				msg = fmt.Sprintf("The app crashed after the compose change (%s). The previous docker-compose.yml was restored and the app is running again.", fail)
+			} else if strings.HasPrefix(rbReason, errNotRestored) {
+				status = "failed"
+				msg = fmt.Sprintf("The app crashed after the compose change (%s). %s.", fail, rbReason)
 			} else {
 				status = "failed"
 				msg = fmt.Sprintf("The app crashed after the compose change (%s). The previous docker-compose.yml was restored, but the app still does not start (%s). Check the logs.", fail, rbReason)
@@ -441,7 +457,14 @@ func (a *Applier) drop(name string) {
 	}
 }
 
-func (a *Applier) backup(name, content string) string {
+// errNotRestored mở đầu lý do của restore() khi KHÔNG ghi lại được file (không được báo là đã trả lại).
+const errNotRestored = "The previous docker-compose.yml could not be written back: "
+
+func noBackup(err error) string {
+	return "Cannot save a backup of docker-compose.yml, so nothing was changed: " + err.Error()
+}
+
+func (a *Applier) backup(name, content string) (string, error) {
 	safe := strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("-_.", r) {
 			return r
@@ -449,12 +472,16 @@ func (a *Applier) backup(name, content string) string {
 		return '_'
 	}, name)
 	dir := filepath.Join(a.DataDir, "backups", safe)
-	_ = os.MkdirAll(dir, 0o755)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
 	ts := a.now().UTC().Format("20060102_150405")
 	fn := "compose_" + ts + ".yml"
-	_ = os.WriteFile(filepath.Join(dir, fn), []byte(content), 0o644)
+	if err := pyx.WriteOver(filepath.Join(dir, fn), content); err != nil {
+		return "", err
+	}
 	a.pruneBackups(dir)
-	return fn
+	return fn, nil
 }
 
 func (a *Applier) pruneBackups(dir string) {
@@ -528,8 +555,9 @@ func ListBackups(dataDir, name string) []any {
 }
 
 // SaveComposeCopy = _create_backup() khi gộp file compose trùng.
-func SaveComposeCopy(dataDir, name, content string) {
-	(&Applier{DataDir: dataDir}).backup(name, content)
+func SaveComposeCopy(dataDir, name, content string) error {
+	_, err := (&Applier{DataDir: dataDir}).backup(name, content)
+	return err
 }
 
 // ReadBackup = rollback_compose đọc file (chặn path traversal). Lỗi = "Backup file not found".

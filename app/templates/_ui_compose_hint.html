@@ -22,7 +22,7 @@
       <div class="overflow-y-auto min-h-0 space-y-3 text-[11.5px]">
         <p class="text-[13px] font-semibold text-amber-300 leading-snug flex items-start gap-2">
           <svg class="w-4 h-4 shrink-0 mt-px text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
-          <span x-text="t(composeHint.app?.compose_issue === 'not_compose' ? (composeHint.app?.manage === 'run' ? 'convertTitleOptional' : 'hintTitleNotCompose') : composeHint.app?.compose_issue === 'portainer' ? 'hintTitlePortainer' : composeHint.app?.compose_issue === 'external' ? 'hintTitleExternal' : composeHint.app?.compose_issue === 'autoremove' ? 'hintTitleAutoRemove' : 'hintTitleNotMounted')"></span>
+          <span x-text="t(composeHint.app?.compose_issue === 'not_compose' ? (composeHint.app?.manage === 'run' ? 'convertTitleOptional' : 'hintTitleNotCompose') : composeHint.app?.compose_issue === 'portainer' ? 'hintTitlePortainer' : composeHint.app?.compose_issue === 'external' ? 'hintTitleExternal' : composeHint.app?.compose_issue === 'mismatch' ? 'hintTitleMismatch' : composeHint.app?.compose_issue === 'autoremove' ? 'hintTitleAutoRemove' : 'hintTitleNotMounted')"></span>
         </p>
 
         <!-- Chưa mount thư mục chứa compose -->
@@ -41,6 +41,12 @@
 
         <template x-if="composeHint.app?.compose_issue === 'external'">
           <p class="text-muted leading-relaxed" x-text="t('hintExternalMsg')"></p>
+        </template>
+        <template x-if="composeHint.app?.compose_issue === 'mismatch'">
+          <div class="space-y-2.5">
+            <p class="text-muted leading-relaxed" x-text="t('hintMismatchMsg')"></p>
+            <p x-show="composeHint.app?.compose_expected" class="font-mono-code text-[10.5px] break-all rounded-xl px-3 py-2 bg-white/5 border border-[var(--glass-border)]" x-text="composeHint.app?.compose_expected"></p>
+          </div>
         </template>
         <template x-if="composeHint.app?.compose_issue === 'autoremove'">
           <p class="text-muted leading-relaxed" x-text="t('hintAutoRemoveMsg')"></p>
@@ -82,8 +88,8 @@
 
       <div class="grid grid-cols-2 gap-2.5 pt-1 shrink-0">
         <button @click="composeHint.open = false" :disabled="composeHint.busy" class="glass-btn py-2.5 px-3 rounded-xl text-xs font-semibold disabled:opacity-50"
-                :class="['portainer', 'external', 'autoremove'].includes(composeHint.app?.compose_issue) || composeHint.done ? 'col-span-2' : ''"
-                x-text="['portainer', 'external', 'autoremove'].includes(composeHint.app?.compose_issue) || composeHint.done ? t('close') : t('cancel')"></button>
+                :class="['portainer', 'external', 'autoremove', 'mismatch'].includes(composeHint.app?.compose_issue) || composeHint.done ? 'col-span-2' : ''"
+                x-text="['portainer', 'external', 'autoremove', 'mismatch'].includes(composeHint.app?.compose_issue) || composeHint.done ? t('close') : t('cancel')"></button>
         <button x-show="composeHint.app?.compose_issue === 'not_mounted'" @click="const m = composeHint.app.compose_mount; composeHint.open = false; openDataSetupManual(m)"
                 class="glass-btn-primary py-2.5 px-3 rounded-xl text-xs font-semibold" x-text="t('hintOpenDataSetup')"></button>
         <button x-show="composeHint.app?.compose_issue === 'not_compose' && !composeHint.done" @click="confirmConvertCompose()"

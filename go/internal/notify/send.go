@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -343,7 +344,7 @@ func (n *Notifier) sendSafe(ch jsonx.Ordered, title, body, event string, data js
 	return n.send(ctx, ch, title, body, event, data)
 }
 
-// ---- hàng đợi (1 luồng gửi lần lượt, như _run_worker)
+// ---- hàng đợi (mỗi kênh một luồng, như _run_worker)
 
 type job struct {
 	ch          jsonx.Ordered
@@ -352,36 +353,75 @@ type job struct {
 	data        jsonx.Ordered
 }
 
+// maxQueued: số tin chờ tối đa mỗi kênh. Quá thì bỏ tin thường cũ nhất (tin nghiêm trọng chỉ bị bỏ khi cả hàng đợi
+// là tin nghiêm trọng).
+const maxQueued = 200
+
+// enqueue: mỗi kênh có hàng đợi và luồng gửi riêng (FIX-49) — kênh chậm / chết không giữ tin của kênh khác; trong một
+// kênh, tin nghiêm trọng đi trước tin thường.
 func (n *Notifier) enqueue(j job) {
 	if n.enqueueHook != nil {
 		n.enqueueHook(j)
 		return
 	}
+	id := j.ch.Str("id")
 	n.qmu.Lock()
-	n.queue = append(n.queue, j)
-	n.pending++
-	if !n.started {
-		n.started = true
-		go n.worker()
+	defer n.qmu.Unlock()
+	q := n.queues[id]
+	if isCritical(j.event) {
+		at := 0
+		for at < len(q) && isCritical(q[at].event) {
+			at++
+		}
+		q = append(q[:at:at], append([]job{j}, q[at:]...)...)
+	} else {
+		q = append(q, j)
 	}
-	n.qcond.Broadcast()
-	n.qmu.Unlock()
+	n.pending++
+	if len(q) > maxQueued {
+		drop := 0
+		for i := range q {
+			if !isCritical(q[i].event) {
+				drop = i
+				break
+			}
+		}
+		slog.Warn("notification queue is full, dropped a message", "channel", id, "event", q[drop].event)
+		q = append(q[:drop:drop], q[drop+1:]...)
+		n.pending--
+	}
+	n.queues[id] = q
+	if !n.sending[id] {
+		n.sending[id] = true
+		go n.worker(id)
+	}
 }
 
-func (n *Notifier) worker() {
+// worker gửi lần lượt tin của một kênh rồi tự kết thúc khi hết tin.
+func (n *Notifier) worker(id string) {
 	for {
 		n.qmu.Lock()
-		for len(n.queue) == 0 {
-			n.qcond.Wait()
+		q := n.queues[id]
+		if len(q) == 0 {
+			delete(n.queues, id)
+			delete(n.sending, id)
+			n.qmu.Unlock()
+			return
 		}
-		j := n.queue[0]
-		n.queue = n.queue[1:]
+		j := q[0]
+		n.queues[id] = q[1:]
 		n.qmu.Unlock()
-		n.deliver(j.ch, j.title, j.body, j.event, j.data)
-		n.qmu.Lock()
-		n.pending--
-		n.qcond.Broadcast()
-		n.qmu.Unlock()
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					slog.Error("notification crashed", "channel", id, "err", r)
+				}
+				n.qmu.Lock()
+				n.pending--
+				n.qmu.Unlock()
+			}()
+			n.deliver(j.ch, j.title, j.body, j.event, j.data)
+		}()
 	}
 }
 

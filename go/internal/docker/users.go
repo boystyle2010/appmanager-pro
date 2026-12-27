@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -39,6 +40,20 @@ func (c *Client) ImageUsers(ctx context.Context, imageID, exclude string) ([]Ima
 	return out, nil
 }
 
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+func usesFolder(src, path, root string) bool {
+	if !bindCovers(src, path) {
+		return false
+	}
+	return !bindCovers(src, root) || strings.HasPrefix(src, strings.TrimRight(root, "/")+"/")
+}
+
 func bindCovers(src, path string) bool {
 	src = strings.TrimRight(src, "/")
 	path = strings.TrimRight(path, "/")
@@ -48,8 +63,9 @@ func bindCovers(src, path string) bool {
 	return src == path || strings.HasPrefix(src, path+"/") || strings.HasPrefix(path, src+"/")
 }
 
-// MountUsers = mount_users_sync(path, exclude): container khác đang bind-mount đúng thư mục, con hoặc cha.
-func (c *Client) MountUsers(ctx context.Context, path, exclude string) ([]string, error) {
+// FolderUsers = folder_users_sync(path, root, exclude): container khác đang bind-mount đúng thư mục, thư mục con, hoặc
+// thư mục cha nằm trong root. Container mount cả root hay cao hơn (trình quản lý file, chính AppManager) không tính.
+func (c *Client) FolderUsers(ctx context.Context, path, root, exclude string) ([]string, error) {
 	if c == nil || path == "" {
 		return nil, nil
 	}
@@ -66,7 +82,7 @@ func (c *Client) MountUsers(ctx context.Context, path, exclude string) ([]string
 		mounts, _ := o["Mounts"].([]any)
 		for _, raw := range mounts {
 			m, _ := raw.(Obj)
-			if S(m, "Type") == "bind" && bindCovers(S(m, "Source"), path) {
+			if S(m, "Type") == "bind" && (usesFolder(S(m, "Source"), path, root) || usesFolder(realPath(S(m, "Source")), realPath(path), realPath(root))) {
 				out = append(out, name)
 				break
 			}

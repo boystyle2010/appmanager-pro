@@ -1,0 +1,99 @@
+package pyx
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+)
+
+// WriteText ghi file nguyên tử (FIX-46): file tạm cùng thư mục → fsync → đổi tên, giữ quyền và chủ của file cũ.
+// Mất điện / hết dung lượng giữa chừng thì file cũ còn nguyên. File đích là symlink → từ chối: thư mục app thường
+// được mount vào container, container đó có thể trỏ docker-compose.yml sang file của app khác.
+func WriteText(path, text string) error { return writeFile(path, text, false) }
+
+// WriteOver như WriteText nhưng symlink ở đường dẫn đích bị THAY bằng file thật (file .bak, file tạm của mình).
+func WriteOver(path, text string) error { return writeFile(path, text, true) }
+
+func writeFile(path, text string, replaceLink bool) error {
+	perm := fs.FileMode(0o666) // file mới: umask quyết định, như Path.write_text
+	uid, gid := -1, -1
+	st, err := os.Lstat(path)
+	switch {
+	case err == nil && st.Mode()&fs.ModeSymlink != 0:
+		if !replaceLink {
+			return fmt.Errorf("%s is a symbolic link; AppManager does not write through links. Replace it with a regular file first", path)
+		}
+		st = nil
+	case err == nil && !st.Mode().IsRegular():
+		return fmt.Errorf("%s is not a regular file", path)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	case err != nil:
+		st = nil
+	}
+	if st != nil {
+		if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(sys.Uid), int(sys.Gid)
+		}
+	}
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".amp-"+hex.EncodeToString(rnd[:]))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, perm)
+	if err != nil {
+		return err
+	}
+	fail := func(err error) error {
+		f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if _, err := f.WriteString(text); err != nil {
+		return fail(err)
+	}
+	if st != nil {
+		_ = f.Chown(uid, gid) // không phải root thì chủ cũ có thể không đặt lại được
+		if err := f.Chmod(st.Mode().Perm()); err != nil {
+			return fail(err)
+		}
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		return fail(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		if st != nil && errors.Is(err, syscall.EBUSY) { // chính file này được mount riêng: không đổi tên đè được
+			return writeInPlace(path, text)
+		}
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
+}
+
+func writeInPlace(path, text string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}

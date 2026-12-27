@@ -28,6 +28,7 @@ type Service struct {
 	Now           func() time.Time
 	// ComposeProjects = COMPOSE_PROJECTS: file compose (đường dẫn host) → tên project (stack Portainer).
 	ComposeProjects map[string]string
+	composes        composeCache
 	projMu          sync.Mutex
 }
 

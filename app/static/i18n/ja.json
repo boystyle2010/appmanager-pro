@@ -1071,7 +1071,7 @@
   "upCasaKeep": "CasaOS の docker-compose.yml を残します。",
   "upDataDelete": "{path} のデータを完全に削除します。元に戻せません。",
   "upDataKeep": "{path} のデータを残します（再インストール時に再利用）。",
-  "upDataShared": "このフォルダーは {list} でも使われています。それらのアプリはデータを失います。",
+  "upDataShared": "{path} のデータは残します。{list} でも使われています。",
   "upImageDelete": "イメージ {image} を削除して空き容量を確保します。再インストール時は再ダウンロードされます。",
   "upImageKeep": "イメージ {image} をディスクに残します（再インストールが速く、ダウンロード不要）。",
   "upImageKeepUsed": "イメージを残します。まだ {list} が使っています（削除するとそれらのアプリが壊れます）。",
@@ -1296,7 +1296,12 @@
   "upd_bg_done_same": "{app} は最新です",
   "upd_bg_done_warn": "{app} を更新しましたが、確認が必要です",
   "upd_bg_done_rolledback": "{app}：更新に失敗し、以前のバージョンに戻しました",
-  "upd_bg_done_failed": "{app}：更新に失敗しました"
+  "upd_bg_done_failed": "{app}：更新に失敗しました",
+  "hintTitleMismatch": "compose ファイルがこのコンテナと一致しません",
+  "mismatchTitleShort": "compose ファイルが不一致",
+  "hintCardMismatch": "compose ファイルは別のアプリのもの — 表示・起動・停止のみ",
+  "hintMismatchMsg": "このコンテナのラベルは下の compose ファイルを指していますが、そのファイルはこのコンテナを記述していません（サービスまたはイメージが異なります）。ラベルはイメージの作成者なら誰でも設定できるため、AppManager はこのアプリのためにそのファイルを編集・削除しません。本当にこのアプリのファイルなら、そのフォルダーで「docker compose up -d」を実行してコンテナを作り直してください。",
+  "upDataNone": "{path} では何も削除しません。このアプリ専用のフォルダーがありません。"
  },
  "login": {
   "accountDisabled": "このアカウントは無効化されています。管理者に再度有効にしてもらってください。",

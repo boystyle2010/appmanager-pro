@@ -21,8 +21,8 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 	attrs := asMap(snapshot["attrs"])
 	built := BuildCreateConfig(attrs, asMap(snapshot["image_config"]), imageRef)
 	backup := name + OldSuffix
-	if stale, err := eng.Inspect(ctx, backup); err == nil {
-		_ = eng.Remove(ctx, docker.S(stale, "Id"), true, false)
+	if err := clearStale(ctx, eng, dataDir, name, backup); err != nil {
+		return false, err.Error()
 	}
 	old, err := eng.Inspect(ctx, name)
 	if err != nil {
@@ -30,8 +30,16 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 		*log = append(*log, fmt.Sprintf("Container %s does not exist any more; creating it from the saved settings", name))
 	}
 	if old != nil {
-		_ = eng.Stop(ctx, docker.S(old, "Id"), 20)
-		if rerr := eng.Rename(ctx, docker.S(old, "Id"), backup); rerr != nil {
+		id, wasRunning := docker.S(old, "Id"), truthy(m(old, "State")["Running"])
+		if err := SavePending(dataDir, Pending{Name: name, Leftover: backup, OldID: id, WasRunning: wasRunning}); err != nil {
+			return false, "Cannot record the restore in the data folder: " + err.Error() + "; nothing was changed"
+		}
+		_ = eng.Stop(ctx, id, 20)
+		if rerr := eng.Rename(ctx, id, backup); rerr != nil {
+			if wasRunning {
+				_ = eng.Start(ctx, id)
+			}
+			ClearPending(dataDir, name)
 			return false, rerr.Error()
 		}
 	}
@@ -51,7 +59,9 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 	*log = append(*log, "New container: "+why)
 	if ok {
 		if old != nil {
-			_ = eng.Remove(ctx, docker.S(old, "Id"), false, false)
+			if eng.Remove(ctx, docker.S(old, "Id"), false, false) == nil {
+				ClearPending(dataDir, name)
+			}
 		}
 		if cur, ierr := eng.Inspect(ctx, name); ierr == nil {
 			saveSnapshot(dataDir, name, cur, asMap(snapshot["image_config"]))
@@ -65,13 +75,19 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 	if old != nil {
 		if rerr := eng.Rename(ctx, docker.S(old, "Id"), name); rerr != nil {
 			*log = append(*log, "[ERROR] Cannot restore the previous container: "+rerr.Error())
-		} else if serr := eng.Start(ctx, docker.S(old, "Id")); serr != nil {
+		} else if serr := startOld(ctx, eng, dataDir, name, docker.S(old, "Id")); serr != nil {
 			*log = append(*log, "[ERROR] Cannot restore the previous container: "+serr.Error())
 		} else {
 			*log = append(*log, "Previous container started again")
 		}
 	}
 	return false, "Restored container did not start: " + why
+}
+
+// startOld: tên gốc đã về container cũ → xoá dấu rồi chạy lại.
+func startOld(ctx context.Context, eng Engine, dataDir, name, id string) error {
+	ClearPending(dataDir, name)
+	return eng.Start(ctx, id)
 }
 
 // WaitRunning = _wait_running_sync().

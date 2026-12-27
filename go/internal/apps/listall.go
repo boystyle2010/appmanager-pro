@@ -126,11 +126,28 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		configFiles := labels["com.docker.compose.project.config_files"]
 		service := labels["com.docker.compose.service"]
 
+		origin := provenance{labels: labels, imageLabels: imageLabels, imageKnown: img != nil, refs: append([]string{imageRef}, imageTags...)}
+		if rd, ok := img["RepoDigests"].([]any); ok {
+			for _, x := range rd {
+				if d, _ := x.(string); d != "" {
+					origin.refs = append(origin.refs, d)
+				}
+			}
+		}
+		foreign := "" // nhãn chỉ tới một file có thật nhưng không phải của container này (FIX-42)
+		metaOnly := false
 		var meta *Meta
 		if project != "" {
 			if meta = metaMap[workingDir]; meta == nil {
 				if meta = metaMap[project]; meta == nil {
 					meta = metaMap[strings.ToLower(name)]
+				}
+			}
+			if meta != nil && !s.owns(origin, service, meta.ComposePath) {
+				if origin.byCompose() { // app compose thật chạy từ file khác: vẫn lấy tên / icon CasaOS, không dùng file
+					metaOnly = true
+				} else {
+					meta, foreign = nil, meta.ComposePath
 				}
 			}
 		}
@@ -182,19 +199,31 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		}
 		composePath := ""
 		if configFiles != "" {
-			if first := strings.TrimSpace(strings.Split(configFiles, ",")[0]); first != "" && isFile(first) {
-				composePath = first
+			var files []string
+			for _, x := range strings.Split(configFiles, ",") {
+				files = append(files, strings.TrimSpace(x))
+			}
+			if files[0] != "" && isFile(files[0]) {
+				if s.owns(origin, service, files[0], files[1:]...) {
+					composePath = files[0]
+				} else {
+					foreign = files[0]
+				}
 			}
 		}
 		if composePath == "" && workingDir != "" {
 			for _, cand := range []string{"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"} {
 				if p := filepath.Join(workingDir, cand); isFile(p) {
-					composePath = p
+					if s.owns(origin, service, p) {
+						composePath = p
+					} else {
+						foreign = p
+					}
 					break
 				}
 			}
 		}
-		if composePath == "" && meta != nil {
+		if composePath == "" && meta != nil && !metaOnly {
 			composePath = meta.ComposePath
 		}
 		if composePath != "" && portainerStack && project != "" {
@@ -220,6 +249,8 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 		case manage == "run" && !hasCompose:
 		case manage == "external":
 			issue = "external"
+		case !hasCompose && foreign != "":
+			issue, expected = "mismatch", foreign
 		case !hasCompose:
 			issue, expected, mount = ComposeHint(labels["com.docker.compose.project.working_dir"],
 				labels["com.docker.compose.project.config_files"], portainerRoot)

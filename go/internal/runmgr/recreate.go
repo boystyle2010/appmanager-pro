@@ -142,18 +142,22 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 	deps := dependents(ctx, eng, r.Name, docker.S(old, "Id"))
 	wasRunning := truthy(m(old, "State")["Running"])
 	backup := r.Name + OldSuffix
-	if stale, err := eng.Inspect(ctx, backup); err == nil {
-		_ = eng.Remove(ctx, docker.S(stale, "Id"), true, false)
+	oldCID := docker.S(old, "Id")
+	if err := clearStale(ctx, eng, r.DataDir, r.Name, backup); err != nil {
+		return Result{Reason: err.Error()}
+	}
+	if err := SavePending(r.DataDir, Pending{Name: r.Name, Leftover: backup, OldID: oldCID, WasRunning: wasRunning}); err != nil {
+		return Result{Reason: "Cannot record the update in the data folder: " + err.Error() + "; nothing was changed"}
 	}
 	stopTimeout := 20
 	if n := num(m(old, "Config")["StopTimeout"]); n > 0 {
 		stopTimeout = int(n)
 	}
 	log(fmt.Sprintf("==> Stopping %s and keeping it as %s until the new container works\n", r.Name, backup))
-	oldCID := docker.S(old, "Id")
 	if wasRunning {
 		if err := eng.Stop(ctx, oldCID, stopTimeout); err != nil {
 			_ = eng.Start(ctx, oldCID)
+			ClearPending(r.DataDir, r.Name)
 			return Result{Reason: "Cannot stop / rename the container: " + err.Error()}
 		}
 	}
@@ -161,6 +165,7 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 		if wasRunning {
 			_ = eng.Start(ctx, oldCID)
 		}
+		ClearPending(r.DataDir, r.Name)
 		return Result{Reason: "Cannot stop / rename the container: " + err.Error()}
 	}
 	log(fmt.Sprintf("==> Creating %s from %s with the same settings\n", r.Name, imageRef))
@@ -189,6 +194,7 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 			log(fmt.Sprintf("[WARN] Could not remove %s: %s\n", backup, err.Error()))
 		} else {
 			log(fmt.Sprintf("==> Removed %s (volumes and data kept)\n", backup))
+			ClearPending(r.DataDir, r.Name)
 		}
 		if cur, err := eng.Inspect(ctx, r.Name); err == nil {
 			imgCfg := m(newImage, "Config")
@@ -243,6 +249,9 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 		}
 	}
 	if !r.rollbackOn() {
+		if err := SavePending(r.DataDir, Pending{Name: r.Name, Leftover: backup, OldID: oldCID, WasRunning: wasRunning, Kept: true}); err != nil {
+			log("[WARN] Cannot record the kept container: " + err.Error() + "\n")
+		}
 		log(fmt.Sprintf("==> Automatic rollback is disabled; the previous container is kept as %s (stopped).\n", backup))
 		return Result{Reason: reason, OldImageID: oldImageID}
 	}
@@ -253,6 +262,7 @@ func Recreate(ctx context.Context, r Request, log func(string)) Result {
 	if err := eng.Rename(ctx, oldCID, r.Name); err != nil {
 		return Result{Reason: reason + "; rollback failed: " + err.Error(), OldImageID: oldImageID}
 	}
+	ClearPending(r.DataDir, r.Name) // tên gốc đã về đúng container cũ
 	if wasRunning {
 		if err := eng.Start(ctx, oldCID); err != nil {
 			return Result{Reason: reason + "; rollback failed: " + err.Error(), OldImageID: oldImageID}

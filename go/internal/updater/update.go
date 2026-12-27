@@ -155,6 +155,7 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 			if u.DataDir != "" {
 				if err := saveComposeBackup(u.DataDir, name, pre, u.now()); err != nil {
 					slog.Error("cannot add compose backup", "app", name, "err", err)
+					log(fmt.Sprintf("[WARN] Cannot add this docker-compose.yml to the backup list: %s\n", err.Error()))
 				}
 			}
 			log(fmt.Sprintf("==> Backup created: %s\n", br.bak))
@@ -231,8 +232,11 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 	rc := u.RunCmd(ctx, pull, composeDir, log)
 	if rc != 0 {
 		if bumped {
-			_ = pyx.WriteText(composePath, pre)
-			log("==> docker-compose.yml restored (nothing else was changed).\n")
+			if werr := pyx.WriteText(composePath, pre); werr != nil {
+				log(fmt.Sprintf("[ERROR] Cannot restore docker-compose.yml: %s\n", werr.Error()))
+			} else {
+				log("==> docker-compose.yml restored (nothing else was changed).\n")
+			}
 		}
 		log(fmt.Sprintf("\n[ERROR] docker compose pull failed (exit %d).\n", rc))
 		u.history(name, title, fromVer, targetVer, mode, "failed", fmt.Sprintf("Pull exit %d", rc))

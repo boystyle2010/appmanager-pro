@@ -480,7 +480,12 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 	e := &mem{}
 	old := runCtr("web-amp-old", "old-id", false)
 	e.put(old)
-	saveSnapshot(dir, "web", map[string]any{"State": map[string]any{"Running": true}}, map[string]any{})
+	mark := func(leftover string) {
+		if err := SavePending(dir, Pending{Name: "web", Leftover: leftover, OldID: "old-id", WasRunning: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark("web-amp-old")
 	lines := Recover(ctx, e, dir, nil)
 	if len(lines) != 1 || lines[0] != "web: restored the previous container from web-amp-old and started it" {
 		t.Fatal(lines)
@@ -492,6 +497,7 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 	e = &mem{}
 	e.put(runCtr("web", "new-id", true))
 	e.put(runCtr("web-amp-old", "old-id", false))
+	mark("web-amp-old")
 	lines = Recover(ctx, e, dir, nil)
 	if len(lines) != 1 || !strings.Contains(lines[0], "removed the leftover web-amp-old") || e.byName["web-amp-old"] != nil {
 		t.Fatal(lines)
@@ -510,7 +516,8 @@ func TestRecoverAndSnapshotRestore(t *testing.T) {
 	broken["State"] = map[string]any{"Running": true, "Restarting": true, "Status": "restarting"}
 	e.put(broken)
 	e.put(runCtr("web-pre-compose-2", "old-id", false))
-	lines = Recover(ctx, e, t.TempDir(), nil)
+	mark("web-pre-compose-2")
+	lines = Recover(ctx, e, dir, nil)
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "web: the new container was not running; removed it") || !strings.Contains(joined, "restored the previous container from web-pre-compose-2 and started it") {
 		t.Fatal(lines)

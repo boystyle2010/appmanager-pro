@@ -6,6 +6,7 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/compose"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 )
 
 func hasEdit(job jsonx.Ordered) bool {
@@ -59,7 +60,7 @@ func applyEdit(w *World, job jsonx.Ordered) (jsonx.Ordered, error) {
 	for _, l := range logs {
 		w.log(l)
 	}
-	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+	if err := pyx.WriteText(path, out); err != nil {
 		return job, err
 	}
 	return job, nil

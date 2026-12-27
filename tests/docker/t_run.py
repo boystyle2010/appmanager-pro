@@ -2,7 +2,7 @@ import asyncio, os, sys, subprocess
 sys.path.insert(0, ".")
 from app.core.database import init_db
 init_db()
-from app.core import run_manager as rm
+from app.core import run_manager as rm, run_pending
 from app.core.docker_client import get_docker_client, list_all_apps
 M = "mirror.gcr.io/library"
 c = get_docker_client()
@@ -73,7 +73,12 @@ async def main():
     r = await rm.recreate_stream("ext-swarm", f"{M}/busybox:1.36", log, window=5)
     check("H5 external refused, untouched", not r.get("ok") and "1.35" in c.containers.get("ext-swarm").attrs["Config"]["Image"])
 
-    # H6 stale -amp-old removed
+    # H6 redis-amp-old (setup.sh) không phải do AppManager để lại -> từ chối, không đụng gì; có dấu của AppManager mới dọn
+    before, stale = c.containers.get("redis").id, c.containers.get("redis-amp-old").id
+    r = await rm.recreate_stream("redis", f"{M}/redis:7.2-alpine", log, window=6, force=True)
+    check("H6a foreign redis-amp-old: refused, both containers untouched", not r.get("ok") and "was not left by AppManager" in r.get("reason", "")
+          and c.containers.get("redis").id == before and c.containers.get("redis-amp-old").id == stale, r.get("reason"))
+    run_pending.save("redis", "redis-amp-old", stale, True)
     r = await rm.recreate_stream("redis", f"{M}/redis:7.2-alpine", log, window=6, force=True)
     check("H6 stale redis-amp-old cleaned, redis recreated", r.get("ok") and not sh("docker ps -a --filter name=^redis-amp-old$ -q"), r.get("reason"))
 

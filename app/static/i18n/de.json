@@ -1071,7 +1071,7 @@
   "upCasaKeep": "Die CasaOS-docker-compose.yml behalten.",
   "upDataDelete": "Die Daten in {path} DAUERHAFT löschen. Das lässt sich nicht rückgängig machen.",
   "upDataKeep": "Die Daten in {path} behalten (eine Neuinstallation nutzt sie wieder).",
-  "upDataShared": "Dieser Ordner wird auch von {list} genutzt: Diese Apps verlieren Daten.",
+  "upDataShared": "Daten in {path} behalten: Sie werden auch von {list} genutzt.",
   "upImageDelete": "Das Image {image} löschen, um Speicher freizugeben. Eine Neuinstallation lädt es erneut.",
   "upImageKeep": "Das Image {image} auf der Festplatte behalten (schnelle Neuinstallation ohne Download).",
   "upImageKeepUsed": "Image behalten: Es wird noch von {list} genutzt (Löschen würde diese Apps kaputt machen).",
@@ -1296,7 +1296,12 @@
   "upd_bg_done_same": "{app} ist bereits aktuell",
   "upd_bg_done_warn": "{app} wurde aktualisiert, sollte aber geprüft werden",
   "upd_bg_done_rolledback": "{app}: Update fehlgeschlagen, auf die vorherige Version zurückgesetzt",
-  "upd_bg_done_failed": "{app}: Update fehlgeschlagen"
+  "upd_bg_done_failed": "{app}: Update fehlgeschlagen",
+  "hintTitleMismatch": "Die Compose-Datei passt nicht zu diesem Container",
+  "mismatchTitleShort": "Compose-Datei passt nicht",
+  "hintCardMismatch": "Compose-Datei gehört zu einer anderen App — nur ansehen, starten und stoppen",
+  "hintMismatchMsg": "Die Labels dieses Containers verweisen auf die Compose-Datei unten, aber diese Datei beschreibt den Container nicht (anderer Dienst oder anderes Image). Labels kann jeder setzen, der ein Image baut. Deshalb bearbeitet oder löscht AppManager diese Datei für diese App nicht. Gehört die Datei wirklich zu dieser App, führe in ihrem Ordner „docker compose up -d“ aus, um den Container neu zu erstellen.",
+  "upDataNone": "In {path} wird nichts gelöscht: Dort gehört kein Ordner nur zu dieser App."
  },
  "login": {
   "accountDisabled": "Dieses Konto ist deaktiviert. Bitte einen Admin, es wieder zu aktivieren.",

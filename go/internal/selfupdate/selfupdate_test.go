@@ -109,7 +109,7 @@ func TestTriggerJobJSONAndSpec(t *testing.T) {
 	for i, kv := range o {
 		keys[i] = kv.Key
 	}
-	wantKeys := "container,service,compose_project,compose_path,compose_original,old_image_id,image_ref,mode,history_mode,title,from_version,to_version,window,prune_old_image,started,run_image_ref,db_backup,db_name"
+	wantKeys := "container,service,compose_project,compose_path,compose_original,old_image_id,old_container_id,image_ref,mode,history_mode,title,from_version,to_version,window,prune_old_image,started,run_image_ref,db_backup,db_name"
 	if strings.Join(keys, ",") != wantKeys {
 		t.Fatalf("keys %s", strings.Join(keys, ","))
 	}

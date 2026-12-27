@@ -10,6 +10,7 @@ import docker
 from docker.errors import DockerException, NotFound
 from ruamel.yaml import YAML
 
+from app.core import compose_owner, yaml_safe
 from app.core.database import get_all_app_prefs, get_all_update_cache
 
 APP_VERSION = "0.35.13"
@@ -64,7 +65,9 @@ def load_casaos_metadata() -> dict[str, dict[str, Any]]:
 
         try:
             with compose_file.open("r", encoding="utf-8") as f:
-                data = yaml_parser.load(f) or {}
+                data = yaml_safe.load(yaml_parser, f.read()) or {}
+            if not isinstance(data, dict):
+                continue
         except Exception:
             continue
 
@@ -329,6 +332,14 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             or casaos_meta_map.get(project)
             or casaos_meta_map.get(c.name.lower())
         ) if project else None
+        origin = compose_owner.of(labels, image_labels, img_obj, image_ref)
+        foreign = ""  # file có thật mà nhãn chỉ tới nhưng không phải của container này (FIX-42)
+        meta_only = False
+        if meta and not origin.owns(service, meta["compose_path"]):
+            if origin.by_compose:  # app compose thật chạy từ file khác: vẫn lấy tên / icon CasaOS, không dùng file
+                meta_only = True
+            else:
+                foreign, meta = meta["compose_path"], None
 
         is_self = (
             c.id.startswith(own_hostname)
@@ -368,16 +379,22 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             portainer_stack = False
         compose_path = ""
         if config_files:
-            first_cfg = config_files.split(",")[0].strip()
+            first_cfg, *more_cfg = [x.strip() for x in config_files.split(",")]
             if first_cfg and Path(first_cfg).is_file():
-                compose_path = first_cfg
+                if origin.owns(service, first_cfg, more_cfg):
+                    compose_path = first_cfg
+                else:
+                    foreign = first_cfg
         if not compose_path and working_dir:
             for candidate in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"):
                 p = Path(working_dir) / candidate
                 if p.is_file():
-                    compose_path = str(p)
+                    if origin.owns(service, str(p)):
+                        compose_path = str(p)
+                    else:
+                        foreign = str(p)
                     break
-        if not compose_path and meta:
+        if not compose_path and meta and not meta_only:
             compose_path = meta["compose_path"]
         if compose_path and portainer_stack and project:
             COMPOSE_PROJECTS[compose_path] = labels.get("com.docker.compose.project") or project
@@ -397,6 +414,8 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             pass  # quản lý trực tiếp (tạo lại container), không cần compose
         elif manage == "external":
             hint = {"compose_issue": "external", "compose_expected": "", "compose_mount": ""}
+        elif not has_compose and foreign:
+            hint = {"compose_issue": "mismatch", "compose_expected": foreign, "compose_mount": ""}
         elif not has_compose:
             hint = compose_hint(labels.get("com.docker.compose.project.working_dir") or "",
                                 labels.get("com.docker.compose.project.config_files") or "", portainer_root)
@@ -568,18 +587,29 @@ def image_users_sync(image_id: str, exclude: str = "") -> list[dict[str, Any]]:
     return out
 
 
-def mount_users_sync(path: str, exclude: str = "") -> list[str]:
-    """Container khác đang mount thư mục `path` (hoặc thư mục con / cha của nó)."""
+def _uses_folder(src: str, path: str, root: str) -> bool:
+    src, path, root = src.rstrip("/"), path.rstrip("/"), root.rstrip("/")
+    if not src or not path or not (src == path or src.startswith(path + "/") or path.startswith(src + "/")):
+        return False
+    return src != root and not root.startswith(src + "/")
+
+
+def folder_users_sync(path: str, exclude: str = "") -> list[str]:
+    """
+    Container khác đang mount thư mục `path`, thư mục con, hoặc thư mục cha nằm trong AppData. Container mount cả
+    AppData hay cao hơn (trình quản lý file, chính AppManager) không tính. Không hỏi được Docker -> lỗi.
+    """
     if not path:
         return []
-    p = path.rstrip("/")
+    root = str(APPDATA_DIR)
     out = []
     for c in get_docker_client().containers.list(all=True):
         if c.name == exclude:
             continue
         for m in c.attrs.get("Mounts") or []:
-            src = (m.get("Source") or "").rstrip("/")
-            if src and (src == p or src.startswith(p + "/") or p.startswith(src + "/")) and m.get("Type") == "bind":
+            src = m.get("Source") or ""
+            if m.get("Type") == "bind" and (_uses_folder(src, path, root) or _uses_folder(
+                    os.path.realpath(src), os.path.realpath(path), os.path.realpath(root))):
                 out.append(c.name)
                 break
     return out

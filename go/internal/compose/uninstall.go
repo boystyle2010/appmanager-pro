@@ -12,6 +12,7 @@ import (
 type AppInfo struct {
 	Name, Title, Image, ImageID, Project, Service, ComposePath, AppData, Manage string
 	IsSelf                                                                      bool
+	Binds                                                                       []string // nguồn của các bind mount
 }
 
 // ImageUserInfo = một phần tử image_users.
@@ -25,13 +26,15 @@ type Uninstaller struct {
 	CasaDir, AppDataDir string
 	Lookup              func(name string) (AppInfo, bool)
 	ImageUsers          func(imageID, except string) []ImageUserInfo
-	MountUsers          func(path, except string) []string
-	StackNames          func(project, except string) []string
-	ComposeCmd          func(path string) []string
-	Run                 func(cmd []string, cwd string) (int, string)
-	StopRemove          func(name string, removeImage bool, imageID string) error
-	RemoveImage         func(id string) (string, error)
-	RemoveTree          func(path string) error
+	// FolderUsers: container khác đang mount thư mục này, thư mục con, hoặc thư mục cha (dưới AppData).
+	FolderUsers func(path, except string) ([]string, error)
+	MountPoints func() ([]string, error) // nil = /proc/self/mountinfo
+	StackNames  func(project, except string) []string
+	ComposeCmd  func(path string) []string
+	Run         func(cmd []string, cwd string) (int, string)
+	StopRemove  func(name string, removeImage bool, imageID string) error
+	RemoveImage func(id string) (string, error)
+	RemoveTree  func(path string) error
 }
 
 // Check = uninstall_check().
@@ -45,8 +48,10 @@ func (u *Uninstaller) Check(name string) map[string]any {
 		users = u.ImageUsers(info.ImageID, name)
 	}
 	var mounts []string
-	if u.MountUsers != nil {
-		mounts = u.MountUsers(info.AppData, name)
+	targets := dataTargets(info)
+	mounts, _ = u.folderUsers(targets, name)
+	if targets == nil {
+		targets = []string{}
 	}
 	var others []string
 	if info.Project != "" && info.Service != "" && u.StackNames != nil {
@@ -63,7 +68,7 @@ func (u *Uninstaller) Check(name string) map[string]any {
 		others = []string{}
 	}
 	return map[string]any{
-		"ok": true, "image": info.Image, "image_users": iu, "appdata_path": info.AppData,
+		"ok": true, "image": info.Image, "image_users": iu, "appdata_path": info.AppData, "appdata_delete": targets,
 		"appdata_users": mounts, "project": info.Project, "stack_others": others, "manage": info.Manage,
 	}
 }
@@ -155,19 +160,13 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 	if removeCompose && info.ComposePath != "" {
 		cdir := filepath.Dir(info.ComposePath)
 		if safeSub(cdir, u.CasaDir) {
-			u.rmTree(cdir)
-			logs = append(logs, fmt.Sprintf("Removed CasaOS app folder: %s", cdir))
+			logs = append(logs, u.deleteFolder(cdir, "Removed CasaOS app folder", "CasaOS app folder"))
 		} else {
 			logs = append(logs, fmt.Sprintf("Skipped compose folder removal (outside CasaOS apps dir): %s", cdir))
 		}
 	}
 	if removeAppData && info.AppData != "" {
-		if safeSub(info.AppData, u.AppDataDir) && isDir(info.AppData) {
-			u.rmTree(info.AppData)
-			logs = append(logs, fmt.Sprintf("Deleted AppData folder: %s", info.AppData))
-		} else {
-			logs = append(logs, fmt.Sprintf("Skipped AppData deletion (unsafe or missing path): %s", info.AppData))
-		}
+		logs = append(logs, u.removeAppData(info)...)
 	}
 	if len(also) > 0 {
 		for _, other := range also {
@@ -214,12 +213,11 @@ func (u *Uninstaller) rmImage(id string) string {
 	return "Removed image."
 }
 
-func (u *Uninstaller) rmTree(path string) {
+func (u *Uninstaller) rmTree(path string) error {
 	if u.RemoveTree != nil {
-		_ = u.RemoveTree(path)
-		return
+		return u.RemoveTree(path)
 	}
-	_ = os.RemoveAll(path)
+	return os.RemoveAll(path)
 }
 
 func sameSet(list []string, names map[string]bool) bool {

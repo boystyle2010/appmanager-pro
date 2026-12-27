@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -165,7 +166,7 @@ func LoadCasaOSMetadata(dir string) map[string]*Meta {
 			continue
 		}
 		var doc yaml.Node
-		if yaml.Unmarshal(raw, &doc) != nil {
+		if yamlx.Unmarshal(raw, &doc) != nil {
 			continue
 		}
 		var root ynode

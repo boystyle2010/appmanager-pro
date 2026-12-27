@@ -121,11 +121,6 @@ func ReadText(path string) (string, error) {
 	return string(b), nil
 }
 
-// WriteText = Path.write_text(text, encoding="utf-8") trên Linux (không đổi xuống dòng).
-func WriteText(path, text string) error {
-	return os.WriteFile(path, []byte(text), 0o666)
-}
-
 // Suffix = PurePath.suffix (Python 3.13): "" nếu tên bắt đầu bằng "." và không có "." khác, hoặc kết thúc bằng ".".
 func Suffix(name string) string {
 	i := strings.LastIndex(name, ".")

@@ -171,7 +171,7 @@ func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, curren
 		}
 	}
 	if composeDiffers {
-		if err := pyx.WriteText(bakPath(composePath), current); err != nil {
+		if err := pyx.WriteOver(bakPath(composePath), current); err != nil {
 			return false, "", err
 		}
 		if err := pyx.WriteText(composePath, composeText); err != nil {
@@ -227,7 +227,7 @@ func setComposeImage(path, service, ref string) (bool, error) {
 	if !changed {
 		return false, nil
 	}
-	if err := pyx.WriteText(bakPath(path), text); err != nil {
+	if err := pyx.WriteOver(bakPath(path), text); err != nil {
 		return false, err
 	}
 	return true, pyx.WriteText(path, out)

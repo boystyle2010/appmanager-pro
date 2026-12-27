@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -80,7 +81,9 @@ func (s *Server) wsLogs(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	// Hàng đợi tối đa 2000 đoạn: quá thì bỏ đoạn mới (như bản Python) để không tốn RAM khi trình duyệt chậm
+	// (và tối đa 8 MB: một đoạn có thể dài tới 64 KB — FIX-50)
 	queue := make(chan string, 2001)
+	var queued atomic.Int64
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -95,10 +98,13 @@ func (s *Server) wsLogs(w http.ResponseWriter, r *http.Request) {
 		defer st.Close()
 		for {
 			b, err := st.Next()
-			if len(b) > 0 {
+			if len(b) > 0 && queued.Load() < 8<<20 {
+				line := logs.DecodeReplace(b)
+				queued.Add(int64(len(line)))
 				select {
-				case queue <- logs.DecodeReplace(b):
+				case queue <- line:
 				default:
+					queued.Add(-int64(len(line)))
 				}
 			}
 			if err != nil {
@@ -112,7 +118,10 @@ func (s *Server) wsLogs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	send := func(line string) bool { return conn.Write(ctx, websocket.MessageText, []byte(line)) == nil }
+	send := func(line string) bool {
+		queued.Add(-int64(len(line)))
+		return conn.Write(ctx, websocket.MessageText, []byte(line)) == nil
+	}
 	for {
 		select {
 		case line := <-queue:

@@ -105,7 +105,7 @@ func TestResolveDuplicatesMerge(t *testing.T) {
 		CasaDir: casa, AppDataDir: filepath.Join(root, "ad"),
 		Set:      func(k, v string) { settings[k] = v },
 		Validate: func(string, string) (bool, string) { return true, "" },
-		Backup:   func(string, string) {},
+		Backup:   func(string, string) error { return nil },
 		SaveGood: func(string, string, string) {},
 	})
 	if !truthyOrdered(res) {

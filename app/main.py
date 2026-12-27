@@ -2415,11 +2415,15 @@ async def ws_container_logs(websocket: WebSocket, container_id: str):
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     stop_event = threading.Event()
     holder: dict[str, Any] = {}
+    queued = 0  # số ký tự đang chờ gửi
 
     def push(item):
+        nonlocal queued
         # Hàng đợi không giới hạn nhưng bỏ bớt dòng cũ khi quá dài để không tốn RAM
-        if item is not None and queue.qsize() > 2000:
-            return
+        if item is not None:
+            if queue.qsize() > 2000 or queued > 8 << 20:
+                return
+            queued += len(item)
         queue.put_nowait(item)
 
     def reader_thread():
@@ -2457,6 +2461,7 @@ async def ws_container_logs(websocket: WebSocket, container_id: str):
             line = await queue.get()
             if line is None:
                 break
+            queued -= len(line)
             await websocket.send_text(line)
     except (WebSocketDisconnect, RuntimeError):
         pass

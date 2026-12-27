@@ -12,6 +12,7 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 )
 
 // yamlHints = _YAML_HINTS (câu của ruamel) + câu tương ứng của yaml.v3 (libyaml).
@@ -60,6 +61,9 @@ func parse(text string) (*yaml.Node, error) {
 	}
 	if len(doc.Content) == 0 {
 		return nil, nil
+	}
+	if err := yamlx.Check(&doc); err != nil { // FIX-47
+		return nil, err
 	}
 	root := doc.Content[0]
 	if d := findDup(root, map[*yaml.Node]bool{}); d != nil {
@@ -191,6 +195,8 @@ func (l *linter) yamlError(text string, err error) {
 	switch e := err.(type) {
 	case *dupError:
 		dup, line, col, problem = e, e.line, e.col, e.msg
+	case *yamlx.Error:
+		line, col, problem = e.Line, e.Col, e.Msg
 	case *docError:
 		line, col, problem = e.line, 1, e.Error()
 	default:

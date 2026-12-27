@@ -16,18 +16,29 @@ import hashlib
 import hmac
 import json
 import logging
-import queue
 import re
 import secrets
 import threading
 import time
 from datetime import datetime
-from typing import Any, Optional
+from functools import wraps
+from typing import Any, Callable, Optional
 
 from app.core.database import get_setting, set_setting
 from app.core.redact import redact
 
 logger = logging.getLogger(__name__)
+_store_lock = threading.RLock()  # mỗi kênh gửi ở luồng riêng: đọc - sửa - ghi cài đặt phải liền một mạch
+
+
+def _exclusive(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def run(*a: Any, **kw: Any) -> Any:
+        with _store_lock:
+            return fn(*a, **kw)
+    return run
+
+
 
 CHANNEL_TYPES = ("telegram", "discord", "slack", "teams", "googlechat", "mattermost", "matrix", "signal",
                  "ntfy", "gotify", "bark", "pushover", "pushbullet", "email", "apprise", "webhook", "webpush")
@@ -170,6 +181,7 @@ def _safe(ch: dict[str, Any], text: Any, limit: int = 200) -> str:
     return redact(str(text), vals)[:limit]
 
 
+@_exclusive
 def upsert_channel(data: dict[str, Any]) -> dict[str, Any]:
     ctype = data.get("type")
     if ctype not in CHANNEL_TYPES:
@@ -225,10 +237,12 @@ def upsert_channel(data: dict[str, Any]) -> dict[str, Any]:
     return ch
 
 
+@_exclusive
 def delete_channel(cid: str) -> None:
     _save_channels([c for c in channels() if c["id"] != cid])
 
 
+@_exclusive
 def _set_last(cid: str, ok: bool, detail: str) -> None:
     items = channels()
     for c in items:
@@ -507,28 +521,52 @@ def _deliver(ch: dict[str, Any], title: str, body: str, event: str, data: dict[s
     return last
 
 
-_q: "queue.Queue[tuple]" = queue.Queue()
-_worker: Optional[threading.Thread] = None
-_worker_lock = threading.Lock()
+# Mỗi kênh có hàng đợi + luồng gửi riêng (FIX-49): kênh chậm / chết không giữ tin của kênh khác; trong một kênh, tin
+# nghiêm trọng đi trước tin thường. Quá MAX_QUEUED tin chờ thì bỏ tin thường cũ nhất.
+MAX_QUEUED = 200
+_queues: dict[str, list[tuple]] = {}
+_sending: set[str] = set()
+_pending = 0
+_q_lock = threading.Lock()
 
 
-def _run_worker() -> None:
+def _enqueue(ch: dict[str, Any], title: str, body: str, event: str, data: dict[str, Any]) -> None:
+    global _pending
+    cid, job = ch["id"], (ch, title, body, event, data)
+    with _q_lock:
+        q = _queues.setdefault(cid, [])
+        if event in CRITICAL:
+            q.insert(next((i for i, x in enumerate(q) if x[3] not in CRITICAL), len(q)), job)
+        else:
+            q.append(job)
+        _pending += 1
+        if len(q) > MAX_QUEUED:
+            gone = q.pop(next((i for i, x in enumerate(q) if x[3] not in CRITICAL), 0))
+            _pending -= 1
+            logger.warning("Notification queue of channel %s is full, dropped a message (%s)", cid, gone[3])
+        if cid not in _sending:
+            _sending.add(cid)
+            threading.Thread(target=_run_worker, args=(cid,), name=f"notify-{cid}", daemon=True).start()
+
+
+def _run_worker(cid: str) -> None:
+    """Gửi lần lượt tin của một kênh rồi tự kết thúc khi hết tin."""
+    global _pending
     while True:
-        ch, title, body, event, data = _q.get()
+        with _q_lock:
+            q = _queues.get(cid)
+            if not q:
+                _queues.pop(cid, None)
+                _sending.discard(cid)
+                return
+            job = q.pop(0)
         try:
-            _deliver(ch, title, body, event, data)
+            _deliver(*job)
         except Exception:
             logger.exception("Notification failed")
         finally:
-            _q.task_done()
-
-
-def _ensure_worker() -> None:
-    global _worker
-    with _worker_lock:
-        if _worker is None or not _worker.is_alive():
-            _worker = threading.Thread(target=_run_worker, name="notify", daemon=True)
-            _worker.start()
+            with _q_lock:
+                _pending -= 1
 
 
 def notify(event: str, title: str, body: str = "", data: Optional[dict[str, Any]] = None) -> int:
@@ -539,9 +577,8 @@ def notify(event: str, title: str, body: str = "", data: Optional[dict[str, Any]
     if event not in CRITICAL and in_quiet_hours():
         _defer(event, title, body)
         return 0
-    _ensure_worker()
     for ch in targets:
-        _q.put((ch, title, body, event, data or {}))
+        _enqueue(ch, title, body, event, data or {})
     return len(targets)
 
 
@@ -551,11 +588,12 @@ def send_test(ch: dict[str, Any]) -> tuple[bool, str]:
 
 def wait_idle(timeout: float = 30) -> None:
     end = time.time() + timeout
-    while _q.unfinished_tasks and time.time() < end:
+    while _pending and time.time() < end:
         time.sleep(0.1)
 
 
 # ---------------------------------------------------------------- giờ im lặng: để dành rồi gửi gộp
+@_exclusive
 def _defer(event: str, title: str, body: str) -> None:
     try:
         items = json.loads(get_setting("notify_deferred", "[]") or "[]")
@@ -569,14 +607,14 @@ def flush_deferred() -> int:
     """Hết giờ im lặng: gửi các tin đã để dành thành MỘT tin cho mỗi kênh. Gọi định kỳ (bộ lập lịch)."""
     if in_quiet_hours():
         return 0
-    try:
-        items = json.loads(get_setting("notify_deferred", "[]") or "[]")
-    except Exception:
-        items = []
-    if not items:
-        return 0
-    set_setting("notify_deferred", "[]")
-    _ensure_worker()
+    with _store_lock:
+        try:
+            items = json.loads(get_setting("notify_deferred", "[]") or "[]")
+        except Exception:
+            items = []
+        if not items:
+            return 0
+        set_setting("notify_deferred", "[]")
     n = 0
     for ch in channels():
         if not ch.get("enabled"):
@@ -585,7 +623,7 @@ def flush_deferred() -> int:
         if not mine:
             continue
         body = "\n\n".join(f"{i['title']}\n{i['body']}".strip() for i in mine)
-        _q.put((ch, tr("digest"), body[:3800], "digest", {"count": len(mine)}))
+        _enqueue(ch, tr("digest"), body[:3800], "digest", {"count": len(mine)})
         n += 1
     return n
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/compose"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -50,7 +51,7 @@ func bumpComposeTag(path, service, container, oldImage, newTag string) bumpResul
 		return bumpResult{err: "Could not locate service image in docker-compose.yml"}
 	}
 	bak := path + ".bak"
-	if err := pyx.WriteText(bak, original); err != nil {
+	if err := pyx.WriteOver(bak, original); err != nil {
 		return bumpResult{err: err.Error()}
 	}
 	if err := pyx.WriteText(path, edited); err != nil {
@@ -62,7 +63,7 @@ func bumpComposeTag(path, service, container, oldImage, newTag string) bumpResul
 func locateServiceImage(text, service, container, oldImage string) (key, cur, errMsg string) {
 	const missing = "Could not locate service image in docker-compose.yml"
 	var doc yaml.Node
-	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
+	if yamlx.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
 		return "", "", missing
 	}
 	root := doc.Content[0]

@@ -87,7 +87,7 @@ func (u *Service) TriggerRecreate(ctx context.Context, name, composePath, histor
 	imageID, imageRef, service, project := selfIDs(attrs)
 	return u.launchSelf(ctx, selfupdate.Request{
 		ComposePath: composePath, Mode: "recreate", Title: title, From: from, To: to,
-		HistoryMode: historyMode, ComposeOriginal: original, OwnName: name, OwnImageID: imageID,
+		HistoryMode: historyMode, ComposeOriginal: original, OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]),
 		ImageRef: imageRef, Service: service, ComposeProject: project, Mounts: selfMounts(attrs), Extra: extra,
 	})
 }
@@ -115,7 +115,7 @@ func (u *Service) TriggerRunEdit(ctx context.Context, name, yamlText, from, to s
 	}
 	return u.launchSelf(ctx, selfupdate.Request{
 		Mode: "recreate", Title: "AppManager Pro", From: from, To: to, HistoryMode: "manual",
-		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, ComposeProject: project,
+		OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]), ImageRef: ref, Service: service, ComposeProject: project,
 		Mounts: selfMounts(attrs), Extra: extra,
 	})
 }
@@ -134,11 +134,13 @@ func (u *Service) selfCompose(ctx context.Context, name, title, fromVer, targetV
 	imageID, imageRef, service, project := selfIDs(attrs)
 	err := u.launchSelf(ctx, selfupdate.Request{
 		ComposePath: composePath, Mode: "update", Title: title, From: fromVer, To: targetVer, HistoryMode: mode,
-		ComposeOriginal: &rollback, OwnName: name, OwnImageID: imageID, ImageRef: imageRef, Service: service,
+		ComposeOriginal: &rollback, OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]), ImageRef: imageRef, Service: service,
 		ComposeProject: project, Mounts: selfMounts(attrs),
 	})
 	if err != nil {
-		_ = pyx.WriteText(composePath, pre)
+		if werr := pyx.WriteText(composePath, pre); werr != nil {
+			log("[ERROR] Cannot restore docker-compose.yml: " + werr.Error() + "\n")
+		}
 		log("[ERROR] Self-update failed: " + err.Error() + "\n")
 		u.history(name, title, fromVer, targetVer, mode, "failed", err.Error())
 		return fail(err.Error())
@@ -194,7 +196,7 @@ func (u *Service) selfRun(ctx context.Context, name string, app *apps.App, mode,
 	}
 	err := u.launchSelf(ctx, selfupdate.Request{
 		Mode: "update", Title: "AppManager Pro", From: app.Str("version"), To: toVer, HistoryMode: mode,
-		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, ComposeProject: project,
+		OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]), ImageRef: ref, Service: service, ComposeProject: project,
 		Mounts: selfMounts(attrs), Extra: extra,
 	})
 	if err != nil {

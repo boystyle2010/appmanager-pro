@@ -18,6 +18,7 @@ type Request struct {
 	DataDir, ComposePath, Mode, Title, From, To, HistoryMode string
 	ComposeOriginal                                          *string // nil = không đổi compose
 	OwnName, OwnImageID, ImageRef, Service                   string
+	OwnID                                                    string // ID container AppManager đang chạy (FIX-44)
 	Mounts                                                   []Mount
 	HealthWait                                               string // setting thô; rỗng / hỏng → 120
 	Prune                                                    bool
@@ -181,6 +182,7 @@ func jobJSON(r Request, _ string) jsonx.Ordered {
 		{Key: "compose_path", Val: r.ComposePath},
 		{Key: "compose_original", Val: original},
 		{Key: "old_image_id", Val: r.OwnImageID},
+		{Key: "old_container_id", Val: r.OwnID},
 		{Key: "image_ref", Val: r.ImageRef},
 		{Key: "mode", Val: r.Mode},
 		{Key: "history_mode", Val: r.HistoryMode},

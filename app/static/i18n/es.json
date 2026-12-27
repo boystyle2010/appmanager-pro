@@ -1071,7 +1071,7 @@
   "upCasaKeep": "Conservar el docker-compose.yml de CasaOS.",
   "upDataDelete": "Eliminar PARA SIEMPRE los datos de {path}. No se puede deshacer.",
   "upDataKeep": "Conservar los datos de {path} (una reinstalación los reutiliza).",
-  "upDataShared": "Esta carpeta también la usa {list}: esas apps perderán datos.",
+  "upDataShared": "Conservar los datos de {path}: también los usa {list}.",
   "upImageDelete": "Eliminar la imagen {image} para liberar espacio. Al reinstalar se descargará de nuevo.",
   "upImageKeep": "Conservar la imagen {image} en el disco (reinstalación rápida, sin descarga).",
   "upImageKeepUsed": "Conservar la imagen: aún la usa {list} (eliminarla rompería esas apps).",
@@ -1296,7 +1296,12 @@
   "upd_bg_done_same": "{app} ya está actualizado",
   "upd_bg_done_warn": "{app} se actualizó, pero conviene revisarlo",
   "upd_bg_done_rolledback": "{app}: la actualización falló, se volvió a la versión anterior",
-  "upd_bg_done_failed": "{app}: la actualización falló"
+  "upd_bg_done_failed": "{app}: la actualización falló",
+  "hintTitleMismatch": "El archivo compose no corresponde a este contenedor",
+  "mismatchTitleShort": "El archivo compose no coincide",
+  "hintCardMismatch": "El archivo compose es de otra app: solo ver, iniciar y detener",
+  "hintMismatchMsg": "Las etiquetas de este contenedor apuntan al archivo compose de abajo, pero ese archivo no describe este contenedor (el servicio o la imagen es distinto). Cualquiera que cree una imagen puede poner etiquetas, así que AppManager no edita ni borra ese archivo para esta app. Si el archivo es realmente de esta app, ejecuta «docker compose up -d» en su carpeta para recrear el contenedor.",
+  "upDataNone": "No borrar nada en {path}: ninguna carpeta de ahí es solo de esta app."
  },
  "login": {
   "accountDisabled": "Esta cuenta está desactivada. Pide a un administrador que la vuelva a activar.",

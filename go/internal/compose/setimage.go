@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -17,7 +18,7 @@ import (
 // nhiều dòng / service dạng { … } mới dựng lại cả file bằng yaml.v4.
 func SetServiceImage(text, service, ref string) (string, bool) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil || len(doc.Content) == 0 {
+	if err := yamlx.Unmarshal([]byte(text), &doc); err != nil || len(doc.Content) == 0 {
 		return text, false
 	}
 	root := res(doc.Content[0])

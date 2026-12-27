@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -455,7 +456,7 @@ func parseBytes(v any) (int, error) {
 
 func netNames(yamlText string) ([]string, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(yamlText), &doc); err != nil {
+	if err := yamlx.Unmarshal([]byte(yamlText), &doc); err != nil {
 		return nil, err
 	}
 	svc := firstService(&doc)

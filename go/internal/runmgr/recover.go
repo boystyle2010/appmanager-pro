@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 )
@@ -37,7 +40,12 @@ func Recover(ctx context.Context, eng Engine, dataDir string, busy map[string]bo
 			continue
 		}
 		oldName := docker.Name(c)
-		wasRunning := snapshotWasRunning(LoadSnapshot(dataDir, base))
+		mark := LoadPending(dataDir, base)
+		if mark == nil || mark.Leftover != oldName || mark.OldID != docker.S(c, "Id") {
+			slog.Info("Recovery: left alone, not created by AppManager", "container", oldName)
+			continue // FIX-43: chỉ trùng tên, không phải container AppManager giữ tạm
+		}
+		wasRunning := mark.WasRunning
 		cur := names[base]
 		started := false
 		fail := func(err error) {
@@ -56,8 +64,12 @@ func Recover(ctx context.Context, eng Engine, dataDir string, busy map[string]bo
 					fail(rerr)
 					continue
 				}
+				ClearPending(dataDir, base)
 				actions = append(actions, fmt.Sprintf("%s: the new container is running; removed the leftover %s", base, oldName))
 				continue
+			}
+			if mark.Kept {
+				continue // người dùng đã tắt tự trả lại: giữ cả hai container như lúc kết thúc
 			}
 			if rerr := eng.Remove(ctx, docker.S(fresh, "Id"), true, false); rerr != nil {
 				fail(rerr)
@@ -69,6 +81,7 @@ func Recover(ctx context.Context, eng Engine, dataDir string, busy map[string]bo
 			fail(rerr)
 			continue
 		}
+		ClearPending(dataDir, base)
 		started = wasRunning || cur != nil
 		if started {
 			if rerr := eng.Start(ctx, docker.S(c, "Id")); rerr != nil {
@@ -82,18 +95,42 @@ func Recover(ctx context.Context, eng Engine, dataDir string, busy map[string]bo
 		}
 		actions = append(actions, line)
 	}
-	return actions
+	return append(actions, recoverBeforeRename(ctx, eng, dataDir, busy, list)...)
 }
 
-func snapshotWasRunning(snap map[string]any) bool {
-	if snap == nil {
-		return true
+// recoverBeforeRename: bị cắt giữa lúc dừng và đổi tên → container cũ vẫn mang tên gốc nhưng đang dừng: chạy lại.
+// Dấu của container không còn nữa thì dọn.
+func recoverBeforeRename(ctx context.Context, eng Engine, dataDir string, busy map[string]bool, list []docker.Obj) []string {
+	files, _ := filepath.Glob(filepath.Join(dataDir, "run-pending", "*.json"))
+	ids := map[string]docker.Obj{}
+	for _, c := range list {
+		ids[docker.S(c, "Id")] = c
 	}
-	st := asMap(asMap(snap["attrs"])["State"])
-	if _, ok := st["Running"]; !ok {
-		return true
+	var actions []string
+	for _, f := range files {
+		base := strings.TrimSuffix(filepath.Base(f), ".json")
+		mark := LoadPending(dataDir, base)
+		if mark == nil || busy[base] {
+			continue
+		}
+		c := ids[mark.OldID]
+		if c == nil {
+			ClearPending(dataDir, base)
+			continue
+		}
+		if docker.Name(c) != base {
+			continue // đang mang tên tạm: đã xử lý ở trên
+		}
+		if mark.WasRunning && !truthy(m(c, "State")["Running"]) {
+			if err := eng.Start(ctx, mark.OldID); err != nil {
+				actions = append(actions, fmt.Sprintf("%s: could not start it again: %s", base, err))
+				continue
+			}
+			actions = append(actions, fmt.Sprintf("%s: the change was interrupted before it started; restored the previous container (started again)", base))
+		}
+		ClearPending(dataDir, base)
 	}
-	return truthy(st["Running"])
+	return actions
 }
 
 // SettingsDiffer = settings_differ(): bỏ qua những gì Docker tự sinh (ID, hostname mặc định…).

@@ -338,8 +338,19 @@ func (s *Server) uninstaller() *compose.Uninstaller {
 			if err != nil || app == nil {
 				return compose.AppInfo{}, false
 			}
+			var binds []string
+			if attrs, err := s.docker.InspectContainer(context.Background(), app.Str("name")); err == nil {
+				mounts, _ := attrs["Mounts"].([]any)
+				for _, x := range mounts {
+					if m, _ := x.(map[string]any); m["Type"] == "bind" {
+						src, _ := m["Source"].(string)
+						binds = append(binds, src)
+					}
+				}
+			}
 			return compose.AppInfo{
-				Name: app.Str("name"), Title: app.Str("title"), Image: app.Str("image"), ImageID: app.Str("image_id"),
+				Binds: binds,
+				Name:  app.Str("name"), Title: app.Str("title"), Image: app.Str("image"), ImageID: app.Str("image_id"),
 				Project: app.Str("project"), Service: app.Str("service"), ComposePath: app.Str("compose_path"),
 				AppData: app.Str("appdata_path"), Manage: app.Str("manage"), IsSelf: appBool(app.Ordered, "is_self"),
 			}, true
@@ -355,12 +366,8 @@ func (s *Server) uninstaller() *compose.Uninstaller {
 			}
 			return out
 		},
-		MountUsers: func(path, except string) []string {
-			xs, err := s.docker.MountUsers(context.Background(), path, except)
-			if err != nil {
-				return nil
-			}
-			return xs
+		FolderUsers: func(path, except string) ([]string, error) {
+			return s.docker.FolderUsers(context.Background(), path, s.cfg.AppDataDir, except)
 		},
 		StackNames: func(project, except string) []string {
 			list, err := s.docker.Containers(context.Background(), true)
@@ -496,6 +503,10 @@ func (s *Server) apiConvert(w http.ResponseWriter, r *http.Request) {
 		Rename:  func(a, b string) error { return s.docker.Rename(context.Background(), a, b) },
 		Start:   func(n string) error { return s.docker.Action(context.Background(), n, "start") },
 		Remove:  func(n string) error { return s.docker.RemoveContainerOpts(context.Background(), n, false, false) },
+		Hold: func(n, leftover, id string, wasRunning bool) error {
+			return runmgr.SavePending(s.cfg.DataDir, runmgr.Pending{Name: n, Leftover: leftover, OldID: id, WasRunning: wasRunning})
+		},
+		Release: func(n string) { runmgr.ClearPending(s.cfg.DataDir, n) },
 		Run: func(cmd []string, cwd string, log func(string)) int {
 			rc, out := runCapture(cmd, cwd)
 			if out != "" {
@@ -649,7 +660,7 @@ func (s *Server) apiComposeDuplicates(w http.ResponseWriter, r *http.Request) {
 			t := text
 			s.snap.SaveGood(n, path, &t)
 		},
-		Backup: func(n, content string) { compose.SaveComposeCopy(s.cfg.DataDir, n, content) },
+		Backup: func(n, content string) error { return compose.SaveComposeCopy(s.cfg.DataDir, n, content) },
 	}
 	if app != nil {
 		in.Project = app.Str("project")

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -25,7 +26,7 @@ func ValidateCompose(text, dir string) (bool, string) {
 		return false, err.Error()
 	}
 	tmp := filepath.Join(dir, ".appmanager-validate.tmp.yml")
-	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+	if err := pyx.WriteOver(tmp, text); err != nil {
 		return false, err.Error()
 	}
 	defer os.Remove(tmp)
