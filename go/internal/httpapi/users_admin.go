@@ -163,7 +163,11 @@ func (s *Server) apiUserSave(w http.ResponseWriter, r *http.Request) {
 		changes = append(changes, "password reset")
 	}
 	if len(fields) > 0 {
-		if err := s.db.UpdateUserFields(name, fields...); err != nil {
+		switch err := s.db.UpdateUserFields(name, fields...); {
+		case errors.Is(err, db.ErrLastAdmin): // Quản trị kia vừa bị hạ / khoá / xoá sau lúc kiểm tra ở trên
+			fail(err.Error())
+			return
+		case err != nil:
 			writeHTTPError(w, err)
 			return
 		}
@@ -176,7 +180,14 @@ func (s *Server) apiUserSave(w http.ResponseWriter, r *http.Request) {
 		}
 		s.audit(r, me, "user_edit", name, strings.Join(changes, ", "), true)
 	}
-	u, _ := s.db.UserByName(name)
+	u, err := s.db.UserByName(name)
+	if err == nil && u == nil { // bị xoá ngay sau khi sửa
+		err = db.ErrNoUser
+	}
+	if err != nil {
+		writeHTTPError(w, err)
+		return
+	}
 	writeJSON(w, 200, jsonx.Ordered{{Key: "ok", Val: true}, {Key: "user", Val: users.Public(u)},
 		{Key: "self_changed", Val: name == me && len(fields) > 0}})
 }
@@ -207,18 +218,10 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		errorJSON(w, 400, "You cannot delete your own account")
 		return
 	}
-	if roleOf(cur) == "admin" {
-		all, err := s.db.ListUsers()
-		if err != nil {
-			writeHTTPError(w, err)
-			return
-		}
-		if users.ActiveAdmins(rowsToMaps(all), name) == 0 {
-			errorJSON(w, 400, "Keep at least one active administrator")
-			return
-		}
-	}
-	if err := s.db.DeleteUser(name); err != nil {
+	if err := s.db.DeleteUser(name); errors.Is(err, db.ErrLastAdmin) {
+		errorJSON(w, 400, err.Error())
+		return
+	} else if err != nil {
 		writeHTTPError(w, err)
 		return
 	}

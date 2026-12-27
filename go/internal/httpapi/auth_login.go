@@ -3,6 +3,7 @@ package httpapi
 import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,10 @@ func (s *Server) audit(r *http.Request, user, action, target, detail string, ok 
 }
 
 func writeHTTPError(w http.ResponseWriter, err error) {
+	if errors.Is(err, db.ErrNoUser) { // tài khoản bị xoá giữa chừng
+		errorJSON(w, 404, err.Error())
+		return
+	}
 	he := auth.AsHTTPError(err)
 	if he.Status == 500 {
 		slog.Error("request failed", "err", err)

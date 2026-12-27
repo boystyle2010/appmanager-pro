@@ -311,30 +311,45 @@ def list_users() -> list[dict[str, Any]]:
         conn.close()
 
 
-def delete_user(username: str) -> None:
+class LastAdminError(ValueError):
+    """Thao tác sẽ làm mất Quản trị đang hoạt động cuối cùng."""
+
+    def __init__(self) -> None:
+        super().__init__("Keep at least one active administrator")
+
+
+# Nằm NGAY TRONG câu UPDATE / DELETE: đếm trước rồi mới ghi thì hai yêu cầu cùng lúc đều qua và không còn Quản trị nào.
+# Vai trò trống = Quản trị (database cũ). Bản Go: keepsAdmin trong go/internal/db/users.go.
+_KEEPS_ADMIN = """ AND (COALESCE(NULLIF(role, ''), 'admin') != 'admin' OR COALESCE(disabled, 0) != 0 OR EXISTS (
+    SELECT 1 FROM users o WHERE o.id != users.id AND COALESCE(NULLIF(o.role, ''), 'admin') = 'admin' AND COALESCE(o.disabled, 0) = 0))"""
+
+
+def _write_user(sql: str, args: tuple[Any, ...], username: str, guard: bool) -> bool:
+    """Ghi 1 tài khoản; False = tài khoản không còn. guard: từ chối (LastAdminError) nếu đây là Quản trị cuối cùng."""
     conn = get_connection()
     try:
-        conn.execute("DELETE FROM users WHERE username = ?", (username,))
+        done = conn.execute(sql + " WHERE username = ?" + (_KEEPS_ADMIN if guard else ""), (*args, username)).rowcount > 0
+        if not done and guard and conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+            raise LastAdminError()
         conn.commit()
+        return done
     finally:
         conn.close()
 
 
-def update_user_fields(username: str, **fields: Any) -> None:
+def delete_user(username: str) -> bool:
+    return _write_user("DELETE FROM users", (), username, True)
+
+
+def update_user_fields(username: str, **fields: Any) -> bool:
+    """False = tài khoản không còn. Hạ vai trò / khoá Quản trị cuối cùng → LastAdminError, không cột nào bị đổi."""
     allowed = {"password_hash", "totp_secret", "totp_enabled", "totp_last_step", "backup_codes", "totp_pending",
                "role", "disabled", "session_ver", "last_login", "last_ip", "auth_source", "oidc_sub", "email"}
     cols = [k for k in fields if k in allowed]
     if not cols:
-        return
-    conn = get_connection()
-    try:
-        conn.execute(
-            f"UPDATE users SET {', '.join(f'{c} = ?' for c in cols)} WHERE username = ?",
-            (*[fields[c] for c in cols], username),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+        return True
+    guard = ("role" in cols and (fields["role"] or "admin") != "admin") or bool("disabled" in cols and fields["disabled"])
+    return _write_user(f"UPDATE users SET {', '.join(f'{c} = ?' for c in cols)}", tuple(fields[c] for c in cols), username, guard)
 
 
 def rotate_session_secret() -> None:

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/oidc"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
-	"github.com/boystyle2010/appmanager-pro/go/internal/users"
 )
 
 // ---- Đăng nhập một lần SSO / OIDC (app/main.py mục 0.23)
@@ -224,6 +224,11 @@ func (s *Server) apiOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			u, _ = s.db.UserByName(name)
 		}
 	}
+	const deleted = "This account was just deleted. Ask an administrator."
+	if u == nil {
+		s.ssoFail(w, r, deleted, who)
+		return
+	}
 	uname := u.Str("username")
 	if u.Int("disabled") != 0 {
 		s.ssoFail(w, r, "This account is disabled. Ask an administrator.", uname)
@@ -235,19 +240,28 @@ func (s *Server) apiOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		cur = "admin"
 	}
 	if orLocal(u) == "oidc" && info.Role != cur {
-		list, _ := s.db.ListUsers()
-		if !(cur == "admin" && users.ActiveAdmins(rowsAsMaps(list), uname) == 0) {
-			_ = s.db.UpdateUserFields(uname, db.Field{Col: "role", Val: info.Role})
+		switch err := s.db.UpdateUserFields(uname, db.Field{Col: "role", Val: info.Role}); {
+		case errors.Is(err, db.ErrLastAdmin): // giữ vai trò, vẫn đăng nhập
+		case errors.Is(err, db.ErrNoUser):
+			s.ssoFail(w, r, deleted, uname)
+			return
+		case err != nil:
+			writeHTTPError(w, err)
+			return
+		default:
 			s.audit(r, uname, "user_edit", uname, fmt.Sprintf("role %s -> %s (SSO groups)", pyx.Str(u["role"]), info.Role), true)
 		}
 	}
-	s.auth.ClearFailedAttempts(ip)
 	email := info.Email
 	if email == "" {
 		email = u.Str("email")
 	}
-	_ = s.db.UpdateUserFields(uname, db.Field{Col: "last_login", Val: time.Now().Format("2006-01-02 15:04:05")},
-		db.Field{Col: "last_ip", Val: ip}, db.Field{Col: "email", Val: email})
+	if err := s.db.UpdateUserFields(uname, db.Field{Col: "last_login", Val: time.Now().Format("2006-01-02 15:04:05")},
+		db.Field{Col: "last_ip", Val: ip}, db.Field{Col: "email", Val: email}); errors.Is(err, db.ErrNoUser) {
+		s.ssoFail(w, r, deleted, uname)
+		return
+	}
+	s.auth.ClearFailedAttempts(ip)
 	s.auth.SetSessionCookie(w, r, uname, info.Remember)
 	deleteOIDCCookie(w)
 	s.audit(r, uname, "login", "", "SSO ("+pyx.Str(cv("label"))+")", true)
@@ -259,14 +273,6 @@ func orLocal(u db.Row) string {
 		return v
 	}
 	return "local"
-}
-
-func rowsAsMaps(rows []db.Row) []map[string]any {
-	out := make([]map[string]any, len(rows))
-	for i, r := range rows {
-		out[i] = r
-	}
-	return out
 }
 
 func oidcRandom() string {

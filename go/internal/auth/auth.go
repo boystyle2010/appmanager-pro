@@ -186,7 +186,11 @@ func (s *Service) RevokeSessions(username string) error {
 	if err != nil || u == nil {
 		return err
 	}
-	return s.DB.UpdateUserFields(u.Str("username"), db.Field{Col: "session_ver", Val: verOr1(u["session_ver"]) + 1})
+	err = s.DB.UpdateUserFields(u.Str("username"), db.Field{Col: "session_ver", Val: verOr1(u["session_ver"]) + 1})
+	if errors.Is(err, db.ErrNoUser) { // vừa bị xoá: không còn phiên nào để thu hồi
+		return nil
+	}
+	return err
 }
 
 // ---- 2FA khi đăng nhập ----

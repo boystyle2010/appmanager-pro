@@ -24,3 +24,4 @@
 - The moving dot now pulls a soft tail of three smaller, fading dots behind it.
 - The thin inner arc fades out toward its tail.
 - The sort button icon no longer joins its top line to the arrow.
+- Two administrators who demote, disable or delete each other at the same moment can no longer leave AppManager without an administrator. This also covers a role change together with a password reset, and roles synced from SSO groups.
