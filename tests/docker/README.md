@@ -136,7 +136,7 @@ Xem chi tiết lỗi một bộ: chạy đúng dòng đó nhưng bỏ `| grep ..
 
 Fixture: `setup.sh` — `web` (nginx 1.26, 2 mạng, IP tĩnh 172.30.0.50, alias, volume tên + ẩn danh, bind `$S/bind`
 chứa `hello-from-bind`, healthcheck), `bb-sidecar` (`--network container:web`), `bb-fail` (bản 1.36 sẽ chết → rollback),
-`bb-stopped`, `bb-none`, `ext-swarm` (nhãn Swarm → external), `redis` + `redis-amp-old` (rác cần ẩn), stack compose `$S/stack/demo`.
+`bb-stopped`, `bb-none`, `ext-swarm` (nhãn Swarm → external), `redis` (`t_run.py` tự tạo thêm `redis-amp-old` không có dấu của AppManager), stack compose `$S/stack/demo`.
 `setup2.sh` — `$S/AppData/{stableapp,cmpweb,casaapp,cfgapp,cfgmig}`, CasaOS `$S/casa/apps/{casaapp,oldcasa}`,
 docker run trùng tên project compose (`stableapp`), app có file cài đặt + media/log (`cfgapp`), app "chuyển đổi dữ liệu rồi lỗi" (`cfgmig`).
 
