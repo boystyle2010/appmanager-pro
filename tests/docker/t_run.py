@@ -13,6 +13,7 @@ def sh(cmd): return subprocess.run(cmd, shell=True, capture_output=True, text=Tr
 async def log(t): open(os.environ["LOGF"], "a").write(t)
 
 async def main():
+    sh(f"docker create --name redis-amp-old {M}/busybox:1.35")  # của "người khác": không có dấu của AppManager
     apps = {a["name"]: a for a in list_all_apps(False)["apps"]}
     check("H10 compose app classified compose", apps.get("demo-demo-1", {}).get("manage") == "compose", apps.get("demo-demo-1", {}).get("manage"))
     check("H5 swarm-labelled -> external, no update", apps["ext-swarm"]["manage"] == "external" and not apps["ext-swarm"]["can_update"])
