@@ -269,10 +269,14 @@ window.AMP_PARTS.push(function (dict, gradients) {
             const data = await res.json();
             if (!res.ok) throw new Error(data.detail || 'Failed');
             st.sections = data.sections; st.current = data.current; st.safety = data.safety || [];
+            st.sealed = !!data.sealed; st.lastExport = data.last_export || 0;
             if (!Object.keys(st.exp.sel).length) data.sections.forEach(x => { st.exp.sel[x] = true; });
           } catch (err) { this.showToast(err.message); }
           finally { st.loading = false; }
         },
+
+        // Bí mật đã khoá bằng file khoá mà hơn 30 ngày chưa xuất bản đủ mọi phần
+        cfgOverdue() { const s = this.cfgState; return s.sealed && Date.now() / 1000 - s.lastExport > 30 * 86400; },
 
         cfgCount(sum, sec) {
           const x = (sum || {})[sec];
@@ -301,13 +305,13 @@ window.AMP_PARTS.push(function (dict, gradients) {
             this._download(data.filename, data.data);
             this.showToast(this.t('cfgExported').replace('{f}', data.filename));
             e.pw = ''; e.pw2 = '';
+            if (sections.length === this.cfgState.sections.length) this.cfgState.lastExport = Math.floor(Date.now() / 1000);
           } catch (err) { e.error = err.message; }
           finally { e.busy = false; }
         },
 
-        pickConfigFile(ev) {
+        pickConfigFile(ev, i = this.cfgState.imp) {
           const f = ev.target.files && ev.target.files[0];
-          const i = this.cfgState.imp;
           Object.assign(i, { name: '', text: '', info: null, sel: {}, error: '', result: null });
           if (!f) return;
           if (f.size > 20 * 1024 * 1024) { i.error = this.t('cfgTooBig'); return; }
@@ -315,6 +319,31 @@ window.AMP_PARTS.push(function (dict, gradients) {
           r.onload = () => { i.name = f.name; i.text = String(r.result || ''); };
           r.onerror = () => { i.error = this.t('cfgReadFail'); };
           r.readAsText(f);
+        },
+
+        // Chỉ mở ra xem: không có nút khôi phục, mật khẩu và nội dung file bỏ ngay sau khi xem được
+        async verifyConfig() {
+          const v = this.cfgState.ver;
+          v.busy = true; v.error = ''; v.info = null;
+          try {
+            const { res, data } = await this._postJson('/api/config/inspect', { data: v.text, password: v.pw });
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            v.info = data; v.pw = ''; v.text = '';
+          } catch (err) { v.error = err.message; }
+          finally { v.busy = false; }
+        },
+
+        cfgVerifyRows() {
+          const { header: h, summary: s, secrets } = this.cfgState.ver.info;
+          const n = (x) => x ? x.count : 0;
+          return [
+            [this.t('cfgVerifyDate'), (h.created || '?').replace('T', ' ').slice(0, 16)],
+            [this.t('cfgVerifyVersion'), h.app_version || '?'],
+            [this.t('cfgSec_accounts'), n(s.accounts)],
+            [this.t('cfgVerifyAdmin'), this.t(s.accounts?.admins ? 'cfgVerifyYes' : 'cfgVerifyNo')],
+            [this.t('cfgSec_settings'), n(s.settings)],
+            [this.t('cfgVerifySecrets'), secrets],
+          ];
         },
 
         async inspectConfig() {

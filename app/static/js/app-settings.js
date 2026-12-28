@@ -93,7 +93,7 @@ window.AMP_PARTS.push(function (dict, gradients) {
             this._snapSettings();
             this.updateHistory = data.history || [];
           } catch (err) { this.showToast(err.message); }
-          if (this.isAdmin()) { this.loadApiStatus(); this.loadNotify(); this.loadTokens(); }
+          if (this.isAdmin()) { this.loadApiStatus(); this.loadNotify(); this.loadTokens(); this.loadConfigBackup(); }
           // tóm tắt trên trang đầu (2FA bật / tắt)
           fetch('/api/auth/security').then(r => r.ok ? r.json() : null).then(d => { if (d) this.security.totp_enabled = !!d.totp_enabled; }).catch(() => {});
         },
@@ -102,6 +102,17 @@ window.AMP_PARTS.push(function (dict, gradients) {
         _homeScroll: 0,
         _scrollSettings(y) { this.$nextTick(() => { const el = this.$refs.settingsScroll; if (el) el.scrollTop = y; }); },
         settingsBack() { this.settingsModal.tab = 'home'; this._scrollSettings(this._homeScroll); },
+        // Hai bước (tạo rồi bấm sao chép): Safari chỉ cho sao chép ngay trong lần chạm, không cho sau khi chờ mạng
+        async loadDiagnostics() {
+          this.diag.busy = true;
+          try {
+            const res = await fetch('/api/config/diagnostics');
+            const text = await res.text();
+            if (!res.ok) throw new Error(text.slice(0, 200) || 'Failed');
+            this.diag.text = text;
+          } catch (err) { this.showToast(err.message); }
+          finally { this.diag.busy = false; }
+        },
         displayInfo() {
           const h = document.documentElement;
           let sat = '?', pad = '?';
@@ -117,6 +128,7 @@ window.AMP_PARTS.push(function (dict, gradients) {
         openSettingsSection(tab) {
           if (this.settingsModal.tab === 'home') this._homeScroll = this.$refs.settingsScroll?.scrollTop || 0;
           this.settingsModal.tab = tab;
+          this.diag.text = '';
           this._scrollSettings(0);
           if (tab === 'storage') { this.loadStorage(); this.loadBackups(); this.refreshDataStatus(); }
           else if (tab === 'notify') { this.loadNotify(); this.loadWebPush(); }
@@ -506,7 +518,7 @@ window.AMP_PARTS.push(function (dict, gradients) {
               { tab: 'homeos', title: this.t('setHomeos'), desc: this.homeosLink.cfg?.enabled ? this.t('hlOnWith').replace('{u}', this.homeosLink.cfg.account) : this.t('setHomeosDesc'),
                 icon: 'M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25', color: c('sky') },
               { tab: 'users', title: this.t('setUsers'), desc: this.usersState.list.length > 1 ? this.t('usCount').replace('{n}', this.usersState.list.length) : this.t('setUsersDesc'), icon: I.users, color: c('emerald') },
-              { tab: 'config', title: this.t('setConfig'), desc: this.t('setConfigDesc'), icon: I.archive, color: c('amber') },
+              { tab: 'config', title: this.t('setConfig'), desc: this.t(this.cfgOverdue() ? 'cfgRemindShort' : 'setConfigDesc'), icon: I.archive, color: c('amber') },
               { tab: 'tokens', title: this.t('setTokens'), desc: toks ? this.t('sumTokens').replace('{n}', toks) : this.t('setTokensDesc'), icon: I.key, color: c('sky') },
             ] },
             { id: 'about', label: this.t('grpOther'), items: [

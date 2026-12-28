@@ -13,6 +13,9 @@ var Critical = []string{"app_unhealthy", "disk_low", "security", "server_offline
 
 var baseEvents = []string{"update_available", "update_success", "update_failed", "self_update", "app_unhealthy", "disk_low", "security"}
 
+// SecretFields = SECRET_FIELDS (dùng ngoài gói: đếm bí mật trong file .ampbak).
+var SecretFields = secretFields
+
 var secretFields = map[string][]string{
 	"telegram":   []string{"bot_token"},
 	"discord":    []string{"webhook_url"},

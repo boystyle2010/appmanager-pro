@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -48,7 +48,7 @@ from app.core.auth import (
     verify_totp,
     verify_websocket_user,
 )
-from app.core import compose_lint
+from app.core import compose_lint, diagnostics
 from app.core.compose_manager import (
     deploy_new_app_stream,
     generate_deploy_yaml,
@@ -1320,7 +1320,8 @@ class ConfigFilePayload(BaseModel):
 async def api_config_sections(_: str = Depends(_session_only)):
     """Các phần có thể sao lưu + tóm tắt cấu hình hiện tại."""
     cur = await asyncio.to_thread(config_backup.collect)
-    return {"sections": list(config_backup.SECTIONS), "current": config_backup.summary(cur), "safety": config_backup.safety_files()}
+    return {"sections": list(config_backup.SECTIONS), "current": config_backup.summary(cur), "safety": config_backup.safety_files(),
+            "sealed": get_setting("secrets_sealed", "") == "1", "last_export": int(get_setting("config_last_export", "") or 0)}
 
 
 @app.post("/api/config/export")
@@ -1330,24 +1331,52 @@ async def api_config_export(payload: ConfigExportPayload, request: Request, user
         text = await asyncio.to_thread(config_backup.encrypt, data, payload.password, APP_VERSION)
     except config_backup.ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    if len(data) == len(config_backup.SECTIONS):  # chỉ bản đủ mọi phần mới tắt lời nhắc 30 ngày
+        set_setting("config_last_export", str(int(time.time())))
     audit(request, user, "config_export", detail=", ".join(data.keys()))
     return {"filename": config_backup.filename(), "data": text, "sections": list(data.keys())}
 
 
+_CONFIG_OPEN = asyncio.Lock()
+
+
+async def _open_config_file(request: Request, payload: ConfigFilePayload) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Mở file .ampbak. Sai mật khẩu bị giới hạn như đăng nhập, đếm riêng (không khoá luôn trang đăng nhập)."""
+    key = f"config:{get_client_ip(request)}"
+    async with _CONFIG_OPEN:  # lần lượt: gửi song song không vượt được giới hạn, không chạy nhiều scrypt cùng lúc
+        left = is_ip_locked(key)
+        if left > 0:
+            raise HTTPException(status_code=429, detail=f"Too many failed attempts. Try again in {(left + 59) // 60} minute(s).")
+        try:
+            out = await asyncio.to_thread(config_backup.decrypt, payload.data, payload.password)
+        except config_backup.WrongPassword:
+            record_failed_attempt(key)
+            raise
+        clear_failed_attempts(key)
+        return out
+
+
+@app.get("/api/config/diagnostics", include_in_schema=False)
+async def api_config_diagnostics(_: str = Depends(_session_only)):
+    """Khối chữ dán vào báo lỗi. Nằm dưới /api/config nên chỉ Quản trị đăng nhập web xem được (Token: _NEVER)."""
+    return PlainTextResponse(await asyncio.to_thread(diagnostics.text, APP_VERSION, BUILD_ID), headers={"Cache-Control": "no-store"})
+
+
 @app.post("/api/config/inspect")
-async def api_config_inspect(payload: ConfigFilePayload, _: str = Depends(_session_only)):
+async def api_config_inspect(payload: ConfigFilePayload, request: Request, _: str = Depends(_session_only)):
     """Giải mã và tóm tắt file (không thay đổi gì)."""
     try:
-        header, data = await asyncio.to_thread(config_backup.decrypt, payload.data, payload.password)
+        header, data = await _open_config_file(request, payload)
     except config_backup.ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return {"header": {k: header.get(k) for k in ("app_version", "created", "host", "sections")}, "summary": config_backup.summary(data)}
+    return {"header": {k: header.get(k) for k in ("app_version", "created", "host", "sections")}, "summary": config_backup.summary(data),
+            "secrets": config_backup.secret_count(data)}
 
 
 @app.post("/api/config/restore")
 async def api_config_restore(payload: ConfigFilePayload, request: Request, user: str = Depends(_session_only)):
     try:
-        _, data = await asyncio.to_thread(config_backup.decrypt, payload.data, payload.password)
+        _, data = await _open_config_file(request, payload)
         res = await asyncio.to_thread(config_backup.restore, data, payload.sections or [], payload.password, APP_VERSION)
     except config_backup.ConfigError as exc:
         audit(request, user, "config_restore", detail=str(exc)[:200], ok=False)

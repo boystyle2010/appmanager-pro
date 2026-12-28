@@ -67,12 +67,12 @@ func (e *Error) Error() string { return e.Msg }
 func errf(m string) error { return &Error{m} }
 
 var (
-	errDamaged  = errf("The file is damaged")
-	errWrongPw  = errf("Wrong password, or the file was damaged / changed")
-	errNotAmp   = errf("This is not an AppManager configuration backup (.ampbak)")
-	errNoKdf    = errf("Unsupported encryption in this file")
-	errBadKdf   = errf("Unsupported key settings in this file")
-	errInternal = errors.New("config restore: invalid data") // Python: lỗi 500
+	errDamaged       = errf("The file is damaged")
+	ErrWrongPassword = errf("Wrong password, or the file was damaged / changed")
+	errNotAmp        = errf("This is not an AppManager configuration backup (.ampbak)")
+	errNoKdf         = errf("Unsupported encryption in this file")
+	errBadKdf        = errf("Unsupported key settings in this file")
+	errInternal      = errors.New("config restore: invalid data") // Python: lỗi 500
 )
 
 // Service gom DB + thư mục dữ liệu (bản tự lưu trước khi khôi phục nằm ở <data>/config-backups).
@@ -229,13 +229,13 @@ func deriveKey(password string, salt []byte, kdf jsonx.Ordered) ([]byte, error) 
 	rv, ok2 := kdf.Get("r")
 	pv, ok3 := kdf.Get("p")
 	if !ok1 || !ok2 || !ok3 {
-		return nil, errWrongPw // FIX-16: Python KeyError → 500
+		return nil, ErrWrongPassword // FIX-16: Python KeyError → 500
 	}
 	n, ok1 := pyx.Int(nv)
 	r, ok2 := pyx.Int(rv)
 	p, ok3 := pyx.Int(pv)
 	if !ok1 || !ok2 || !ok3 {
-		return nil, errWrongPw
+		return nil, ErrWrongPassword
 	}
 	if n > 1<<20 || r > 16 || p > 4 { // chặn file cố tình làm treo máy
 		return nil, errBadKdf
@@ -243,7 +243,7 @@ func deriveKey(password string, salt []byte, kdf jsonx.Ordered) ([]byte, error) 
 	// hashlib.scrypt (OpenSSL, maxmem 256 MiB): n là luỹ thừa của 2 ≥ 2, r / p ≥ 1, n < 2^(16r), bộ nhớ ≤ maxmem.
 	if n < 2 || n&(n-1) != 0 || r < 1 || p < 1 || (16*r < 63 && n >= int64(1)<<(16*r)) ||
 		128*r*(n+2)+128*r*p > 256*1024*1024 {
-		return nil, errWrongPw // số âm: Python OverflowError → 500 (FIX-16)
+		return nil, ErrWrongPassword // số âm: Python OverflowError → 500 (FIX-16)
 	}
 	return scrypt.Key([]byte(password), salt, int(n), int(r), int(p), 32)
 }
@@ -460,15 +460,15 @@ func Decrypt(text, password string) (jsonx.Ordered, jsonx.Ordered, error) {
 		return nil, nil, err
 	}
 	if len(nonce) != 12 || len(ct) < 16 {
-		return nil, nil, errWrongPw // nonce > 12 byte: Python OverflowError → 500 (FIX-16)
+		return nil, nil, ErrWrongPassword // nonce > 12 byte: Python OverflowError → 500 (FIX-16)
 	}
 	g, err := gcm(key)
 	if err != nil {
-		return nil, nil, errWrongPw
+		return nil, nil, ErrWrongPassword
 	}
 	plain, err := g.Open(nil, nonce, ct, aad)
 	if err != nil {
-		return nil, nil, errWrongPw
+		return nil, nil, ErrWrongPassword
 	}
 	zr, err := zlib.NewReader(bytes.NewReader(plain))
 	if err != nil {

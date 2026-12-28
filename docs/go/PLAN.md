@@ -632,3 +632,4 @@ thông báo lỗi khó hiểu, code chết, trùng lặp, hiệu năng kém…) 
 - 2026-12-27: FIX-42 … FIX-50 (đợt 2 của đợt rà soát bảo mật), sửa cùng lúc bản Python (`main`) và Go. Test: `tests/docker/t_compose_safety.py` (Python) + go test từng gói. Chưa chạy trên Docker thật ngoài CI.
 - 2026-12-27: FIX-51 … FIX-58 (vòng hai của đợt 2), hai bản cùng lúc; FIX-56, FIX-57 chỉ có ở bản Go. Test như trên + `yamlx_test.go`, `compose_run_test.go`. Bộ Docker thật trong CI chạy mã Python nên không chứng minh gì cho bản Go.
 - 2026-12-28: FIX-59 … FIX-63 (vòng ba của đợt 2). Go test: `pending_test.go`, `provenance_test.go`, `update_fix_test.go`, `compose_files_test.go`, `backup_test.go`, `writefile_test.go`, `lint_test.go`.
+- 2026-12-28: thêm (cả hai bản) chẩn đoán để báo lỗi, kiểm tra file `.ampbak`, giới hạn mật khẩu file, nhắc xuất 30 ngày (chỉ khi `secrets_sealed`). Test `t_config_check.py` chạy cả Python lẫn Go. Sửa lỗi JS `version is not defined` ở trang Giới thiệu.

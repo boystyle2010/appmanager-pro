@@ -34,7 +34,7 @@
 
             <p class="px-1 text-[11px] font-semibold tracking-[0.14em] text-subtle uppercase" x-text="t('aboutSoftware')"></p>
             <div class="ios-group text-[13px]">
-              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutVersion')"></span><span class="font-medium text-right truncate" x-text="about.version || version || '—'"></span></div>
+              <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutVersion')"></span><span class="font-medium text-right truncate" x-text="about.version || '—'"></span></div>
               <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutBuild')"></span><span class="font-mono-code text-right truncate" x-text="about.build || '—'"></span></div>
               <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutBuilt')"></span><span class="font-mono-code text-right truncate" x-text="about.built || '—'"></span></div>
               <div class="ios-row !cursor-default"><span class="text-muted shrink-0" x-text="t('aboutImage')"></span><span class="font-mono-code text-[11px] text-right break-all" x-text="about.image || selfApp?.image || '—'"></span></div>
@@ -104,6 +104,14 @@
                 </span>
                 <svg class="w-3.5 h-3.5 text-subtle shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
               </a>
+            </div>
+
+            <div x-show="isAdmin()" class="glass-inset rounded-2xl p-4 space-y-2.5" data-diagnostics>
+              <p class="font-semibold text-[13px]" x-text="t('diagTitle')"></p>
+              <p class="text-[10.5px] text-subtle leading-snug" x-text="t('diagDesc')"></p>
+              <pre x-show="diag.text" class="font-mono-code text-[10.5px] leading-relaxed whitespace-pre-wrap break-words rounded-xl px-3 py-2.5 bg-[var(--glass-surface)] select-text" x-text="diag.text"></pre>
+              <button @click="diag.text ? copyText(diag.text) : loadDiagnostics()" :disabled="diag.busy" class="glass-btn w-full py-2.5 rounded-xl text-xs font-semibold disabled:opacity-50"
+                      x-text="diag.busy ? '…' : t(diag.text ? 'diagCopy' : 'diagShow')"></button>
             </div>
 
             <div class="glass-inset rounded-2xl p-4 text-[11.5px] leading-relaxed text-muted space-y-1.5">

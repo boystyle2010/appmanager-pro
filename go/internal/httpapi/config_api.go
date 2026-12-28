@@ -2,13 +2,17 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/auth"
 	"github.com/boystyle2010/appmanager-pro/go/internal/cfgbak"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/notify"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 )
 
@@ -25,6 +29,7 @@ func (s *Server) configRoutes() {
 	m.HandleFunc("POST /api/config/inspect", s.apiConfigInspect)
 	m.HandleFunc("POST /api/config/restore", s.apiConfigRestore)
 	m.HandleFunc("GET /api/config/safety/{name}", s.apiConfigSafety)
+	m.HandleFunc("GET /api/config/diagnostics", s.apiConfigDiagnostics)
 }
 
 // cfgFail: ConfigError → 400 {"detail"}; lỗi khác → 500.
@@ -56,8 +61,9 @@ func (s *Server) apiConfigSections(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, err)
 		return
 	}
+	last, _ := strconv.ParseInt(s.db.GetSetting("config_last_export", ""), 10, 64)
 	writeJSON(w, 200, jsonx.Ordered{{Key: "sections", Val: anySlice(cfgbak.Sections)}, {Key: "current", Val: cfgbak.Summary(cur)},
-		{Key: "safety", Val: s.cfgbak.SafetyFiles()}})
+		{Key: "safety", Val: s.cfgbak.SafetyFiles()}, {Key: "sealed", Val: s.db.SecretsSealed()}, {Key: "last_export", Val: last}})
 }
 
 // POST /api/config/export {password, sections?}
@@ -84,8 +90,28 @@ func (s *Server) apiConfigExport(w http.ResponseWriter, r *http.Request) {
 	for i, kv := range data {
 		keys[i] = kv.Key
 	}
+	if len(keys) == len(cfgbak.Sections) { // chỉ bản đủ mọi phần mới tắt lời nhắc 30 ngày
+		_ = s.db.SetSetting("config_last_export", strconv.FormatInt(time.Now().Unix(), 10))
+	}
 	s.audit(r, user.Str("username"), "config_export", "", strings.Join(keys, ", "), true)
 	writeJSON(w, 200, jsonx.Ordered{{Key: "filename", Val: s.cfgbak.Filename()}, {Key: "data", Val: text}, {Key: "sections", Val: anySlice(keys)}})
+}
+
+// openConfigFile mở file .ampbak. Sai mật khẩu bị giới hạn như đăng nhập, đếm riêng (không khoá luôn trang đăng nhập).
+func (s *Server) openConfigFile(r *http.Request, b body) (jsonx.Ordered, jsonx.Ordered, error) {
+	key := "config:" + s.proxies.ClientIP(r)
+	rem, unlock := s.auth.LockIP(key)
+	defer unlock()
+	if rem > 0 {
+		return nil, nil, auth.Errf(429, fmt.Sprintf("Too many failed attempts. Try again in %d minute(s).", (rem+59)/60))
+	}
+	header, data, err := cfgbak.Decrypt(b.str("data"), b.str("password"))
+	if errors.Is(err, cfgbak.ErrWrongPassword) {
+		s.auth.RecordFailedAttempt(key)
+	} else if err == nil {
+		s.auth.ClearFailedAttempts(key)
+	}
+	return header, data, err
 }
 
 // POST /api/config/inspect {data, password}: giải mã + tóm tắt, không đổi gì.
@@ -97,7 +123,7 @@ func (s *Server) apiConfigInspect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	header, data, err := cfgbak.Decrypt(b.str("data"), b.str("password"))
+	header, data, err := s.openConfigFile(r, b)
 	if err != nil {
 		cfgFail(w, err)
 		return
@@ -107,7 +133,8 @@ func (s *Server) apiConfigInspect(w http.ResponseWriter, r *http.Request) {
 		v, _ := header.Get(k)
 		h = append(h, jsonx.KV{Key: k, Val: v})
 	}
-	writeJSON(w, 200, jsonx.Ordered{{Key: "header", Val: h}, {Key: "summary", Val: cfgbak.Summary(data)}})
+	writeJSON(w, 200, jsonx.Ordered{{Key: "header", Val: h}, {Key: "summary", Val: cfgbak.Summary(data)},
+		{Key: "secrets", Val: cfgbak.SecretCount(data, notify.SecretFields)}})
 }
 
 // POST /api/config/restore {data, password, sections}
@@ -121,7 +148,7 @@ func (s *Server) apiConfigRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uname := user.Str("username")
-	_, data, err := cfgbak.Decrypt(b.str("data"), b.str("password"))
+	_, data, err := s.openConfigFile(r, b)
 	var res jsonx.Ordered
 	if err == nil {
 		res, err = s.cfgbak.Restore(data, strList(b["sections"]), b.str("password"), s.cfg.Version)
