@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -188,10 +189,17 @@ type Converter struct {
 	Stop    func(name string) error
 	Rename  func(from, to string) error
 	Start   func(name string) error
-	Remove  func(name string) error
-	Run     func(cmd []string, cwd string, log func(string)) int
-	Wait    func(name string, log func(string)) (bool, string)
-	Diag    func(name string) string
+	// Hold ghi dấu (FIX-43) trước khi đổi tên container cũ thành leftover; Release xoá dấu. nil = bỏ qua.
+	Hold    func(name, leftover, id string, wasRunning bool) error
+	Release func(name string)
+	// Work giữ app trong lúc đổi container; Stale dọn container giữ tạm của lần trước; Finish xoá container cũ, hoặc giữ
+	// lại tới khi healthcheck của bản mới báo (FIX-52, FIX-53). nil = bỏ qua.
+	Work   func(name string) (release func(), ok bool)
+	Stale  func(name string) (note string, err error)
+	Finish func(name, leftover, id string, wasRunning bool) string
+	Run    func(cmd []string, cwd string, log func(string)) int
+	Wait   func(name string, log func(string)) (bool, string)
+	Diag   func(name string) string
 }
 
 // Convert = convert_stream().
@@ -208,6 +216,15 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 		msg := fmt.Sprintf("%s already exists; choose another folder", target)
 		log("[ERROR] " + msg + "\n")
 		return map[string]any{"ok": false, "error": msg}
+	}
+	if c.Work != nil {
+		release, ok := c.Work(name)
+		if !ok {
+			msg := "This app is being changed or recovered right now, try again in a moment; nothing was changed"
+			log("[ERROR] " + msg + "\n")
+			return map[string]any{"ok": false, "error": msg}
+		}
+		defer release()
 	}
 	attrs, err := c.Inspect(name)
 	if err != nil {
@@ -231,7 +248,7 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 		log("[ERROR] " + err.Error() + "\n")
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
-	if err := os.WriteFile(target, []byte(yamlText), 0o644); err != nil {
+	if err := pyx.WriteText(target, yamlText); err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
 	log(fmt.Sprintf("==> Wrote %s\n", target))
@@ -245,6 +262,28 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 		ts = c.Now().Unix()
 	}
 	backup := fmt.Sprintf("%s-pre-compose-%d", name, ts)
+	if c.Hold != nil {
+		if c.Stale != nil { // còn container giữ tạm của lần trước
+			if note, err := c.Stale(name); err != nil {
+				log("[ERROR] " + err.Error() + "\n")
+				_ = os.Rename(target, failed)
+				return map[string]any{"ok": false, "error": err.Error()}
+			} else if note != "" {
+				log(note)
+			}
+		}
+		if err := c.Hold(name, backup, strAny(attrs["Id"]), wasRunning); err != nil {
+			msg := "Cannot record the change in the data folder: " + err.Error()
+			log("[ERROR] " + msg + "\n")
+			_ = os.Rename(target, failed)
+			return map[string]any{"ok": false, "error": msg}
+		}
+	}
+	release := func() {
+		if c.Release != nil {
+			c.Release(name)
+		}
+	}
 	log(fmt.Sprintf("==> Stopping the old container and keeping it as %s\n", backup))
 	if err := c.stop(name); err != nil {
 		log("[ERROR] " + err.Error() + "\n")
@@ -252,6 +291,7 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 		if wasRunning {
 			_ = c.start(name)
 		}
+		release()
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
 	if err := c.rename(name, backup); err != nil {
@@ -260,6 +300,7 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 		if wasRunning {
 			_ = c.start(name)
 		}
+		release()
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
 	rc := c.run([]string{"docker", "compose", "-f", target, "up", "-d"}, folder, log)
@@ -272,10 +313,8 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 	}
 	log("==> " + reason + "\n")
 	if healthy {
-		if err := c.remove(backup); err != nil {
-			log(fmt.Sprintf("[WARN] Could not remove %s: %s\n", backup, err.Error()))
-		} else {
-			log(fmt.Sprintf("==> Removed the old container %s (volumes and data kept)\n", backup))
+		if c.Finish != nil {
+			log(c.Finish(name, backup, strAny(attrs["Id"]), wasRunning))
 		}
 		log(fmt.Sprintf("\n✅ %s is now managed by %s\n", name, target))
 		return map[string]any{"ok": true, "compose_path": target}
@@ -288,6 +327,7 @@ func (c *Converter) Convert(name, folder, yamlText string, log func(string)) map
 	if err := c.rename(backup, name); err != nil {
 		log(fmt.Sprintf("[ERROR] Could not restore the original container: %s\n", err.Error()))
 	} else {
+		release()
 		if wasRunning {
 			_ = c.start(name)
 		}
@@ -322,12 +362,6 @@ func (c *Converter) start(name string) error {
 		return nil
 	}
 	return c.Start(name)
-}
-func (c *Converter) remove(name string) error {
-	if c.Remove == nil {
-		return nil
-	}
-	return c.Remove(name)
 }
 
 func folderOK(folder string) (bool, string) {

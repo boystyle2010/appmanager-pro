@@ -13,8 +13,12 @@ import (
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 )
 
-// HealthMaxWait = HEALTH_MAX_WAIT.
-const HealthMaxWait = 120
+// HealthMaxWait = HEALTH_MAX_WAIT: app có start_period dài thì chờ đúng theo healthcheck của nó (FIX-53).
+// SaveMaxWait: lưu / sửa cấu hình — trình duyệt đang chờ câu trả lời; compose còn được theo dõi tiếp ở nền.
+const (
+	HealthMaxWait = 600
+	SaveMaxWait   = 120
+)
 
 // Probe = kết quả _probe_container_sync().
 type Probe struct {
@@ -69,7 +73,7 @@ func num(v any) float64 {
 	}
 }
 
-// HealthLimit = thời gian tối đa (giây) để healthcheck kịp báo: start_period + (retries+1)×interval + 5, kẹp 10…120.
+// HealthLimit = thời gian tối đa (giây) để healthcheck kịp báo: start_period + (retries+1)×interval + 5, kẹp 10…600.
 // FIX-22: bản Python dùng `Retries or 3` nên Retries = 0 bị coi là thiếu và chờ như 3 lần. 0 là giá trị hợp lệ
 // (hỏng ngay lần đầu). Thiếu khoá vẫn là mặc định Docker = 3. Interval 0 / thiếu = 30 s (mặc định Docker).
 func HealthLimit(hc map[string]any) int {
@@ -162,6 +166,11 @@ func progressOf(ctx context.Context) HealthProgress {
 
 // WaitHealthy = _wait_healthy(). Sleep / Probe của Service được test thay.
 func (u *Service) WaitHealthy(ctx context.Context, name string, log func(string), window int, baseline *Probe) (bool, string) {
+	return u.WaitHealthyMax(ctx, name, log, window, baseline, HealthMaxWait)
+}
+
+// WaitHealthyMax: chờ healthcheck tối đa maxWait giây.
+func (u *Service) WaitHealthyMax(ctx context.Context, name string, log func(string), window int, baseline *Probe, maxWait int) (bool, string) {
 	prog := progressOf(ctx)
 	waited := 0
 	last := ""
@@ -188,8 +197,8 @@ func (u *Service) WaitHealthy(ctx context.Context, name string, log func(string)
 		if waiting {
 			// đúng _wait_healthy: limit = max(window, hc_limit), không giữ limit đã nới nếu lần đo sau nhỏ hơn
 			limit = window
-			if info.HCLimit > limit {
-				limit = info.HCLimit
+			if hc := min(info.HCLimit, maxWait); hc > limit {
+				limit = hc
 			}
 		}
 		if prog != nil {
@@ -273,7 +282,7 @@ func (u *Service) containerLogs(ctx context.Context, name string, o docker.Obj, 
 		return "", err
 	}
 	defer s.Close()
-	b, err := s.All()
+	b, _, err := s.All(1 << 20)
 	if err != nil && len(b) == 0 {
 		return "", err
 	}

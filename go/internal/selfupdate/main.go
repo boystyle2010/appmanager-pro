@@ -69,6 +69,13 @@ func wireDocker(w *World) {
 		}
 		return docker.S(o, "Image")
 	}
+	w.IDOf = func(name string) string {
+		o, err := cli.InspectContainer(ctx, name)
+		if err != nil {
+			return ""
+		}
+		return docker.S(o, "Id")
+	}
 	w.HasImage = func(ref string) bool { return cli.ImageID(ctx, ref) != "" }
 	w.RemoveImage = func(id string) error { return cli.RemoveImage(ctx, id) }
 	w.Create = func(name string, body map[string]any, extra map[string]map[string]any) (string, error) {

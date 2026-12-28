@@ -5,13 +5,14 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"go.yaml.in/yaml/v4"
 )
 
 // BodyFromYAML = body_from_yaml(): cấu hình tạo container từ YAML (đúng 1 service).
 func BodyFromYAML(attrs, oldImageCfg map[string]any, yamlText, name string) (Built, error) {
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(yamlText), &doc); err != nil {
+	if err := yamlx.UnmarshalMap([]byte(yamlText), &doc); err != nil {
 		return Built{}, err
 	}
 	svcs, _ := doc["services"].(map[string]any)
@@ -455,7 +456,7 @@ func parseBytes(v any) (int, error) {
 
 func netNames(yamlText string) ([]string, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(yamlText), &doc); err != nil {
+	if err := yamlx.Unmarshal([]byte(yamlText), &doc); err != nil {
 		return nil, err
 	}
 	svc := firstService(&doc)

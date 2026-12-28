@@ -3,6 +3,7 @@
 package apps
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,6 +29,8 @@ type Service struct {
 	Now           func() time.Time
 	// ComposeProjects = COMPOSE_PROJECTS: file compose (đường dẫn host) → tên project (stack Portainer).
 	ComposeProjects map[string]string
+	composeSets     map[string]composeSet // tên container → app chạy từ NHIỀU file compose (cập nhật mỗi lần liệt kê app)
+	composes        composeCache
 	projMu          sync.Mutex
 }
 
@@ -300,18 +303,90 @@ func ManageKind(labels map[string]string) string {
 	return "run"
 }
 
-// ComposeCmd = compose_cmd(path): lệnh docker compose cho một file; stack Portainer cần đúng tên project (-p) và file
-// biến stack.env.
-func (s *Service) ComposeCmd(path string) []string {
+// composeSet = các file của một app chạy bằng `docker compose -f a.yml -f b.yml`.
+type composeSet struct {
+	files           []string
+	project, folder string
+	portainer       bool
+	problem         string // vì sao không dùng được đủ các file ("" = dùng được): app không được chạy lại bằng một file
+}
+
+// ComposeFilesError: app chạy từ nhiều file compose mà không dùng được đủ các file.
+type ComposeFilesError struct {
+	Container, Problem string
+	Files              []string
+}
+
+func (e *ComposeFilesError) Error() string {
+	who := e.Container
+	if who == "" {
+		who = "This app"
+	}
+	return fmt.Sprintf("%s runs from several compose files and they cannot all be used (%s): %s", who, e.Problem, strings.Join(e.Files, ", "))
+}
+
+// ComposeFiles: mọi file compose của container khi nó chạy từ nhiều file và dùng được hết; nil = chỉ một file / không dùng được.
+func (s *Service) ComposeFiles(container string) []string {
+	s.projMu.Lock()
+	defer s.projMu.Unlock()
+	set := s.composeSets[container]
+	if set.problem != "" {
+		return nil
+	}
+	return append([]string(nil), set.files...)
+}
+
+// CheckComposeFiles kiểm lại ngay trước khi chạy một lệnh đã dựng từ trước: mọi file -f còn đó không (nhiều file). Lệnh của
+// cả một lần cập nhật được dựng MỘT lần lúc bắt đầu: danh sách app được đọc lại liên tục, dựng lại giữa chừng có thể ra
+// lệnh khác (FIX-60).
+func CheckComposeFiles(cmd []string, container string) error {
+	var files []string
+	for i := 0; i+1 < len(cmd); i++ {
+		if cmd[i] == "-f" {
+			files = append(files, cmd[i+1])
+		}
+	}
+	if len(files) < 2 {
+		return nil
+	}
+	for _, f := range files {
+		if !isFile(f) {
+			return &ComposeFilesError{Container: container, Problem: f + " cannot be read", Files: files}
+		}
+	}
+	return nil
+}
+
+// ComposeCmd = compose_cmd(path, container): lệnh docker compose cho một app. App chạy từ nhiều file: phải đưa đủ các
+// file, đúng thứ tự — thiếu một file là mất cấu hình trong file đó, nên không dùng được đủ thì trả lỗi chứ không chạy bằng
+// một file (FIX-60). Stack Portainer cần đúng tên project (-p) và file biến stack.env.
+func (s *Service) ComposeCmd(path, container string) ([]string, error) {
 	cmd := []string{"docker", "compose"}
 	s.projMu.Lock()
+	set := s.composeSets[container]
 	project := s.ComposeProjects[path]
 	s.projMu.Unlock()
+	if len(set.files) > 0 {
+		if set.problem == "" && !contains(set.files, path) {
+			set.problem = path + " is not one of them"
+		}
+		if set.problem != "" {
+			return nil, &ComposeFilesError{Container: container, Problem: set.problem, Files: set.files}
+		}
+		cmd = append(cmd, "-p", set.project, "--project-directory", set.folder)
+		if env := filepath.Join(filepath.Dir(set.files[0]), "stack.env"); set.portainer && isFile(env) {
+			cmd = append(cmd, "--env-file", env)
+		}
+		for _, f := range set.files {
+			cmd = append(cmd, "-f", f)
+		}
+		return cmd, CheckComposeFiles(cmd, container)
+	}
 	if project != "" {
 		cmd = append(cmd, "-p", project)
 		if env := filepath.Join(filepath.Dir(path), "stack.env"); isFile(env) {
 			cmd = append(cmd, "--env-file", env)
 		}
 	}
-	return append(cmd, "-f", path)
+	return append(cmd, "-f", path), nil
 }

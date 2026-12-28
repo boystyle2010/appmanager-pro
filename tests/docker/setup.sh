@@ -12,5 +12,5 @@ docker run -d --name bb-fail --restart unless-stopped $M/busybox:1.35 sh -c 'bus
 docker run -d --name bb-stopped $M/busybox:1.35 sleep 3600 >/dev/null && docker stop -t 1 bb-stopped >/dev/null
 docker run -d --name bb-none --network none $M/busybox:1.35 sleep 3600 >/dev/null
 docker run -d --name ext-swarm -l com.docker.swarm.service.id=abc $M/busybox:1.35 sleep 3600 >/dev/null
-docker run -d --name redis $M/redis:7.2-alpine >/dev/null && docker create --name redis-amp-old $M/busybox:1.35 >/dev/null
+docker run -d --name redis $M/redis:7.2-alpine >/dev/null
 (cd $S/stack/demo && docker compose up -d >/dev/null 2>&1)

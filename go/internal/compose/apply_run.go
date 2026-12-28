@@ -27,11 +27,12 @@ func (a *Applier) ApplyRun(name, title, version, image, raw string, isSelf bool)
 		}
 		return jsonx.Ordered{{Key: "ok", Val: true}, {Key: "self_update", Val: true}}
 	}
-	a.mu.Lock()
-	if a.state != nil {
-		delete(a.state, name)
+	sh := a.shared()
+	sh.mu.Lock()
+	if sh.state != nil {
+		delete(sh.state, name)
 	}
-	a.mu.Unlock()
+	sh.mu.Unlock()
 	a.set(name, "phase", "apply", "waited", 0, "total", 0, "hc", false)
 	window := 25
 	if a.Window != nil {

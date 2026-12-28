@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -25,7 +26,8 @@ type LogStream struct {
 	body io.ReadCloser
 	rd   *bufio.Reader
 	tty  bool
-	rest []byte // TTY: byte cuối chưa đủ 1 ký tự UTF-8
+	rest []byte // byte cuối chưa đủ 1 ký tự UTF-8
+	left uint32 // phần còn lại của khung đang đọc dở
 }
 
 // Logs = GET /containers/{id}/logs. tty lấy từ Config.Tty của inspect (docker-py làm vậy để biết có tách khung hay không).
@@ -57,6 +59,9 @@ func b01(b bool) string {
 	return "0"
 }
 
+// maxPiece: khung lớn hơn được trả thành nhiều đoạn (độ dài khung do luồng dữ liệu khai, tới 4 GB — FIX-50).
+const maxPiece = 64 << 10
+
 // Next trả khung / đoạn tiếp theo; io.EOF khi hết.
 func (s *LogStream) Next() ([]byte, error) {
 	if s.tty {
@@ -81,42 +86,67 @@ func (s *LogStream) Next() ([]byte, error) {
 		return nil, err
 	}
 	for {
-		var hdr [8]byte
-		if _, err := io.ReadFull(s.rd, hdr[:]); err != nil {
-			if err == io.ErrUnexpectedEOF {
-				err = io.EOF
+		if s.left == 0 {
+			var hdr [8]byte
+			if _, err := io.ReadFull(s.rd, hdr[:]); err != nil {
+				if err == io.ErrUnexpectedEOF {
+					err = io.EOF
+				}
+				return nil, err
 			}
-			return nil, err
+			if s.left = binary.BigEndian.Uint32(hdr[4:]); s.left == 0 {
+				continue
+			}
 		}
-		n := binary.BigEndian.Uint32(hdr[4:])
-		if n == 0 {
-			continue
-		}
-		data := make([]byte, n)
-		m, err := io.ReadFull(s.rd, data)
-		if m == 0 {
+		k := len(s.rest)
+		data := make([]byte, k+int(min(s.left, maxPiece)))
+		copy(data, s.rest)
+		s.rest = nil
+		m, err := io.ReadFull(s.rd, data[k:])
+		s.left -= uint32(m)
+		if k+m == 0 {
 			if err == nil || err == io.ErrUnexpectedEOF {
 				err = io.EOF
 			}
 			return nil, err
 		}
-		return data[:m], nil
+		data = data[:k+m]
+		if s.left > 0 && err == nil { // còn tiếp: không cắt giữa ký tự UTF-8
+			cut := utf8Complete(data)
+			s.rest = append([]byte(nil), data[cut:]...)
+			data = data[:cut]
+		}
+		return data, nil
 	}
 }
 
-// All đọc hết (= container.logs(stream=False): nối các khung).
-func (s *LogStream) All() ([]byte, error) {
-	var out []byte
+// All đọc hết (= container.logs(stream=False): nối các khung), chỉ giữ tối đa limit byte MỚI NHẤT (FIX-50). dropped =
+// có phần cũ bị bỏ; khi đó kết quả bắt đầu ở đầu một dòng.
+func (s *LogStream) All(limit int) (out []byte, dropped bool, err error) {
 	for {
-		b, err := s.Next()
+		var b []byte
+		b, err = s.Next()
 		out = append(out, b...)
-		if err == io.EOF {
-			return out, nil
+		if len(out) > 2*limit { // dồn lại từng đợt, không phải mỗi khung một lần
+			out = append([]byte(nil), out[len(out)-limit:]...)
+			dropped = true
 		}
 		if err != nil {
-			return out, err
+			break
 		}
 	}
+	if err == io.EOF {
+		err = nil
+	}
+	if len(out) > limit {
+		out, dropped = out[len(out)-limit:], true
+	}
+	if dropped {
+		if i := bytes.IndexByte(out, '\n'); i >= 0 && i < len(out)-1 { // cả đoạn giữ lại là một dòng quá dài: giữ phần cuối
+			out = out[i+1:]
+		}
+	}
+	return out, dropped, err
 }
 
 // Close đóng kết nối tới Docker (luồng follow thoát ra).

@@ -25,6 +25,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.recoverInterrupted(ctx)
 	s.configureJobs()
 	s.notifyJobs()
+	s.sched.Add("run_recover", sched.Interval{D: time.Minute}, time.Time{}, s.recoverInterrupted)
 	s.sched.Start(ctx)
 	go s.startupCheckIfStale(ctx)
 }

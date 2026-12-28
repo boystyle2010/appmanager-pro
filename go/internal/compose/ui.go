@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -347,7 +348,7 @@ func setOrDel(svc *yaml.Node, key, val string) {
 
 func loadDoc(raw string) (*yaml.Node, *yaml.Node, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
+	if err := yamlx.Unmarshal([]byte(raw), &doc); err != nil {
 		return nil, nil, err
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {

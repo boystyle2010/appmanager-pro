@@ -74,36 +74,34 @@ func (t Cron) Next(prev, now time.Time) time.Time {
 const MisfireGrace = time.Second
 
 type job struct {
-	id      string
-	trig    Trigger
-	fn      func(ctx context.Context)
-	next    time.Time
-	running bool
+	id   string
+	trig Trigger
+	fn   func(ctx context.Context)
+	next time.Time
 }
 
 // Scheduler chạy các việc trong goroutine riêng.
 type Scheduler struct {
 	mu   sync.Mutex
 	jobs map[string]*job
-	wake chan struct{}
-	Now  func() time.Time
-	ctx  context.Context
-	stop context.CancelFunc
-	wg   sync.WaitGroup
+	// running theo id, tách khỏi job: Lưu cài đặt gỡ rồi thêm lại việc trong lúc nó đang chạy (FIX-48)
+	running map[string]bool
+	wake    chan struct{}
+	Now     func() time.Time
+	ctx     context.Context
+	stop    context.CancelFunc
+	wg      sync.WaitGroup
 }
 
 // New tạo bộ lập lịch (chưa chạy).
 func New() *Scheduler {
-	return &Scheduler{jobs: map[string]*job{}, wake: make(chan struct{}, 1), Now: time.Now}
+	return &Scheduler{jobs: map[string]*job{}, running: map[string]bool{}, wake: make(chan struct{}, 1), Now: time.Now}
 }
 
 // Add = add_job(replace_existing=True): thay việc cùng id (lịch tính lại từ bây giờ). first ≠ zero = next_run_time.
 func (s *Scheduler) Add(id string, trig Trigger, first time.Time, fn func(ctx context.Context)) {
 	s.mu.Lock()
 	j := &job{id: id, trig: trig, fn: fn}
-	if old := s.jobs[id]; old != nil {
-		j.running = old.running
-	}
 	if first.IsZero() {
 		j.next = trig.Next(time.Time{}, s.Now())
 	} else {
@@ -210,10 +208,10 @@ func (s *Scheduler) fire(j *job, now time.Time) {
 	switch {
 	case now.Sub(due) > MisfireGrace:
 		slog.Warn("scheduled job missed its time, skipped", "job", j.id, "late", now.Sub(due).Round(time.Second))
-	case j.running:
+	case s.running[j.id]:
 		slog.Warn("scheduled job still running, skipped", "job", j.id)
 	default:
-		j.running = true
+		s.running[j.id] = true
 		fn := j.fn
 		s.wg.Add(1)
 		go func() {
@@ -223,10 +221,7 @@ func (s *Scheduler) fire(j *job, now time.Time) {
 					slog.Error("scheduled job crashed", "job", j.id, "err", r)
 				}
 				s.mu.Lock()
-				if cur := s.jobs[j.id]; cur != nil {
-					cur.running = false
-				}
-				j.running = false
+				delete(s.running, j.id)
 				s.mu.Unlock()
 			}()
 			fn(s.ctx)

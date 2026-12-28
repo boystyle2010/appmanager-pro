@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import io
 import os
 import threading
 import json
@@ -17,8 +18,18 @@ from app.core.database import (
     get_last_update_history_id,
     get_setting,
 )
+from app.core import yaml_safe
+from app.core.safe_write import write_over, write_text
 from app.core.compose_snapshot import rollback_compose_text, save_good
-from app.core.docker_client import GENERIC_VERSIONS, compose_cmd, get_app_by_name, get_docker_client, list_all_apps
+from app.core.docker_client import (
+    GENERIC_VERSIONS,
+    ComposeFilesError,
+    check_compose_files,
+    compose_cmd,
+    get_app_by_name,
+    get_docker_client,
+    list_all_apps,
+)
 from app.core.registry_checker import check_one_app_by_name
 
 LogCallback = Callable[[str], Awaitable[None]]
@@ -111,7 +122,7 @@ def _probe_container_sync(name: str) -> dict[str, Any]:
     }
 
 
-HEALTH_MAX_WAIT = 120
+HEALTH_MAX_WAIT = 600  # app có start_period dài: chờ đúng theo healthcheck của nó, không coi "đang chạy" là đạt
 
 
 def _healthcheck_limit(hc: dict[str, Any]) -> int:
@@ -144,13 +155,13 @@ def _judge(info: dict[str, Any], base_count: int) -> Optional[tuple[bool, str]]:
 
 
 async def _wait_healthy(
-    name: str, send_log: LogCallback, window: int, baseline: Optional[dict] = None
+    name: str, send_log: LogCallback, window: int, baseline: Optional[dict] = None, max_wait: int = HEALTH_MAX_WAIT
 ) -> tuple[bool, str]:
     """
     Theo dõi container mới trong `window` giây. Coi là hỏng nếu: thoát với mã lỗi, đang restart liên tục,
     RestartCount tăng, hoặc healthcheck báo unhealthy. Có healthcheck 'healthy' thì kết luận ngay.
     Container có healthcheck mà hết `window` vẫn 'starting' -> đợi tiếp tới khi healthcheck kịp kết luận
-    (start_period + vài lần kiểm tra, tối đa 120 s) thay vì coi "đang chạy" là đạt.
+    (start_period + vài lần kiểm tra, tối đa max_wait giây) thay vì coi "đang chạy" là đạt.
     """
     progress = HEALTH_PROGRESS.get()
     waited = 0
@@ -171,7 +182,7 @@ async def _wait_healthy(
             return True, "Healthcheck is healthy"
         waiting_hc = info["health"] == "starting" and info["hc_limit"] > 0
         if waiting_hc:
-            limit = max(window, info["hc_limit"])
+            limit = max(window, min(max_wait, info["hc_limit"]))
         if progress:
             try:
                 progress(waited, limit, waiting_hc)
@@ -183,7 +194,7 @@ async def _wait_healthy(
         await asyncio.sleep(step)
         waited += step
     if last == "running" and info["health"] == "starting":
-        # start_period rất dài (> 120 s): không chờ được tới lúc healthcheck kết luận -> đang chạy là đạt
+        # hết max_wait mà healthcheck chưa kết luận -> đang chạy là đạt (docker run: container cũ còn được giữ, xem finish_old)
         return True, f"Running after {waited}s (healthcheck has not reported yet)"
     return (last == "running"), (f"Status after {waited}s: {last}")
 
@@ -240,6 +251,7 @@ async def _rollback_to_previous(
     send_log: LogCallback,
     window: int,
     data_backup: str = "",
+    base: Optional[list[str]] = None,
 ) -> tuple[bool, str]:
     """
     Quay về bản trước cập nhật, đụng tới dữ liệu ÍT NHẤT có thể:
@@ -252,7 +264,7 @@ async def _rollback_to_previous(
     compose_changed = False
     try:
         if Path(compose_path).read_text(encoding="utf-8") != rollback_compose:
-            await asyncio.to_thread(_write_text, compose_path, rollback_compose)
+            await asyncio.to_thread(write_text, compose_path, rollback_compose)
             compose_changed = True
             await send_log("==> docker-compose.yml restored to the previous working version.\n")
     except Exception as exc:
@@ -271,11 +283,17 @@ async def _rollback_to_previous(
     elif not compose_changed and not data_backup:
         return False, "Previous image is unknown"
 
-    cmd = [*compose_cmd(compose_path), "up", "-d", "--force-recreate", "--no-deps"]
+    # base: lệnh đã dựng lúc bắt đầu cập nhật. Dựng lại ở đây có thể ra một file nếu danh sách app vừa được đọc lại
+    base = base or compose_cmd(compose_path, container_name)
+    cmd = [*base, "up", "-d", "--force-recreate", "--no-deps"]
     if service:
         cmd.append(service)
 
     async def recreate_and_check() -> tuple[bool, str]:
+        try:
+            check_compose_files(base, container_name)
+        except ComposeFilesError as exc:
+            return False, f"Rollback was not started: {exc}"
         await send_log(f"$ {' '.join(cmd)}\n")
         rc = await _run_cmd_stream(cmd, compose_dir, send_log)
         if rc != 0:
@@ -310,6 +328,37 @@ async def _rollback_to_previous(
     return ok, reason
 
 
+_RECOVERED = False  # đã phục hồi xong một lượt kể từ khi AppManager khởi động
+
+
+def recover_and_record() -> None:
+    """
+    Phục hồi container bị cắt ngang lúc cập nhật / sửa + ghi Lịch sử. Gọi khi khởi động và mỗi phút (xem lại những app mà
+    lần trước healthcheck của container mới chưa kết luận).
+    """
+    global _RECOVERED
+    from app.core import run_pending
+    from app.core.run_manager import recover_interrupted_sync
+
+    startup = not _RECOVERED
+    if not startup and not any(not (run_pending.load(n) or {"kept": True}).get("kept") for n in run_pending.names()):
+        return
+    busy = {n for n, lock in _UPDATE_LOCKS.items() if lock.locked()}
+    if SELF_JOB_FILE.exists():  # container phụ đang cập nhật AppManager: nó tự lo container cũ / rollback
+        try:
+            busy.add(_own_container(get_docker_client()).name)
+        except Exception:
+            busy.add("appmanager-pro")
+    lines = recover_interrupted_sync(busy, startup)
+    _RECOVERED = True
+    for line in lines:
+        logger.warning("Recovery: %s", line)
+        if not startup and "could not recover" in line:
+            continue  # thử lại mỗi phút: không ghi Lịch sử mỗi lần
+        name = line.split(":", 1)[0]
+        add_update_history(name, name, "", "", "recovery", "rolled_back" if "restored" in line else "success", line[:300])
+
+
 SELF_HELPER_NAME = "appmanager-pro-self-updater"
 SELF_JOB_FILE = DATA_DIR / "self-update-job.json"
 SELF_RESULT_FILE = DATA_DIR / "self-update-result.json"
@@ -341,7 +390,6 @@ def _trigger_self_update_helper(
     mode: "update" (pull + tạo lại) hoặc "recreate" (sau khi sửa compose).
     compose_original: nội dung compose trước khi đổi (để trả lại khi rollback); None = compose không đổi.
     """
-    compose_dir = str(Path(compose_path).parent) if compose_path else ""
     client = get_docker_client()
     try:
         client.containers.get(SELF_HELPER_NAME).remove(force=True)
@@ -350,6 +398,19 @@ def _trigger_self_update_helper(
     collect_self_update_result()  # kết quả cũ chưa đọc (nếu có) -> ghi lại trước khi ghi đè
 
     own = _own_container(client)
+    folders: set[str] = set()  # thư mục (đường dẫn host) container phụ cần: của mọi file compose + thư mục project
+    base_cmd: list[str] = []
+    if compose_path:
+        try:
+            get_app_by_name(own.name)  # cập nhật COMPOSE_SETS
+        except Exception:
+            logger.exception("Cannot list the compose files of AppManager")
+        base_cmd = compose_cmd(compose_path, own.name)
+        files = ((own.attrs.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.project.config_files") or ""
+        if "," in files and not Path(files).is_file() and base_cmd.count("-f") < 2:
+            raise RuntimeError(f"AppManager runs from several compose files and not all of them can be read: {files}")
+        folders = {str(Path(compose_path).parent)} | {str(Path(v).parent) for k, v in zip(base_cmd, base_cmd[1:]) if k == "-f"}
+        folders |= {v for k, v in zip(base_cmd, base_cmd[1:]) if k == "--project-directory"}
     labels = (own.attrs.get("Config") or {}).get("Labels") or {}
     data_volume: dict[str, dict[str, str]] = {}
     for m in own.attrs.get("Mounts") or []:
@@ -368,8 +429,10 @@ def _trigger_self_update_helper(
         "container": own.name,
         "service": labels.get("com.docker.compose.service") or "",
         "compose_path": compose_path,
+        "compose_cmd": base_cmd,
         "compose_original": compose_original,
         "old_image_id": own.image.id,
+        "old_container_id": own.id,
         "image_ref": (own.attrs.get("Config") or {}).get("Image") or "",
         "mode": mode,
         "history_mode": history_mode,
@@ -411,7 +474,7 @@ def _trigger_self_update_helper(
             detach=True,
             volumes={
                 "/var/run/docker.sock": {"bind": "/var/run/docker.sock", "mode": "rw"},
-                **({compose_dir: {"bind": compose_dir, "mode": "rw"}} if compose_dir else {}),
+                **{d: {"bind": d, "mode": "rw"} for d in sorted(folders)},
                 **data_volume,
             },
             name=SELF_HELPER_NAME,
@@ -531,7 +594,7 @@ def _bump_compose_image_tag(
 
     ryaml = YAML()
     ryaml.preserve_quotes = True
-    data = ryaml.load(original_text) or {}
+    data = yaml_safe.load(ryaml, original_text) or {}
     services = data.get("services") or {}
 
     target_svc = None
@@ -562,10 +625,14 @@ def _bump_compose_image_tag(
     if new_img == cur_img:
         return False, cur_img, "", ""
 
-    backup_path.write_text(original_text, encoding="utf-8")
     target_svc["image"] = new_img
-    with path.open("w", encoding="utf-8") as f:
-        ryaml.dump(data, f)
+    buf = io.StringIO()
+    ryaml.dump(data, buf)
+    try:
+        write_over(backup_path, original_text)
+        write_text(path, buf.getvalue())
+    except OSError as exc:
+        return False, "", "", str(exc)
 
     return True, new_img, str(backup_path), ""
 
@@ -579,10 +646,6 @@ def get_update_all_excluded() -> list[str]:
         return []
 
 
-def _write_text(path: str, text: str) -> None:
-    Path(path).write_text(text, encoding="utf-8")
-
-
 def _container_attrs_sync(name: str) -> dict[str, Any]:
     try:
         return get_docker_client().containers.get(name).attrs or {}
@@ -592,9 +655,7 @@ def _container_attrs_sync(name: str) -> dict[str, Any]:
 
 def _restore_compose_backup(compose_path: str, backup_path: str) -> None:
     if backup_path and Path(backup_path).exists():
-        Path(compose_path).write_text(
-            Path(backup_path).read_text(encoding="utf-8"), encoding="utf-8"
-        )
+        write_text(compose_path, Path(backup_path).read_text(encoding="utf-8"))
 
 
 logger = logging.getLogger("appmanager.updater")
@@ -689,6 +750,12 @@ async def _update_app_stream_impl(
         await send_log(f"[ERROR] {msg}\n")
         return {"ok": False, "error": msg}
 
+    try:
+        base_cmd = compose_cmd(compose_path, container_name)  # dùng cho cả pull, up lẫn rollback của lần này
+    except ComposeFilesError as exc:
+        await send_log(f"[ERROR] {exc}\n")
+        return {"ok": False, "error": str(exc)}
+
     title = app_info["title"]
     from_ver = app_info.get("version") or ""
     target_tag = app_info.get("target_tag") or ""
@@ -737,8 +804,9 @@ async def _update_app_stream_impl(
                 from app.core.compose_manager import _create_backup as _compose_backup
 
                 await asyncio.to_thread(_compose_backup, container_name, pre_compose)
-            except Exception:
+            except Exception as exc:
                 logger.exception("Cannot add compose backup for %s", container_name)
+                await send_log(f"[WARN] Cannot add this docker-compose.yml to the backup list: {exc}\n")
             await send_log(f"==> Backup created: {backup_path}\n")
             await send_log(f"==> Updated compose image: {app_info['image']} -> {new_img}\n\n")
 
@@ -760,7 +828,10 @@ async def _update_app_stream_impl(
             await send_log("__SELF_UPDATE_RELOAD__\n")
             return {"ok": True, "self_update": True, "to_version": target_ver}
         except Exception as exc:
-            await asyncio.to_thread(_write_text, compose_path, pre_compose)
+            try:
+                await asyncio.to_thread(write_text, compose_path, pre_compose)
+            except OSError as werr:
+                await send_log(f"[ERROR] Cannot restore docker-compose.yml: {werr}\n")
             await send_log(f"[ERROR] Self-update failed: {exc}\n")
             add_update_history(
                 container_name, title, from_ver, target_ver, mode, "failed", str(exc)
@@ -813,23 +884,33 @@ async def _update_app_stream_impl(
         baseline = None
 
     # Bước 1: docker compose pull
-    pull_cmd = [*compose_cmd(compose_path), "pull"]
+    async def stopped_early(line: str, detail: str, error: str) -> dict:
+        """Dừng trước khi đụng tới container: trả lại tag trong compose rồi ghi Lịch sử."""
+        if bumped:
+            try:
+                await asyncio.to_thread(write_text, compose_path, pre_compose)
+                await send_log("==> docker-compose.yml restored (nothing else was changed).\n")
+            except OSError as werr:
+                await send_log(f"[ERROR] Cannot restore docker-compose.yml: {werr}\n")
+        await send_log(line)
+        add_update_history(container_name, title, from_ver, target_ver, mode, "failed", detail[:300])
+        return {"ok": False, "error": error}
+
+    pull_cmd = [*base_cmd, "pull"]
     if service:
         pull_cmd.append(service)
     await send_log(f"$ {' '.join(pull_cmd)}\n")
     rc = await _run_cmd_stream(pull_cmd, compose_dir, send_log)
     if rc != 0:
-        if bumped:
-            await asyncio.to_thread(_write_text, compose_path, pre_compose)
-            await send_log("==> docker-compose.yml restored (nothing else was changed).\n")
-        await send_log(f"\n[ERROR] docker compose pull failed (exit {rc}).\n")
-        add_update_history(
-            container_name, title, from_ver, target_ver, mode, "failed", f"Pull exit {rc}"
-        )
-        return {"ok": False, "error": f"Pull failed (exit {rc})"}
+        return await stopped_early(f"\n[ERROR] docker compose pull failed (exit {rc}).\n", f"Pull exit {rc}",
+                                   f"Pull failed (exit {rc})")
 
     # Bước 2: docker compose up -d
-    up_cmd = [*compose_cmd(compose_path), "up", "-d", "--remove-orphans"]
+    try:  # một file override bị xoá trong lúc pull: chạy tiếp là mất cấu hình trong file đó
+        check_compose_files(base_cmd, container_name)
+    except ComposeFilesError as exc:
+        return await stopped_early(f"\n[ERROR] {exc}. The app was not touched and keeps running.\n", str(exc), str(exc))
+    up_cmd = [*base_cmd, "up", "-d", "--remove-orphans"]
     if service:
         up_cmd.append(service)
     await send_log(f"\n$ {' '.join(up_cmd)}\n")
@@ -855,7 +936,7 @@ async def _update_app_stream_impl(
             compose_path=compose_path, compose_dir=compose_dir, service=service,
             container_name=container_name, image_ref=app_info["image"],
             old_image_id=old_image_id, rollback_compose=rollback_compose,
-            send_log=send_log, window=window, data_backup=backup_name,
+            send_log=send_log, window=window, data_backup=backup_name, base=base_cmd,
         )
         if rb_ok:
             await send_log("\n↩️ Rolled back: the previous version is running again.\n")

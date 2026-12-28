@@ -44,6 +44,7 @@ suite "46. Languages (list, notification languages, broken / partial files, tran
 fresh d48; suite "48. Sign-in from Home OS (signed ticket)" env S=$S timeout 300 python -u tests/docker/t_homeos_link.py
 fresh d52; suite "52. API Token limits + no secrets in notification errors" env S=$S/d52 timeout 300 python -u tests/docker/t_token_secrets.py
 fresh d53; suite "53. Always one administrator (simultaneous demote / disable / delete / password reset / SSO roles)" env S=$S/d53 timeout 300 python -u tests/docker/t_last_admin.py
+fresh d54; suite "54. Compose ownership, recovery, uninstall, safe writes, YAML loops, notification queues, log limits" env S=$S/d54 timeout 300 python -u tests/docker/t_compose_safety.py
 suite "50. Update job progress (stages + percent for Home OS)" timeout 120 python -u tests/docker/t_job_progress.py
 fresh d49; suite "49. Compose editor checks (lint, did-you-mean, docker compose error lines, API)" env APP_DATA_DIR=$S/d49 timeout 300 python -u tests/docker/t_compose_lint.py
 fresh d51; suite "51. Compose save: quick check + background watch, slow healthcheck, progress" env APP_DATA_DIR=$S/d51 APPDATA_DIR=$S/d51/AppData timeout 600 python -u tests/docker/t_compose_watch.py

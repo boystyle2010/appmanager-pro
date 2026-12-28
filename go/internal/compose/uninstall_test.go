@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,5 +83,20 @@ func TestSafeSubpath(t *testing.T) {
 	_ = os.MkdirAll(child, 0o755)
 	if !safeSub(child, root) || safeSub(root, root) {
 		t.Fatal("safe")
+	}
+}
+
+func TestUninstallStopsWhenAComposeFileIsMissing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docker-compose.yml")
+	_ = os.WriteFile(path, []byte("services: {}\n"), 0o644)
+	ran := 0
+	u := &Uninstaller{
+		Lookup:     func(string) (AppInfo, bool) { return AppInfo{Name: "web", ComposePath: path}, true },
+		ComposeCmd: func(string, string) ([]string, error) { return nil, errors.New("b.yml cannot be read") },
+		Run:        func([]string, string) (int, string) { ran++; return 0, "" },
+	}
+	res := u.Uninstall("web", true, false, false, "", nil)
+	if msg, _ := res["error"].(string); res["ok"] != false || ran != 0 || !strings.Contains(msg, "Nothing was removed") {
+		t.Fatal(res, ran)
 	}
 }

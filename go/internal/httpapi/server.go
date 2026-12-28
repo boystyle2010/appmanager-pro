@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/boystyle2010/appmanager-pro/go/internal/compose"
 	"log/slog"
 	"net/http"
 	"os"
@@ -40,23 +41,25 @@ import (
 
 // Server giữ mọi thứ các handler cần.
 type Server struct {
-	cfg     *config.Config
-	db      *db.DB
-	tpl     *jinja.Env
-	langs   *i18n.Store
-	proxies *auth.Proxies
-	static  *staticFiles
-	BuildID string
-	mux     *http.ServeMux
-	ws      *http.ServeMux // route WebSocket (ws.go)
-	csp     string
-	auth    *auth.Service
-	tokens  *tokens.Store
-	fwd     *forwardedTrusted
-	docker  *docker.Client
-	apps    *apps.Service
-	net     *netx.Net
-	checker *registry.Checker
+	recovered  bool // đã phục hồi container bị cắt ngang xong một lượt kể từ khi khởi động
+	applyState compose.ApplyState
+	cfg        *config.Config
+	db         *db.DB
+	tpl        *jinja.Env
+	langs      *i18n.Store
+	proxies    *auth.Proxies
+	static     *staticFiles
+	BuildID    string
+	mux        *http.ServeMux
+	ws         *http.ServeMux // route WebSocket (ws.go)
+	csp        string
+	auth       *auth.Service
+	tokens     *tokens.Store
+	fwd        *forwardedTrusted
+	docker     *docker.Client
+	apps       *apps.Service
+	net        *netx.Net
+	checker    *registry.Checker
 	// CheckRunning = is_check_running() (kiểm tra bản mới đang chạy) — gắn ở bước 2.2.
 	CheckRunning func() bool
 	sched        *sched.Scheduler
@@ -125,6 +128,20 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.data = datasetup.New(s.docker, cfg.AppDataDir)
 	s.backup = backup.New(cfg.DataDir, cfg.AppDataDir, s.docker)
 	s.backup.ComposeCmd = s.apps.ComposeCmd
+	s.backup.ComposeFiles = s.apps.ComposeFiles
+	s.backup.Lookup = func(ctx context.Context, name string) (string, string, bool, error) {
+		app, err := s.apps.ByName(ctx, name)
+		if err != nil || app == nil {
+			return "", "", false, err
+		}
+		return app.ComposePath, app.Str("manage"), true, nil
+	}
+	s.data.Compose = func(ctx context.Context, name string) string {
+		if app, err := s.apps.ByName(ctx, name); err == nil && app != nil {
+			return app.ComposePath
+		}
+		return ""
+	}
 	s.backup.RunRestore = s.backup.RestoreRun
 	s.snap = snapshot.New(cfg.DataDir)
 	s.upd = updater.New(d, s.docker, s.apps, s.backup, s.snap, cfg.DataDir)

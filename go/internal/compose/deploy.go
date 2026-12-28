@@ -2,11 +2,13 @@ package compose
 
 import (
 	"fmt"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -164,7 +166,7 @@ func (d *Deployer) Deploy(appIDRaw, raw string, log func(string)) map[string]any
 		log = func(string) {}
 	}
 	var parsed map[string]any
-	if err := yaml.Unmarshal([]byte(raw), &parsed); err != nil {
+	if err := yamlx.UnmarshalMap([]byte(raw), &parsed); err != nil {
 		log(fmt.Sprintf("[ERROR] YAML syntax error: %s\n", err.Error()))
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
@@ -223,7 +225,7 @@ func (d *Deployer) Deploy(appIDRaw, raw string, log func(string)) map[string]any
 		log("[ERROR] " + err.Error() + "\n")
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
-	if err := os.WriteFile(composePath, []byte(raw), 0o644); err != nil {
+	if err := pyx.WriteText(composePath, raw); err != nil {
 		log("[ERROR] " + err.Error() + "\n")
 		return map[string]any{"ok": false, "error": err.Error()}
 	}

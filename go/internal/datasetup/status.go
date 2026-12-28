@@ -33,6 +33,8 @@ type Service struct {
 	// Trigger = updater._trigger_self_update_helper(own_compose, mode="recreate", …, extra_job) — gắn ở bước 4.6.
 	Trigger func(ctx context.Context, ownCompose string, extra jsonx.Ordered) error
 	Now     func() time.Time
+	// Compose: file compose của một container theo danh sách app (AppManager chạy từ nhiều file). nil = file đầu tiên.
+	Compose func(ctx context.Context, container string) string
 
 	mu    sync.Mutex
 	state scanState
@@ -76,6 +78,17 @@ func (s *Service) ownContainer(ctx context.Context) (docker.Obj, error) {
 		return o, nil
 	}
 	return s.Docker.InspectContainer(ctx, "appmanager-pro")
+}
+
+// ownComposeFile: AppManager chạy từ nhiều file compose thì là file khai báo chính nó, không phải file đầu tiên.
+func (s *Service) ownComposeFile(ctx context.Context, own docker.Obj) string {
+	cfg, _ := docker.M(docker.M(own, "Config"), "Labels")["com.docker.compose.project.config_files"].(string)
+	if s.Compose != nil && strings.Contains(cfg, ",") {
+		if p := s.Compose(ctx, docker.Name(own)); p != "" {
+			return p
+		}
+	}
+	return ownCompose(own)
 }
 
 func ownCompose(own docker.Obj) string {
@@ -160,7 +173,7 @@ func (s *Service) DataStatus(ctx context.Context) (jsonx.Ordered, error) {
 		return jsonx.Ordered{{Key: "available", Val: false}, {Key: "needs_setup", Val: false},
 			{Key: "reason", Val: "Not running in Docker (" + err.Error() + ")"}}, nil
 	}
-	cfg := ownCompose(own)
+	cfg := s.ownComposeFile(ctx, own)
 	list, err := s.composeApps(ctx, docker.S(own, "Id"))
 	if err != nil {
 		return nil, err
@@ -171,7 +184,7 @@ func (s *Service) DataStatus(ctx context.Context) (jsonx.Ordered, error) {
 			missing = append(missing, a.name)
 		}
 	}
-	folders := s.dataFolders(own, list)
+	folders := s.dataFolders(ctx, own, list)
 	mounted := []any{}
 	for _, f := range folders {
 		p, _ := f.Get("path")
@@ -192,8 +205,8 @@ func isDataMount(p string) bool {
 }
 
 // dataFolders = data_folders().
-func (s *Service) dataFolders(own docker.Obj, list []composeApp) []jsonx.Ordered {
-	cfg := ownCompose(own)
+func (s *Service) dataFolders(ctx context.Context, own docker.Obj, list []composeApp) []jsonx.Ordered {
+	cfg := s.ownComposeFile(ctx, own)
 	ad := s.appData()
 	out := []jsonx.Ordered{}
 	for _, p := range ownMountPaths(own) {

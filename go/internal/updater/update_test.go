@@ -167,7 +167,7 @@ func TestJudgeFinalVersionHealthLimit(t *testing.T) {
 		t.Fatal("running with no health must wait")
 	}
 	ns := 1_000_000_000.0
-	if HealthLimit(map[string]any{"Interval": 30 * ns, "Retries": 3.0}) != 120 {
+	if HealthLimit(map[string]any{"Interval": 30 * ns, "Retries": 3.0}) != 125 {
 		t.Fatal(HealthLimit(map[string]any{"Interval": 30 * ns, "Retries": 3.0}))
 	}
 	if got := HealthLimit(map[string]any{"Interval": 5 * ns, "StartPeriod": 10 * ns, "Retries": 1.0}); got != 25 {
@@ -675,5 +675,28 @@ func TestSelfUpdateDoesNotClobberHelperLog(t *testing.T) {
 	}
 	if got := historyLog(t, u.DB); got != "LONG HELPER LOG" {
 		t.Fatalf("helper log overwritten: %q", got)
+	}
+}
+
+// FIX-53: start_period dài hơn hai phút vẫn được chờ; lưu cấu hình thì dừng ở SaveMaxWait.
+func TestLongStartPeriodIsWaitedFor(t *testing.T) {
+	const ns = 1e9
+	limit := HealthLimit(map[string]any{"Interval": 30 * ns, "StartPeriod": 240 * ns, "Retries": 3.0})
+	if limit != 365 {
+		t.Fatal(limit)
+	}
+	for maxWait, wantOK := range map[int]bool{HealthMaxWait: false, SaveMaxWait: true} {
+		slept := 0
+		u := &Service{}
+		u.Sleep = func(d time.Duration) { slept += int(d.Seconds()) }
+		u.Probe = func(context.Context, string) (Probe, error) {
+			if slept >= 300 {
+				return Probe{ID: "n", Status: "running", Health: "unhealthy", HCLimit: limit}, nil
+			}
+			return Probe{ID: "n", Status: "running", Health: "starting", HCLimit: limit}, nil
+		}
+		if ok, why := u.WaitHealthyMax(context.Background(), "x", nil, 25, nil, maxWait); ok != wantOK {
+			t.Fatal(maxWait, ok, why, slept)
+		}
 	}
 }

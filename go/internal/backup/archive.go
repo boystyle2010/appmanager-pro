@@ -32,8 +32,12 @@ func (e *InputError) Error() string { return e.Msg }
 type Service struct {
 	DataDir, AppDataDir string
 	Docker              *docker.Client
-	// ComposeCmd = compose_cmd(path) (["docker", "compose", (-p …), "-f", path]).
-	ComposeCmd func(path string) []string
+	// ComposeCmd = compose_cmd(path, container) (["docker", "compose", (-p …), "-f", path, …]).
+	ComposeCmd func(path, container string) ([]string, error)
+	// ComposeFiles: mọi file compose của app khi nó chạy từ nhiều file. nil = chỉ một file.
+	ComposeFiles func(container string) []string
+	// Lookup đọc lại danh sách app: file compose + cách quản lý hiện tại. found = container còn tồn tại.
+	Lookup func(ctx context.Context, container string) (composePath, manage string, found bool, err error)
 	// RunRestore = _restore_run_version (container docker run, bước 4.3). nil → báo chưa hỗ trợ.
 	RunRestore func(ctx context.Context, meta jsonx.Ordered, currentImageID string, log *[]string) (bool, string, error)
 	Now        func() time.Time
@@ -41,8 +45,8 @@ type Service struct {
 
 // New tạo Service.
 func New(dataDir, appDataDir string, dc *docker.Client) *Service {
-	return &Service{DataDir: dataDir, AppDataDir: appDataDir, Docker: dc, Now: time.Now, ComposeCmd: func(p string) []string {
-		return []string{"docker", "compose", "-f", p}
+	return &Service{DataDir: dataDir, AppDataDir: appDataDir, Docker: dc, Now: time.Now, ComposeCmd: func(p, _ string) ([]string, error) {
+		return []string{"docker", "compose", "-f", p}, nil
 	}}
 }
 
@@ -165,6 +169,11 @@ func (s *Service) Create(o CreateOptions) jsonx.Ordered {
 		{Key: "image_id", Val: o.ImageID}, {Key: "image_ref", Val: o.ImageRef}, {Key: "image_digest", Val: o.ImageDigest},
 		{Key: "compose_path", Val: o.ComposePath}, {Key: "service", Val: o.Service}, {Key: "compose_text", Val: composeText},
 		{Key: "run_snapshot", Val: o.RunSnapshot},
+	}
+	if s.ComposeFiles != nil && o.ComposePath != "" {
+		if files := s.ComposeFiles(o.Container); len(files) > 1 {
+			meta = append(meta, jsonx.KV{Key: "compose_files", Val: strList(files)})
+		}
 	}
 	js, err := jsonx.Dumps(meta, jsonx.Options{EnsureASCII: true, ItemSep: ", ", KeySep: ": "})
 	if err == nil {

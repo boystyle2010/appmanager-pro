@@ -9,7 +9,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.core.compose_snapshot import snapshot_running_apps
 from app.core.database import add_resource_samples, add_update_history, get_all_update_cache, get_public_settings, set_setting
 from app.core.registry_checker import check_all_updates
-from app.core.updater import collect_self_update_result, update_app_stream
+from app.core.updater import collect_self_update_result, recover_and_record, update_app_stream
 
 logger = logging.getLogger("appmanager.scheduler")
 _BACKGROUND_TASKS: set = set()  # giữ tham chiếu để task nền không bị thu hồi giữa chừng
@@ -180,6 +180,10 @@ def configure_jobs() -> None:
         id="self_update_result",
         replace_existing=True,
     )
+
+    # Container mới mà healthcheck chưa kết luận: xem lại để xoá hoặc trả container cũ đang giữ
+    scheduler.add_job(recover_and_record, trigger=IntervalTrigger(minutes=1), id="run_recover", max_instances=1,
+                      coalesce=True, replace_existing=True)
 
     # Ghi nhớ compose đang chạy tốt của từng app (để quay về đúng bản này nếu lần sửa/cập nhật sau bị hỏng)
     scheduler.add_job(

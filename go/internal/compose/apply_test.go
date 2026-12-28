@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -26,7 +27,7 @@ func newApply(t *testing.T) (*Applier, string, *int) {
 		Window:    func() int { return 25 },
 		TryLock:   func(string) (func(), bool) { return func() {}, true },
 		Validate:  func(string, string) (bool, string) { return true, "Valid Docker Compose configuration ✓" },
-		Up: func(string, string, []string) (int, string) {
+		Up: func(string, string, string, []string) (int, string) {
 			ups++
 			return 0, "up ok"
 		},
@@ -64,7 +65,7 @@ func TestApplyValidateDoesNotWrite(t *testing.T) {
 func TestApplyUpFailRestores(t *testing.T) {
 	a, path, _ := newApply(t)
 	n := 0
-	a.Up = func(string, string, []string) (int, string) {
+	a.Up = func(string, string, string, []string) (int, string) {
 		n++
 		if n == 1 {
 			return 2, "boom"
@@ -126,7 +127,7 @@ func TestWatchCrashRestoresWhenLockFree(t *testing.T) {
 	}
 	a.Wait = func(string, func(string), int, *Probe) (bool, string) { return true, "Healthcheck is healthy" }
 	nUp := 0
-	a.Up = func(_, _ string, extra []string) (int, string) {
+	a.Up = func(_, _, _ string, extra []string) (int, string) {
 		nUp++
 		return 0, "up"
 	}
@@ -166,7 +167,7 @@ func TestWatchDoesNotRestoreWhenBusyOrChanged(t *testing.T) {
 	}
 	a.Wait = func(string, func(string), int, *Probe) (bool, string) { return true, "running" }
 	ups := 0
-	a.Up = func(string, string, []string) (int, string) { ups++; return 0, "up" }
+	a.Up = func(string, string, string, []string) (int, string) { ups++; return 0, "up" }
 	raw := "services:\n  web:\n    image: new\n"
 	a.Apply("web", "Web", "1", "web", path, raw, false)
 	b, _ := os.ReadFile(path)
@@ -192,7 +193,7 @@ func TestWatchDoesNotRestoreWhenBusyOrChanged(t *testing.T) {
 	}
 	a2.Wait = func(string, func(string), int, *Probe) (bool, string) { return true, "running" }
 	ups = 0
-	a2.Up = func(string, string, []string) (int, string) { ups++; return 0, "up" }
+	a2.Up = func(string, string, string, []string) (int, string) { ups++; return 0, "up" }
 	raw2 := "services:\n  web:\n    image: new\n"
 	a2.Apply("web", "Web", "1", "web", path2, raw2, false)
 	if ups != 1 {
@@ -215,7 +216,7 @@ func TestWatchCancelDoesNotRestore(t *testing.T) {
 	}
 	a.Wait = func(string, func(string), int, *Probe) (bool, string) { return true, "ok" }
 	ups := 0
-	a.Up = func(string, string, []string) (int, string) { ups++; return 0, "up" }
+	a.Up = func(string, string, string, []string) (int, string) { ups++; return 0, "up" }
 	raw := "services:\n  web:\n    image: new\n"
 	a.Apply("web", "Web", "1", "web", path, raw, false)
 	b, _ := os.ReadFile(path)
@@ -228,5 +229,47 @@ func TestNameAfterUsesService(t *testing.T) {
 	raw := "services:\n  db:\n    image: pg\n    container_name: db1\n  web:\n    image: n\n    container_name: web1\n"
 	if nameAfter(raw, "db", "fallback") != "db1" || nameAfter(raw, "missing", "fallback") != "fallback" {
 		t.Fatal(nameAfter(raw, "db", "fallback"), nameAfter(raw, "missing", "fallback"))
+	}
+}
+
+// FIX-56: mỗi request dựng một Applier mới — tiến trình và lần sửa phải dùng chung. FIX-53: healthcheck còn "starting"
+// thì theo dõi lâu hơn hai phút.
+func TestApplyStateIsShared(t *testing.T) {
+	a, path, _ := newApply(t)
+	n := 0
+	a.Probe = func(string) (Probe, error) {
+		if n++; n == 1 {
+			return Probe{ID: "old", Status: "running"}, nil
+		}
+		return Probe{ID: "new", Status: "running", Health: "starting", HCLimit: 365}, nil
+	}
+	a.Wait = func(string, func(string), int, *Probe) (bool, string) { return true, "running" }
+	a.Shared = &ApplyState{}
+	started := make(chan struct{})
+	var once sync.Once
+	block := make(chan struct{})
+	a.SyncWatch = false
+	a.Sleep = func(time.Duration) { once.Do(func() { close(started) }); <-block }
+	saved := make(chan struct{}, 1)
+	a.SaveGood = func(string, string, string) { saved <- struct{}{} }
+	res := a.Apply("web", "Web", "1", "web", path, "services:\n  web:\n    image: new\n", false)
+	if w, _ := res.Get("watching"); w != 365 {
+		t.Fatal(res)
+	}
+	<-started
+	b := &Applier{Shared: a.Shared, Now: a.Now, DataDir: a.DataDir}
+	if st := b.Status("web"); st.Str("phase") != "watch" {
+		t.Fatal(st)
+	}
+	g := a.generation("web")
+	b.nextGen("web") // lần lưu tiếp theo (request khác)
+	if a.generation("web") == g {
+		t.Fatal("a new save does not cancel the earlier watch")
+	}
+	close(block)
+	select {
+	case <-saved:
+		t.Fatal("cancelled watch still recorded the compose file")
+	case <-time.After(50 * time.Millisecond):
 	}
 }

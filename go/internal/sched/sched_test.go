@@ -155,3 +155,27 @@ print(json.dumps(out))`, cases, &want)
 		t.Errorf("%+v: go %s py %s", c, got.Format(time.RFC3339), want[i])
 	}
 }
+
+// FIX-48: Lưu cài đặt = Remove + Add trong lúc việc đang chạy → không được chạy song song lần hai.
+func TestReplacedJobDoesNotOverlap(t *testing.T) {
+	s := New()
+	var active, peak, runs atomic.Int32
+	fn := func(context.Context) {
+		if n := active.Add(1); n > peak.Load() {
+			peak.Store(n)
+		}
+		runs.Add(1)
+		time.Sleep(120 * time.Millisecond)
+		active.Add(-1)
+	}
+	s.Start(context.Background())
+	for i := 0; i < 10; i++ {
+		s.Remove("auto")
+		s.Add("auto", Interval{20 * time.Millisecond}, time.Time{}, fn)
+		time.Sleep(40 * time.Millisecond)
+	}
+	s.Stop()
+	if peak.Load() != 1 || runs.Load() < 2 {
+		t.Fatal("peak", peak.Load(), "runs", runs.Load())
+	}
+}

@@ -110,7 +110,7 @@ func (s *Service) Restore(ctx context.Context, container, filename string, o Res
 	}
 	note := ""
 	if o.Version {
-		recreated, n, err := s.restoreVersion(ctx, meta, currentImage, &log)
+		recreated, n, err := s.restoreVersion(ctx, meta, container, currentImage, &log)
 		if err != nil {
 			log = append(log, "[ERROR] "+err.Error())
 			return ok("warning", base+" "+err.Error()), nil

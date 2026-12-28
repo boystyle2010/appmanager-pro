@@ -51,10 +51,9 @@ type Notifier struct {
 	mu sync.Mutex // đọc-sửa-ghi danh sách kênh
 
 	qmu     sync.Mutex
-	qcond   *sync.Cond
-	queue   []job
+	queues  map[string][]job // theo id kênh
+	sending map[string]bool  // kênh đang có luồng gửi
 	pending int
-	started bool
 
 	hmu         sync.Mutex
 	health      map[string]healthState
@@ -65,8 +64,7 @@ type Notifier struct {
 func New(d *db.DB, n *netx.Net, langs *i18n.Store, dk *docker.Client, appData, data string) *Notifier {
 	x := &Notifier{DB: d, Net: n, Langs: langs, Docker: dk, AppDataDir: appData, DataDir: data, Now: time.Now, Sleep: time.Sleep,
 		RandHex: func(k int) string { return hex.EncodeToString(randBytes(k)) }, RandBytes: randBytes,
-		health: map[string]healthState{}}
-	x.qcond = sync.NewCond(&x.qmu)
+		health: map[string]healthState{}, queues: map[string][]job{}, sending: map[string]bool{}}
 	x.ListContainers = func(ctx context.Context) ([]docker.Obj, error) { return x.Docker.Containers(ctx, true) }
 	return x
 }

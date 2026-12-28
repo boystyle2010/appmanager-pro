@@ -25,6 +25,25 @@ func (u *Service) launchSelf(ctx context.Context, r selfupdate.Request) error {
 		return u.SelfTrigger(ctx, r)
 	}
 	r.DataDir = u.DataDir
+	if r.ComposePath != "" && u.Apps != nil {
+		if _, err := u.Apps.ByName(ctx, r.OwnName); err != nil { // cập nhật danh sách file compose của AppManager
+			return err
+		}
+		if files := u.Apps.ComposeFiles(r.OwnName); len(files) > 1 {
+			cmd, err := u.Apps.ComposeCmd(r.ComposePath, r.OwnName)
+			if err != nil {
+				return err
+			}
+			r.ComposeCmd, r.ComposeFiles = cmd, files
+		} else if u.Docker != nil {
+			if o, err := u.Docker.InspectContainer(ctx, r.OwnName); err == nil {
+				cfg := docker.Labels(docker.M(docker.M(o, "Config"), "Labels"))["com.docker.compose.project.config_files"]
+				if _, serr := os.Stat(cfg); strings.Contains(cfg, ",") && serr != nil {
+					return fmt.Errorf("AppManager runs from several compose files and not all of them can be read: %s", cfg)
+				}
+			}
+		}
+	}
 	if u.DB != nil {
 		r.HealthWait = u.DB.GetSetting("health_wait_seconds", "25")
 		r.Prune = strings.ToLower(u.DB.GetSetting("prune_old_images", "true")) == "true"
@@ -87,7 +106,7 @@ func (u *Service) TriggerRecreate(ctx context.Context, name, composePath, histor
 	imageID, imageRef, service, project := selfIDs(attrs)
 	return u.launchSelf(ctx, selfupdate.Request{
 		ComposePath: composePath, Mode: "recreate", Title: title, From: from, To: to,
-		HistoryMode: historyMode, ComposeOriginal: original, OwnName: name, OwnImageID: imageID,
+		HistoryMode: historyMode, ComposeOriginal: original, OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]),
 		ImageRef: imageRef, Service: service, ComposeProject: project, Mounts: selfMounts(attrs), Extra: extra,
 	})
 }
@@ -115,7 +134,7 @@ func (u *Service) TriggerRunEdit(ctx context.Context, name, yamlText, from, to s
 	}
 	return u.launchSelf(ctx, selfupdate.Request{
 		Mode: "recreate", Title: "AppManager Pro", From: from, To: to, HistoryMode: "manual",
-		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, ComposeProject: project,
+		OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]), ImageRef: ref, Service: service, ComposeProject: project,
 		Mounts: selfMounts(attrs), Extra: extra,
 	})
 }
@@ -134,11 +153,13 @@ func (u *Service) selfCompose(ctx context.Context, name, title, fromVer, targetV
 	imageID, imageRef, service, project := selfIDs(attrs)
 	err := u.launchSelf(ctx, selfupdate.Request{
 		ComposePath: composePath, Mode: "update", Title: title, From: fromVer, To: targetVer, HistoryMode: mode,
-		ComposeOriginal: &rollback, OwnName: name, OwnImageID: imageID, ImageRef: imageRef, Service: service,
+		ComposeOriginal: &rollback, OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]), ImageRef: imageRef, Service: service,
 		ComposeProject: project, Mounts: selfMounts(attrs),
 	})
 	if err != nil {
-		_ = pyx.WriteText(composePath, pre)
+		if werr := pyx.WriteText(composePath, pre); werr != nil {
+			log("[ERROR] Cannot restore docker-compose.yml: " + werr.Error() + "\n")
+		}
 		log("[ERROR] Self-update failed: " + err.Error() + "\n")
 		u.history(name, title, fromVer, targetVer, mode, "failed", err.Error())
 		return fail(err.Error())
@@ -194,7 +215,7 @@ func (u *Service) selfRun(ctx context.Context, name string, app *apps.App, mode,
 	}
 	err := u.launchSelf(ctx, selfupdate.Request{
 		Mode: "update", Title: "AppManager Pro", From: app.Str("version"), To: toVer, HistoryMode: mode,
-		OwnName: name, OwnImageID: imageID, ImageRef: ref, Service: service, ComposeProject: project,
+		OwnName: name, OwnImageID: imageID, OwnID: strOf(attrs["Id"]), ImageRef: ref, Service: service, ComposeProject: project,
 		Mounts: selfMounts(attrs), Extra: extra,
 	})
 	if err != nil {

@@ -25,3 +25,21 @@
 - The thin inner arc fades out toward its tail.
 - The sort button icon no longer joins its top line to the arrow.
 - Two administrators who demote, disable or delete each other at the same moment can no longer leave AppManager without an administrator. This also covers a role change together with a password reset, and roles synced from SSO groups.
+- A container is only linked to a docker-compose.yml that really describes it. Labels baked into an image can no longer make AppManager edit, update or delete another app's compose file; such an app is shown as "Compose file does not match".
+- After a power loss, AppManager only restores containers it set aside itself. Your own container that happens to be called `<app>-amp-old` is never renamed, started or deleted.
+- An interrupted self-update is reported as it really ended (failed or rolled back) instead of always as a success.
+- Uninstalling with "delete data" removes only the folders of that app. Data that another container uses, or that has another disk mounted inside, is kept, and a delete that fails is no longer reported as done.
+- Compose files are written in one step, so a power loss or a full disk cannot leave a half-written file. Nothing is changed when the backup cannot be saved, and links are never written through.
+- A compose file whose YAML refers to itself is reported as an error in the editor instead of breaking the page.
+- Each notification channel sends on its own, so a slow or unreachable one no longer delays the others, and critical messages go first.
+- Very large logs no longer use a lot of memory: the log window shows the newest part (up to 4 MB of text).
+- Saving the schedule while a scheduled job is running no longer starts that job a second time.
+- An app started from several compose files (`docker compose -f a.yml -f b.yml`) is now always updated, edited, restored and removed with all of them. Before, only the first file was used and the settings in the others were lost. If one of the files cannot be used, nothing is run with only some of them: the app is left as it is and the missing file is named. The app may still be listed with an update in that case; starting it stops safely with that message. A backup of such an app holds the text of the edited file only, and a backup taken for a different compose file is refused instead of being started alone.
+- A previous container that you chose to keep (automatic rollback off) is never deleted. The next update renames it to `<app>-kept-<id>` instead, so it shows up in the app list.
+- Apps with a slow health check are followed until the check answers (up to 10 minutes when updating). For containers started with `docker run`, the previous one is removed only after the new one is confirmed to work. If that cannot be confirmed (the check never answers, the new container was renamed or removed, or Docker does not reply), the previous one stays and is checked again every minute. For compose apps, a check that needs more than 10 minutes counts as a success: there is no automatic rollback after that, and the old image may be cleaned up.
+- A self-update only removes a leftover `appmanager-pro-amp-old` that AppManager recorded itself, not any stopped container with that name and image.
+- Compose files are no longer written through a linked folder that leads into another app, also when the link itself is outside AppData. A path that is only another name for AppData (such as `/mnt/data` linked to `/DATA`) is refused too: use the real path. Moving AppData, or one app's folder, to another disk with a link still works.
+- Compose files nested more than 100 levels deep are reported with their line, very long lines no longer keep the editor waiting, and using the same anchor name twice is no longer reported as an error.
+- A single log line larger than 4 MB shows its newest part instead of an empty or oversized log window.
+- Editing the settings of a `docker run` app checks the new container before the previous one is removed, and downloads a new image when needed.
+- After saving a compose file, the progress of the background check is shown again.

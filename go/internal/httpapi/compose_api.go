@@ -1,14 +1,17 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,15 +58,52 @@ func (s *Server) healthWindow() int {
 	return n
 }
 
-func (s *Server) applier() *compose.Applier {
+// validateSet = kiểm tra compose của một app đang có: app chạy từ nhiều file thì kiểm tra cùng các file còn lại.
+func validateSet(path string) func(base []string, err error) func(text, dir string) (bool, string) {
+	return func(base []string, err error) func(text, dir string) (bool, string) {
+		return func(text, dir string) (bool, string) {
+			if err != nil {
+				return false, err.Error()
+			}
+			return compose.ValidateComposeSet(text, dir, path, base)
+		}
+	}
+}
+
+// runRequest: sửa cấu hình app docker run — kiểm tra container mới, chẩn đoán và tải image khi sửa cấu hình app docker run.
+func (s *Server) runRequest(name, image, yaml string, window int, rollback *bool, log func(string)) runmgr.Request {
+	return runmgr.Request{
+		Name: name, ImageRef: image, Window: window, YamlText: yaml, AutoRollback: rollback,
+		DataDir: s.cfg.DataDir, Engine: runmgr.DockerEngine{C: s.docker}, Pull: boolPtr(true),
+		PullFn: func(_ context.Context, ref string, lg func(string)) int {
+			return runStream([]string{"docker", "pull", ref}, "", lg)
+		},
+		Wait: func(ctx context.Context, n string, w int) (bool, string) {
+			return s.upd.WaitHealthyMax(ctx, n, log, w, nil, updater.SaveMaxWait)
+		},
+		Diag: func(ctx context.Context, n string, _ int) (string, error) { return s.upd.Diagnostics(ctx, n), nil },
+	}
+}
+
+func (s *Server) applier(name, path string) *compose.Applier {
+	// dựng MỘT lần: danh sách app được đọc lại liên tục, lúc trả lại phải chạy đúng các file như lúc áp dụng (FIX-60)
+	var base []string
+	var baseErr error
+	if path != "" {
+		base, baseErr = s.apps.ComposeCmd(path, name)
+	}
 	a := &compose.Applier{
 		DataDir:  s.cfg.DataDir,
+		Shared:   &s.applyState,
 		TryLock:  updater.TryLock,
 		Held:     updater.Held,
-		Validate: compose.ValidateCompose,
+		Validate: validateSet(path)(base, baseErr),
 		Window:   s.healthWindow,
-		Up: func(path, dir string, extra []string) (int, string) {
-			cmd := append(s.apps.ComposeCmd(path), "up", "-d", "--remove-orphans")
+		Up: func(name, _, dir string, extra []string) (int, string) {
+			if err := cmp.Or(baseErr, apps.CheckComposeFiles(base, name)); err != nil {
+				return 1, "[ERROR] " + err.Error()
+			}
+			cmd := append(slices.Clone(base), "up", "-d", "--remove-orphans")
 			cmd = append(cmd, extra...)
 			return runCapture(cmd, dir)
 		},
@@ -72,7 +112,7 @@ func (s *Server) applier() *compose.Applier {
 			if err != nil {
 				return compose.Probe{}, err
 			}
-			return compose.Probe{ID: p.ID, Status: p.Status, Health: p.Health, Restarting: p.Restarting, RestartCount: p.RestartCount, ExitCode: p.ExitCode}, nil
+			return compose.Probe{ID: p.ID, Status: p.Status, Health: p.Health, Restarting: p.Restarting, RestartCount: p.RestartCount, ExitCode: p.ExitCode, HCLimit: p.HCLimit}, nil
 		},
 		Diag: func(name string) string { return s.upd.Diagnostics(context.Background(), name) },
 		History: func(name, title, version, status, message string) {
@@ -88,13 +128,10 @@ func (s *Server) applier() *compose.Applier {
 		ctx := updater.WithHealthProgress(context.Background(), func(waited, total int, hc bool) {
 			a.SetState(a.ProgressName(), "phase", "check", "waited", waited, "total", total, "hc", hc)
 		})
-		return s.upd.WaitHealthy(ctx, name, log, window, b)
+		return s.upd.WaitHealthyMax(ctx, name, log, window, b, updater.SaveMaxWait)
 	}
 	a.Recreate = func(name, image, yaml string, window int, rollback bool, log func(string)) (bool, bool, string) {
-		res := runmgr.Recreate(context.Background(), runmgr.Request{
-			Name: name, ImageRef: image, Window: window, YamlText: yaml, AutoRollback: &rollback,
-			DataDir: s.cfg.DataDir, Engine: runmgr.DockerEngine{C: s.docker}, Pull: boolPtr(true),
-		}, log)
+		res := runmgr.Recreate(context.Background(), s.runRequest(name, image, yaml, window, &rollback, log), log)
 		return res.OK, res.RolledBack, res.Reason
 	}
 	a.Self = func(name, path, title, version, rollback, _ string) error {
@@ -157,7 +194,7 @@ func (s *Server) apiApplyStatus(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	writeJSON(w, 200, s.applier().Status(r.PathValue("container_name")))
+	writeJSON(w, 200, s.applier("", "").Status(r.PathValue("container_name")))
 }
 
 func (s *Server) apiApplyCompose(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +213,7 @@ func (s *Server) apiApplyCompose(w http.ResponseWriter, r *http.Request) {
 		s.audit(r, user.Str("username"), "compose_apply", name, "Container not found", false)
 		return
 	}
-	a := s.applier()
+	a := s.applier(name, app.ComposePath)
 	var res jsonx.Ordered
 	if app.Str("manage") == "run" {
 		res = a.ApplyRun(name, app.Str("title"), app.Str("version"), app.Str("image"), b.str("raw_yaml"), appBool(app.Ordered, "is_self"))
@@ -219,7 +256,7 @@ func (s *Server) apiRollbackCompose(w http.ResponseWriter, r *http.Request) {
 		errorJSON(w, 400, "Container not found")
 		return
 	}
-	res := s.applier().Apply(name, app.Str("title"), app.Str("version"), app.Str("service"), app.Str("compose_path"), text, appBool(app.Ordered, "is_self"))
+	res := s.applier(name, app.ComposePath).Apply(name, app.Str("title"), app.Str("version"), app.Str("service"), app.Str("compose_path"), text, appBool(app.Ordered, "is_self"))
 	s.audit(r, user.Str("username"), "compose_rollback", name, b.str("filename"), truthy(res, "ok"))
 	if !truthy(res, "ok") {
 		errorJSON(w, 400, orStr(res.Str("error"), "Rollback failed"))
@@ -289,7 +326,7 @@ func (s *Server) apiValidateCompose(w http.ResponseWriter, r *http.Request) {
 		errorJSON(w, 404, "Compose file not found")
 		return
 	}
-	good, msg := compose.ValidateCompose(text, dirOf(app.Str("compose_path")))
+	good, msg := validateSet(app.ComposePath)(s.apps.ComposeCmd(app.ComposePath, name))(text, dirOf(app.ComposePath))
 	writeJSON(w, 200, jsonx.Ordered{{Key: "ok", Val: good}, {Key: "message", Val: msg}, {Key: "problems", Val: s.problems(text, good, msg)}})
 }
 
@@ -338,8 +375,19 @@ func (s *Server) uninstaller() *compose.Uninstaller {
 			if err != nil || app == nil {
 				return compose.AppInfo{}, false
 			}
+			var binds []string
+			if attrs, err := s.docker.InspectContainer(context.Background(), app.Str("name")); err == nil {
+				mounts, _ := attrs["Mounts"].([]any)
+				for _, x := range mounts {
+					if m, _ := x.(map[string]any); m["Type"] == "bind" {
+						src, _ := m["Source"].(string)
+						binds = append(binds, src)
+					}
+				}
+			}
 			return compose.AppInfo{
-				Name: app.Str("name"), Title: app.Str("title"), Image: app.Str("image"), ImageID: app.Str("image_id"),
+				Binds: binds,
+				Name:  app.Str("name"), Title: app.Str("title"), Image: app.Str("image"), ImageID: app.Str("image_id"),
 				Project: app.Str("project"), Service: app.Str("service"), ComposePath: app.Str("compose_path"),
 				AppData: app.Str("appdata_path"), Manage: app.Str("manage"), IsSelf: appBool(app.Ordered, "is_self"),
 			}, true
@@ -355,12 +403,8 @@ func (s *Server) uninstaller() *compose.Uninstaller {
 			}
 			return out
 		},
-		MountUsers: func(path, except string) []string {
-			xs, err := s.docker.MountUsers(context.Background(), path, except)
-			if err != nil {
-				return nil
-			}
-			return xs
+		FolderUsers: func(path, except string) ([]string, error) {
+			return s.docker.FolderUsers(context.Background(), path, s.cfg.AppDataDir, except)
 		},
 		StackNames: func(project, except string) []string {
 			list, err := s.docker.Containers(context.Background(), true)
@@ -376,7 +420,10 @@ func (s *Server) uninstaller() *compose.Uninstaller {
 			return names
 		},
 		ComposeCmd: s.apps.ComposeCmd,
-		Run:        func(cmd []string, cwd string) (int, string) { return runCapture(cmd, cwd) },
+		Released: func(n string) string {
+			return runmgr.ReleaseUninstalled(context.Background(), runmgr.DockerEngine{C: s.docker}, s.cfg.DataDir, n)
+		},
+		Run: func(cmd []string, cwd string) (int, string) { return runCapture(cmd, cwd) },
 		StopRemove: func(name string, removeImage bool, imageID string) error {
 			ctx := context.Background()
 			_ = s.docker.StopWait(ctx, name, 15)
@@ -495,7 +542,21 @@ func (s *Server) apiConvert(w http.ResponseWriter, r *http.Request) {
 		Stop:    func(n string) error { return s.docker.StopWait(context.Background(), n, 20) },
 		Rename:  func(a, b string) error { return s.docker.Rename(context.Background(), a, b) },
 		Start:   func(n string) error { return s.docker.Action(context.Background(), n, "start") },
-		Remove:  func(n string) error { return s.docker.RemoveContainerOpts(context.Background(), n, false, false) },
+		Work:    runmgr.Work,
+		Stale: func(n string) (string, error) {
+			p := runmgr.LoadPending(s.cfg.DataDir, n)
+			if p == nil {
+				return "", nil
+			}
+			return runmgr.ClearStale(context.Background(), runmgr.DockerEngine{C: s.docker}, s.cfg.DataDir, n, p.Leftover)
+		},
+		Finish: func(n, leftover, id string, wasRunning bool) string {
+			return runmgr.FinishOld(context.Background(), runmgr.DockerEngine{C: s.docker}, s.cfg.DataDir, n, leftover, id, wasRunning)
+		},
+		Hold: func(n, leftover, id string, wasRunning bool) error {
+			return runmgr.SavePending(s.cfg.DataDir, runmgr.Pending{Name: n, Leftover: leftover, OldID: id, WasRunning: wasRunning})
+		},
+		Release: func(n string) { runmgr.ClearPending(s.cfg.DataDir, n) },
 		Run: func(cmd []string, cwd string, log func(string)) int {
 			rc, out := runCapture(cmd, cwd)
 			if out != "" {
@@ -583,10 +644,10 @@ func (s *Server) apiGetCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	names := []string{app.Str("project"), name, dirBase(path)}
 	get := func(k string) string { return s.db.GetSetting(k, "") }
-	visible := compose.VisibleDuplicates(name, path, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir, get)
+	visible := compose.VisibleDuplicates(name, path, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir, get, s.apps.ComposeFiles(name)...)
 	var skipped []string
 	if len(visible) == 0 {
-		skipped = compose.FindOtherComposeFiles(path, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir)
+		skipped = compose.FindOtherComposeFiles(path, names, s.cfg.CasaOSAppsDir, s.cfg.AppDataDir, s.apps.ComposeFiles(name)...)
 	}
 	writeJSON(w, 200, jsonx.Ordered{
 		{Key: "app", Val: app.Ordered}, {Key: "compose_path", Val: path}, {Key: "raw_yaml", Val: string(raw)},
@@ -641,19 +702,20 @@ func (s *Server) apiComposeDuplicates(w http.ResponseWriter, r *http.Request) {
 	in := compose.DupInput{
 		Name: name, Action: b.str("action"), Found: err == nil && app != nil,
 		CasaDir: s.cfg.CasaOSAppsDir, AppDataDir: s.cfg.AppDataDir, DataDir: s.cfg.DataDir,
-		Get:      func(k string) string { return s.db.GetSetting(k, "") },
-		Set:      func(k, v string) { _ = s.db.SetSetting(k, v) },
-		Validate: compose.ValidateCompose,
-		GetGood:  s.snap.GetGood,
+		Get:     func(k string) string { return s.db.GetSetting(k, "") },
+		Set:     func(k, v string) { _ = s.db.SetSetting(k, v) },
+		GetGood: s.snap.GetGood,
 		SaveGood: func(n, path, text string) {
 			t := text
 			s.snap.SaveGood(n, path, &t)
 		},
-		Backup: func(n, content string) { compose.SaveComposeCopy(s.cfg.DataDir, n, content) },
+		Backup: func(n, content string) error { return compose.SaveComposeCopy(s.cfg.DataDir, n, content) },
 	}
 	if app != nil {
 		in.Project = app.Str("project")
-		in.ComposePath = app.Str("compose_path")
+		in.ComposePath = app.ComposePath
+		in.Own = s.apps.ComposeFiles(name)
+		in.Validate = validateSet(app.ComposePath)(s.apps.ComposeCmd(app.ComposePath, name))
 	}
 	if err == nil && app != nil && s.docker != nil {
 		p, perr := updater.ProbeContainer(r.Context(), s.docker, name)

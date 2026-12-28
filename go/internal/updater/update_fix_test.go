@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,66 @@ func TestRetagFailStillRollsBackWhenComposeChanged(t *testing.T) {
 	_ = path
 	if !strings.Contains(historyLog(t, u.DB), "[WARN] Cannot re-tag previous image: tag failed\n") {
 		t.Fatal(historyLog(t, u.DB))
+	}
+}
+
+// FIX-60: pull, up và rollback của một lần cập nhật dùng cùng một lệnh; file override mất giữa chừng → không chạy bằng một file.
+func TestUpdateKeepsEveryComposeFile(t *testing.T) {
+	for _, c := range []struct {
+		name, gone string // xoá override ngay sau lệnh này
+		wantCmds   int
+		wantErr    string
+	}{
+		{"nothing disappears", "", 3, "rolled back"},
+		{"during the pull", "pull", 1, "over.yml cannot be read"},
+		{"after up", "up", 2, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u, app, path := newUpdater(t)
+			u.DB.SetSetting("backup_before_update", "false")
+			u.DB.SetSetting("prune_old_images", "false")
+			app.Ordered = app.Ordered.Set("image_id", "sha256:"+strings.Repeat("b", 64))
+			over := filepath.Join(t.TempDir(), "over.yml")
+			if err := os.WriteFile(over, []byte("services: {}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			built := 0
+			u.ComposeCmd = func(p, _ string) ([]string, error) {
+				if built++; built > 1 { // danh sách app đã được đọc lại: dựng lại sẽ ra lệnh khác
+					return []string{"docker", "compose", "-f", p}, nil
+				}
+				return []string{"docker", "compose", "-f", p, "-f", over}, nil
+			}
+			u.Lookup = func(context.Context, string) (*apps.App, docker.Obj, error) { return app, docker.Obj{}, nil }
+			u.Retag = func(context.Context, string, string) string { return "" }
+			u.Diag = func(context.Context, string) string { return "" }
+			probes := 0
+			u.Probe = func(context.Context, string) (Probe, error) {
+				if probes++; probes < 3 {
+					return Probe{ID: "n", Status: "running", Health: "unhealthy"}, nil
+				}
+				return Probe{ID: "n", Status: "running", Health: "healthy"}, nil
+			}
+			var cmds []string
+			u.Run = func(_ context.Context, cmd []string, _ string, _ func(string)) int {
+				cmds = append(cmds, strings.Join(cmd, " "))
+				if c.gone != "" && strings.Contains(strings.Join(cmd, " ")+" ", " "+c.gone+" ") {
+					_ = os.Remove(over)
+				}
+				return 0
+			}
+			res := u.Update(context.Background(), "myapp", "manual", "", nil)
+			if okOf(res) || len(cmds) != c.wantCmds || !strings.Contains(res.Str("error"), c.wantErr) {
+				t.Fatal(res, cmds)
+			}
+			for _, x := range cmds {
+				if !strings.Contains(x, "-f "+path+" -f "+over) {
+					t.Fatal(x)
+				}
+			}
+			if c.gone == "up" && !strings.Contains(historyLog(t, u.DB), "Rollback was not started") {
+				t.Fatal(historyLog(t, u.DB))
+			}
+		})
 	}
 }

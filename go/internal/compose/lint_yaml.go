@@ -12,6 +12,7 @@ import (
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 )
 
 // yamlHints = _YAML_HINTS (câu của ruamel) + câu tương ứng của yaml.v3 (libyaml).
@@ -50,7 +51,7 @@ func parse(text string) (*yaml.Node, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, nil
 		}
-		return nil, err
+		return nil, yamlx.TooDeep(text, err)
 	}
 	var second yaml.Node
 	if err := dec.Decode(&second); err == nil {
@@ -60,6 +61,9 @@ func parse(text string) (*yaml.Node, error) {
 	}
 	if len(doc.Content) == 0 {
 		return nil, nil
+	}
+	if err := yamlx.Check(&doc); err != nil { // FIX-47
+		return nil, err
 	}
 	root := doc.Content[0]
 	if d := findDup(root, map[*yaml.Node]bool{}); d != nil {
@@ -121,6 +125,11 @@ func valueText(v *yaml.Node) string {
 	return pyRepr(v)
 }
 
+const (
+	maxScanCols  = 300      // dò từng cột tới đây, xa hơn thì dò nhị phân
+	maxScanBytes = 16 << 20 // tổng số byte được đọc lại khi dò vị trí của một lỗi (≈ 3 giây)
+)
+
 // errorPos tìm vị trí lỗi cú pháp như problem_mark của ruamel (yaml.v3 chỉ cho dòng của "context"): dòng đầu tiên mà
 // phần văn bản tới hết dòng đó đã lỗi cùng câu, rồi cột đầu tiên trên dòng đó mà phần văn bản tới cột đó đã lỗi.
 func errorPos(lines []string, msg string, from int) (int, int) {
@@ -131,12 +140,16 @@ func errorPos(lines []string, msg string, from int) (int, int) {
 	case strings.Contains(msg, "did not find expected ',' or '}'"):
 		closer = "}"
 	}
+	budget := maxScanBytes
 	same := func(prefix string) bool {
+		if budget -= len(prefix); budget < 0 {
+			return false
+		}
 		_, err := parse(prefix)
 		if err == nil || problemText(err) != msg {
 			return false
 		}
-		if closer != "" { // dãy / map dạng { } chưa đóng: lỗi do hết văn bản (ruamel báo ở cuối tệp) thì chưa tính
+		if budget -= len(prefix); closer != "" { // dãy / map dạng { } chưa đóng: lỗi do hết văn bản (ruamel báo ở cuối tệp) thì chưa tính
 			_, err2 := parse(prefix + closer)
 			if err2 == nil || strings.Contains(problemText(err2), "did not find expected ',' or") && problemText(err2) != msg {
 				return false
@@ -150,7 +163,7 @@ func errorPos(lines []string, msg string, from int) (int, int) {
 	}
 	// yaml.v3 báo dòng của "context" (đầu khối / đầu khoá) — dòng thật không sớm hơn; dò tối đa 300 dòng cho file lớn
 	start := max(1, from-1)
-	for k := start; k <= len(lines) && k < start+300; k++ {
+	for k := start; k <= len(lines) && k < start+300 && budget > 0; k++ {
 		head := strings.Join(lines[:k-1], "\n")
 		if k > 1 {
 			head += "\n"
@@ -167,8 +180,19 @@ func errorPos(lines []string, msg string, from int) (int, int) {
 			return staleKeyPos(lines, k)
 		}
 		r := []rune(lines[k-1])
+		try := func(c int) bool { return same(head + string(r[:c])) }
 		for c := 1; c <= len(r); c++ {
-			if same(head + string(r[:c])) {
+			if c > maxScanCols { // dòng quá dài: mỗi lần thử đọc lại cả đoạn đầu, dò từng cột mất hàng phút (FIX-63)
+				c += sort.Search(len(r)-c, func(i int) bool { return try(c + i) })
+				if budget < 0 {
+					return k, 1
+				}
+				if c == len(r) || try(c) {
+					return k, c
+				}
+				break
+			}
+			if try(c) {
 				if strings.Contains(msg, "alphabetic or numeric character") || strings.Contains(msg, "directive name") {
 					c = min(c+1, len(r)+1) // ruamel: ký tự sau "&" / "*" / "%" ("but found ' '")
 				}
@@ -191,6 +215,8 @@ func (l *linter) yamlError(text string, err error) {
 	switch e := err.(type) {
 	case *dupError:
 		dup, line, col, problem = e, e.line, e.col, e.msg
+	case *yamlx.Error:
+		line, col, problem = e.Line, e.Col, e.Msg
 	case *docError:
 		line, col, problem = e.line, 1, e.Error()
 	default:

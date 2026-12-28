@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
@@ -21,6 +22,9 @@ const (
 	MaxScan     = 50_000
 	MaxLimit    = 5_000
 	MaxDownload = 50 * 1024 * 1024
+	MaxBytes    = 16 << 20 // log giữ trong RAM mỗi lần xem (phần mới nhất)
+	MaxText     = 4 << 20  // chữ trả về trình duyệt mỗi lần xem
+	MaxLine     = 1 << 20  // dòng dài hơn (không có xuống dòng) bị ngắt khi tải về
 )
 
 // nameRe = NAME_RE; "\n?" vì `$` của Python khớp cả trước một "\n" cuối chuỗi.
@@ -137,7 +141,7 @@ func Fetch(ctx context.Context, dc *docker.Client, name, rng, q, level string, l
 	if err != nil {
 		return nil, &Error{502, "Docker error: " + err.Error()}
 	}
-	raw, err := st.All()
+	raw, dropped, err := st.All(MaxBytes)
 	st.Close()
 	if err != nil {
 		return nil, &Error{502, "Docker error: " + err.Error()}
@@ -150,14 +154,31 @@ func Fetch(ctx context.Context, dc *docker.Client, name, rng, q, level string, l
 		}
 	}
 	text := ""
+	from := max(0, len(matched)-int(limit))
+	size := 0
+	for i := len(matched) - 1; i >= from; i-- {
+		if size += len(matched[i]) + 1; size > MaxText {
+			from = i + 1
+			break
+		}
+	}
+	cutLine := false
+	if len(matched) > 0 && from == len(matched) { // riêng dòng mới nhất đã quá dài: giữ phần cuối của nó
+		from--
+		last := matched[from]
+		last = last[len(last)-(MaxText-1):]
+		for len(last) > 0 && !utf8.RuneStart(last[0]) {
+			last = last[1:]
+		}
+		matched[from], cutLine = last, true
+	}
 	if len(matched) > 0 {
-		from := max(0, len(matched)-int(limit))
 		text = strings.Join(matched[from:], "\n") + "\n"
 	}
 	return jsonx.Ordered{
 		{Key: "name", Val: name}, {Key: "range", Val: rng}, {Key: "q", Val: q}, {Key: "level", Val: level},
-		{Key: "scanned", Val: len(lines)}, {Key: "capped", Val: len(lines) >= MaxScan},
-		{Key: "matched", Val: len(matched)}, {Key: "truncated", Val: len(matched) > int(limit)},
+		{Key: "scanned", Val: len(lines)}, {Key: "capped", Val: dropped || len(lines) >= MaxScan},
+		{Key: "matched", Val: len(matched)}, {Key: "truncated", Val: from > 0 || cutLine},
 		{Key: "text", Val: text},
 	}, nil
 }
@@ -203,6 +224,11 @@ func Download(ctx context.Context, dc *docker.Client, name, rng, q, level string
 				buf = append(buf, chunk...)
 				parts := bytes.Split(buf, []byte("\n"))
 				buf = append([]byte(nil), parts[len(parts)-1]...)
+				if len(buf) > MaxLine { // dòng không có xuống dòng: ngắt ra để không gom mãi trong RAM
+					parts[len(parts)-1] = buf
+					parts = append(parts, nil)
+					buf = nil
+				}
 				var out []string
 				for _, p := range parts[:len(parts)-1] {
 					t := DecodeReplace(p)

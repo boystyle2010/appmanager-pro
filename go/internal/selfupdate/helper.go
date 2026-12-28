@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 )
 
 // World là Docker + lệnh của container phụ. Test gán hàm giả.
@@ -26,6 +27,7 @@ type World struct {
 	Remove      func(name string, force bool) error
 	Tag         func(imageID, repo, tag string) error
 	ImageOf     func(name string) string
+	IDOf        func(name string) string // ID đầy đủ; "" = không có / không hỏi được
 	HasImage    func(ref string) bool
 	RemoveImage func(id string) error
 	Create      func(name string, body map[string]any, extra map[string]map[string]any) (string, error)
@@ -120,7 +122,7 @@ func (w *World) restoreCompose(job jsonx.Ordered) bool {
 	if cur, err := os.ReadFile(path); err == nil && string(cur) == text {
 		return false
 	}
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+	if err := pyx.WriteText(path, text); err != nil {
 		w.log("[ERROR] Cannot restore docker-compose.yml: " + err.Error())
 		return false
 	}
@@ -144,6 +146,15 @@ func jobWindow(job jsonx.Ordered) int {
 // composeCmd = docker compose [-p project] [--env-file stack.env] -f file ….
 // FIX-34: helper Python không truyền -p nên stack Portainer bị tạo lại sai project.
 func composeCmd(job jsonx.Ordered, compose string, args ...string) []string {
+	if v, _ := job.Get("compose_cmd"); v != nil { // AppManager chạy từ nhiều file: lệnh gốc dựng sẵn, đủ mọi -f
+		if xs, ok := v.([]any); ok && len(xs) > 0 {
+			var cmd []string
+			for _, x := range xs {
+				cmd = append(cmd, pyx.Str(x))
+			}
+			return append(cmd, args...)
+		}
+	}
 	cmd := []string{"docker", "compose"}
 	if p := strings.TrimSpace(job.Str("compose_project")); p != "" {
 		cmd = append(cmd, "-p", p)
@@ -340,8 +351,16 @@ func (w *World) runMode(job jsonx.Ordered) int {
 		}
 	}
 	backup := name + "-amp-old"
-	if w.Remove != nil {
-		_ = w.Remove(backup, true)
+	if msg := w.clearStale(backup); msg != "" {
+		w.writeResult(job, "failed", msg)
+		return 1
+	}
+	if w.IDOf != nil {
+		mark, _ := json.Marshal(leftover{backup, w.IDOf(name)})
+		if err := pyx.WriteOver(leftoverPath(w.DataDir), string(mark)); err != nil {
+			w.writeResult(job, "failed", "Cannot record the update in the data folder: "+err.Error()+"; nothing was changed")
+			return 1
+		}
 	}
 	w.log(fmt.Sprintf("==> Stopping %s and keeping it as %s", name, backup))
 	if w.Stop != nil {
@@ -395,6 +414,7 @@ func (w *World) runMode(job jsonx.Ordered) int {
 			if err := w.Remove(backup, false); err != nil {
 				w.log(fmt.Sprintf("[WARN] Could not remove %s: %s", backup, err.Error()))
 			} else {
+				_ = os.Remove(leftoverPath(w.DataDir))
 				w.log(fmt.Sprintf("==> Removed %s (volumes and data kept)", backup))
 			}
 		}
@@ -451,12 +471,85 @@ func (w *World) runMode(job jsonx.Ordered) int {
 	return 1
 }
 
+const (
+	runsNew       = iota // container mới
+	runsUnchanged        // đúng container cũ, chưa ai thay
+	runsPrevious         // container tạo lại từ bản cũ (đang trả lại thì bị cắt)
+)
+
+// whatRuns: container AppManager đang chạy là bản nào, so với lúc bắt đầu việc.
+func (w *World) whatRuns(job jsonx.Ordered, name string) int {
+	id, img := "", ""
+	if w.IDOf != nil {
+		id = w.IDOf(name)
+	}
+	if w.ImageOf != nil {
+		img = w.ImageOf(name)
+	}
+	oldID, oldImg := job.Str("old_container_id"), job.Str("old_image_id")
+	if oldID != "" && id == oldID {
+		return runsUnchanged
+	}
+	if job.Str("mode") == "update" {
+		if oldImg == "" || img != oldImg {
+			return runsNew
+		}
+		if oldID == "" || id == "" { // việc do bản cũ tạo (chưa ghi ID)
+			return runsUnchanged
+		}
+		return runsPrevious
+	}
+	// recreate: cùng image nên so nội dung compose — đã về bản cũ thì là đang trả lại
+	if v, ok := job.Get("compose_original"); ok && v != nil && job.Str("compose_path") != "" {
+		text, _ := v.(string)
+		if cur, err := os.ReadFile(job.Str("compose_path")); err == nil && string(cur) == text {
+			return runsPrevious
+		}
+	}
+	return runsNew
+}
+
+// leftoverPath = file ghi {"name", "id"} của container cũ mà AppManager đang giữ tạm trong lúc tự cập nhật.
+func leftoverPath(dataDir string) string { return filepath.Join(dataDir, "self-update-leftover.json") }
+
+type leftover struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
+}
+
+// clearStale xoá container "<tên>-amp-old" còn sót của lần tự cập nhật trước: chỉ khi đúng ID đã ghi trong leftoverPath
+// và nó đang dừng. Trùng tên, cùng image cũng không đủ (FIX-54) → trả câu lỗi, không đụng vào.
+func (w *World) clearStale(backup string) string {
+	if w.Exists == nil || !w.Exists(backup) {
+		return ""
+	}
+	var mark leftover
+	if b, err := os.ReadFile(leftoverPath(w.DataDir)); err == nil {
+		_ = json.Unmarshal(b, &mark)
+	}
+	if w.Running != nil && w.Running(backup) || w.IDOf == nil || mark.ID == "" || mark.Name != backup || mark.ID != w.IDOf(backup) {
+		return "A container named " + backup + " already exists and was not left by AppManager. Rename or remove it first; nothing was changed"
+	}
+	if w.Remove != nil {
+		if err := w.Remove(backup, true); err != nil {
+			return "Cannot remove the leftover container " + backup + ": " + err.Error() + "; nothing was changed"
+		}
+	}
+	_ = os.Remove(leftoverPath(w.DataDir))
+	return ""
+}
+
 func (w *World) recover(job jsonx.Ordered) {
 	name := job.Str("container")
 	backup := name + "-amp-old"
 	w.log("==> The self-update was interrupted (power loss or Docker restart); recovering AppManager...")
 	cur := w.Exists != nil && w.Exists(name)
 	old := w.Exists != nil && w.Exists(backup)
+	oldID := job.Str("old_container_id")
+	if old && oldID != "" && w.IDOf != nil && w.IDOf(backup) != oldID {
+		w.log("==> " + backup + " was not created by this update; it is left alone")
+		old = false
+	}
 	window := jobWindow(job)
 	if cur {
 		if w.Start != nil {
@@ -464,8 +557,19 @@ func (w *World) recover(job jsonx.Ordered) {
 		}
 		ok, reason := w.healthy(name, window)
 		if ok {
-			if old && w.Remove != nil {
-				_ = w.Remove(backup, false)
+			switch w.whatRuns(job, name) {
+			case runsUnchanged: // FIX-44: bị cắt trước khi thay container — bản cũ vẫn chạy, không phải thành công
+				w.restoreCompose(job)
+				w.writeResult(job, "failed", "Interrupted before the change was applied; the previous version is still running")
+				return
+			case runsPrevious:
+				w.writeResult(job, "rolled_back", "Interrupted; previous version restored")
+				return
+			}
+			if old && oldID != "" && w.Remove != nil { // không biết ID thì chỉ trùng tên: không xoá
+				if w.Remove(backup, false) == nil {
+					_ = os.Remove(leftoverPath(w.DataDir))
+				}
 			}
 			w.writeResult(job, "success", "Completed after an interruption")
 			return

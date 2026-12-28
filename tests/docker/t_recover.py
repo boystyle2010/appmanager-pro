@@ -17,13 +17,16 @@ def crash_at(name, image, marker, extra_wait=0.0):
     p.wait(); return buf
 def state(n):
     out = sh(f"docker inspect -f '{{{{.State.Status}}}} {{{{.Config.Image}}}}' {n} 2>/dev/null"); return out
-def startup_recovery():
-    """Khởi động AppManager (lifespan chạy phục hồi) rồi tắt."""
+def startup_recovery(done=None):
+    """Khởi động AppManager (lifespan chạy phục hồi) rồi tắt. done: chờ thêm lượt xem lại mỗi phút tới khi điều kiện đúng."""
     port = "8799"
     p = subprocess.Popen(amp_argv(port), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     for _ in range(40):
         time.sleep(1)
         if sh(f"curl -s -o /dev/null -w '%{{http_code}}' localhost:{port}/login") == "200": break
+    for _ in range(100 if done else 0):
+        if done(): break
+        time.sleep(2)
     p.terminate(); err = p.communicate(timeout=20)[1]
     return [l for l in err.splitlines() if "Recovery" in l]
 
@@ -48,11 +51,11 @@ check("R1 data still there", sh("docker exec web cat /data/file.txt") == "persis
 # R2: chết khi container mới đã chạy (đang kiểm tra sức khoẻ)
 crash_at("web", f"{M}/nginx:1.27-alpine", "Checking the new container", extra_wait=4)
 check("R2 crash during health check: both containers exist", "running" in state("web") and state("web-amp-old"), (state("web"), state("web-amp-old")))
-logs = startup_recovery()
+logs = startup_recovery(lambda: not state("web-amp-old"))
 check("R2 recovery keeps the running new container (1.27) and removes the old one", state("web").startswith("running") and "1.27" in state("web") and not state("web-amp-old"), (state("web"), logs))
 # R3: container mới hỏng (restart liên tục) và tiến trình chết giữa chừng
 crash_at("bb-fail", f"{M}/busybox:1.36", "Checking the new container", extra_wait=5)
-logs = startup_recovery()
+logs = startup_recovery(lambda: not state("bb-fail-amp-old"))
 check("R3 broken new container + crash: old one restored and running (1.35)", state("bb-fail").startswith("running") and "1.35" in state("bb-fail") and not state("bb-fail-amp-old"), (state("bb-fail"), logs))
 # R5: container vốn đang DỪNG bị cắt ngang -> phục hồi nhưng vẫn để dừng
 crash_at("bb-stopped", f"{M}/busybox:1.36", "Creating bb-stopped from")

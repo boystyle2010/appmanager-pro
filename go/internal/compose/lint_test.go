@@ -3,7 +3,9 @@ package compose
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/boystyle2010/appmanager-pro/go/internal/jsonx"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyref"
@@ -116,4 +118,41 @@ func pairs(text string, msgs []string) [][2]string {
 		out = append(out, [2]string{text, m})
 	}
 	return out
+}
+
+// FIX-63: dòng rất dài / lồng rất sâu — tìm vị trí lỗi phải xong trong vài giây.
+func TestLintLongLinesFinishQuickly(t *testing.T) {
+	rep := strings.Repeat
+	for name, c := range map[string]struct {
+		text      string
+		line, col int // 0 = không kiểm
+		code      string
+	}{
+		"40000 brackets": {rep("[", 40000) + rep("]", 40000), 1, 101, "yaml"},
+		"40000 dashes":   {"a: 1\nb:\n" + rep("- ", 40000) + "a", 3, 201, "yaml"},
+		"40000 maps":     {"x: " + rep("{a: ", 40000) + "1" + rep("}", 40000), 1, 404, "yaml"},
+		"wrong closer":   {"a: [" + rep("a, ", 60000) + "}", 1, 0, "yaml"},
+		"map in a list":  {"a: [" + rep("a, ", 60000) + "b: c: d]", 1, 0, ""},
+		"missing comma":  {"a: [" + rep("a, ", 60000) + "'b' 'c']", 1, 0, "yaml"},
+		"two values":     {"a: " + rep("b", 50000) + ": c", 1, 50004, "yaml_mapping"},
+		"unknown alias":  {"a: [" + rep("a, ", 60000) + "*nope]", 1, 180005, "yaml_alias"},
+		"bad character":  {"a: [" + rep("a, ", 60000) + "@x]", 1, 0, "yaml"},
+		"many lines":     {"a: [\n" + rep("  a,\n", 60000) + "'b' 'c']", 0, 0, "yaml"},
+		"long lines":     {"a: [\n" + rep("  "+rep("a, ", 1000)+"\n", 200) + "'b' 'c']", 0, 0, "yaml"},
+	} {
+		start := time.Now()
+		got := Lint(c.text)
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("%s: %s", name, took)
+		}
+		if len(got) == 0 {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		line, _ := got[0].Get("line")
+		col, _ := got[0].Get("col")
+		if c.line != 0 && line != c.line || c.col != 0 && col != c.col || c.code != "" && got[0].Str("code") != c.code {
+			t.Errorf("%s: %v", name, got[0])
+		}
+	}
 }

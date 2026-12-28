@@ -632,10 +632,12 @@ window.AMP_PARTS.push(function (dict, gradients) {
           else if (!users.length) out.push({ tone: 'warn', text: tf('upImageDelete', { image: c.image || '' }) });
           else if (u.imageChoice === 'keep') out.push({ tone: 'ok', text: tf('upImageKeepUsed', { list: names }) });
           else out.push({ tone: 'danger', text: tf('upImageRemoveUsers', { list: names }) });
-          if (a.appdata_path) out.push(u.removeAppdata
-            ? { tone: 'danger', text: tf('upDataDelete', { path: a.appdata_path })
-                + ((c.appdata_users || []).length ? ' ' + tf('upDataShared', { list: c.appdata_users.join(', ') }) : '') }
-            : { tone: 'ok', text: tf('upDataKeep', { path: a.appdata_path }) });
+          // Máy chủ chỉ xoá thư mục của riêng app (appdata_delete), và giữ lại khi app khác đang dùng.
+          const dataDirs = (c.appdata_delete || [a.appdata_path]).join(', ');
+          if (a.appdata_path) out.push(!u.removeAppdata ? { tone: 'ok', text: tf('upDataKeep', { path: a.appdata_path }) }
+            : !dataDirs ? { tone: 'ok', text: tf('upDataNone', { path: a.appdata_path }) }
+            : (c.appdata_users || []).length ? { tone: 'ok', text: tf('upDataShared', { path: dataDirs, list: c.appdata_users.join(', ') }) }
+            : { tone: 'danger', text: tf('upDataDelete', { path: dataDirs }) });
           out.push({ tone: 'info', text: tf('upBackupsKept') });
           return out;
         },

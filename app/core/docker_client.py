@@ -10,6 +10,7 @@ import docker
 from docker.errors import DockerException, NotFound
 from ruamel.yaml import YAML
 
+from app.core import compose_owner, yaml_safe
 from app.core.database import get_all_app_prefs, get_all_update_cache
 
 APP_VERSION = "0.35.13"
@@ -64,7 +65,9 @@ def load_casaos_metadata() -> dict[str, dict[str, Any]]:
 
         try:
             with compose_file.open("r", encoding="utf-8") as f:
-                data = yaml_parser.load(f) or {}
+                data = yaml_safe.load(yaml_parser, f.read()) or {}
+            if not isinstance(data, dict):
+                continue
         except Exception:
             continue
 
@@ -252,9 +255,55 @@ def translate_portainer_path(path: str, root: str) -> str:
     return path
 
 
-def compose_cmd(compose_path: str) -> list[str]:
-    """Lệnh docker compose cho một file; stack Portainer cần đúng tên project (-p) và file biến stack.env."""
+# tên container -> {files, project, folder} của app chạy từ NHIỀU file compose (cập nhật mỗi lần liệt kê app)
+COMPOSE_SETS: dict[str, dict[str, Any]] = {}
+
+
+class ComposeFilesError(RuntimeError):
+    """App chạy từ nhiều file compose mà không dùng được đủ các file: không được chạy lại bằng một file."""
+
+    def __init__(self, container: str, files: list[str], problem: str):
+        super().__init__(f"{container or 'This app'} runs from several compose files and they cannot all be used "
+                         f"({problem}): {', '.join(files)}")
+
+
+def compose_files(container: str) -> list[str]:
+    """Mọi file compose của container khi nó chạy từ nhiều file và dùng được hết; [] = chỉ một file / không dùng được."""
+    many = COMPOSE_SETS.get(container) or {}
+    return [] if many.get("problem") else list(many.get("files") or [])
+
+
+def check_compose_files(cmd: list[str], container: str = "") -> list[str]:
+    """
+    Kiểm lại ngay trước khi chạy một lệnh đã dựng từ trước: mọi file -f còn đó không (nhiều file). Lệnh của cả một lần
+    cập nhật được dựng MỘT lần lúc bắt đầu: danh sách app được đọc lại liên tục, dựng lại giữa chừng có thể ra lệnh khác.
+    """
+    files = [v for k, v in zip(cmd, cmd[1:]) if k == "-f"]
+    gone = next((f for f in files if not Path(f).is_file()), "") if len(files) > 1 else ""
+    if gone:
+        raise ComposeFilesError(container, files, f"{gone} cannot be read")
+    return cmd
+
+
+def compose_cmd(compose_path: str, container: str = "") -> list[str]:
+    """
+    Lệnh docker compose cho một app; stack Portainer cần đúng tên project (-p) và file biến stack.env.
+    App chạy từ nhiều file: phải đưa đủ các file, đúng thứ tự — thiếu một file là mất cấu hình trong file đó, nên không
+    dùng được đủ thì ném ComposeFilesError chứ không chạy bằng một file.
+    """
     cmd = ["docker", "compose"]
+    many = COMPOSE_SETS.get(container)
+    if many:
+        problem = many.get("problem") or ""
+        if not problem and str(compose_path) not in many["files"]:
+            problem = f"{compose_path} is not one of them"
+        if problem:
+            raise ComposeFilesError(container, many["files"], problem)
+        cmd += ["-p", many["project"], "--project-directory", many["folder"]]
+        env_file = Path(many["files"][0]).parent / "stack.env"
+        if many["portainer"] and env_file.is_file():
+            cmd += ["--env-file", str(env_file)]
+        return check_compose_files(cmd + [x for f in many["files"] for x in ("-f", f)])
     project = COMPOSE_PROJECTS.get(str(compose_path))
     if project:
         cmd += ["-p", project]
@@ -329,6 +378,14 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             or casaos_meta_map.get(project)
             or casaos_meta_map.get(c.name.lower())
         ) if project else None
+        origin = compose_owner.of(labels, image_labels, img_obj, image_ref)
+        foreign = ""  # file có thật mà nhãn chỉ tới nhưng không phải của container này (FIX-42)
+        meta_only = False
+        if meta and not origin.owns(service, meta["compose_path"]):
+            if origin.by_compose:  # app compose thật chạy từ file khác: vẫn lấy tên / icon CasaOS, không dùng file
+                meta_only = True
+            else:
+                foreign, meta = meta["compose_path"], None
 
         is_self = (
             c.id.startswith(own_hostname)
@@ -366,19 +423,43 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             portainer_stack = True
         else:
             portainer_stack = False
-        compose_path = ""
-        if config_files:
-            first_cfg = config_files.split(",")[0].strip()
+        compose_path, missing = "", ""
+        many: dict[str, Any] = {}
+        files = [x.strip() for x in config_files.split(",") if x.strip()]
+        if len(files) > 1 and Path(config_files).is_file():
+            files = [config_files]  # một file mà tên có dấu phẩy
+        if len(files) > 1:
+            missing = next((f for f in files if not Path(f).is_file()), "")
+            if not missing:
+                compose_path = origin.pick(service, files)
+                foreign = "" if compose_path else files[0]
+            many = {"files": files, "project": labels.get("com.docker.compose.project") or project,
+                    "folder": working_dir or str(Path(files[0]).parent), "portainer": portainer_stack,
+                    "problem": "" if compose_path else f"{missing} cannot be read" if missing
+                    else "they do not match this container"}
+        elif config_files:
+            first_cfg = files[0] if files else ""
             if first_cfg and Path(first_cfg).is_file():
-                compose_path = first_cfg
-        if not compose_path and working_dir:
+                if origin.owns(service, first_cfg):
+                    compose_path = first_cfg
+                else:
+                    foreign = first_cfg
+        # Nhiều file mà thiếu / không khớp: không thử file khác, chạy lại bằng một file sẽ mất cấu hình của các file còn lại
+        if not compose_path and working_dir and len(files) < 2:
             for candidate in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"):
                 p = Path(working_dir) / candidate
                 if p.is_file():
-                    compose_path = str(p)
+                    if origin.owns(service, str(p)):
+                        compose_path = str(p)
+                    else:
+                        foreign = str(p)
                     break
-        if not compose_path and meta:
+        if not compose_path and meta and not meta_only and len(files) < 2:
             compose_path = meta["compose_path"]
+        if many:  # gán một lần: luồng khác có thể đang đọc
+            COMPOSE_SETS[c.name] = many
+        else:
+            COMPOSE_SETS.pop(c.name, None)
         if compose_path and portainer_stack and project:
             COMPOSE_PROJECTS[compose_path] = labels.get("com.docker.compose.project") or project
         from app.core.run_manager import manage_kind
@@ -397,6 +478,10 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             pass  # quản lý trực tiếp (tạo lại container), không cần compose
         elif manage == "external":
             hint = {"compose_issue": "external", "compose_expected": "", "compose_mount": ""}
+        elif not has_compose and missing:
+            hint = compose_hint("", missing, portainer_root)
+        elif not has_compose and foreign:
+            hint = {"compose_issue": "mismatch", "compose_expected": foreign, "compose_mount": ""}
         elif not has_compose:
             hint = compose_hint(labels.get("com.docker.compose.project.working_dir") or "",
                                 labels.get("com.docker.compose.project.config_files") or "", portainer_root)
@@ -462,6 +547,7 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
                 "scheme": scheme,
                 "index": index_path,
                 "compose_path": compose_path,
+                "compose_files": files if has_compose and len(files) > 1 else [],
                 "appdata_path": appdata_path,
                 # compose: cần đọc được file; docker run: tạo lại trực tiếp (trừ AppManager — đợt sau)
                 "can_update": has_compose or manage == "run",
@@ -568,18 +654,29 @@ def image_users_sync(image_id: str, exclude: str = "") -> list[dict[str, Any]]:
     return out
 
 
-def mount_users_sync(path: str, exclude: str = "") -> list[str]:
-    """Container khác đang mount thư mục `path` (hoặc thư mục con / cha của nó)."""
+def _uses_folder(src: str, path: str, root: str) -> bool:
+    src, path, root = src.rstrip("/"), path.rstrip("/"), root.rstrip("/")
+    if not src or not path or not (src == path or src.startswith(path + "/") or path.startswith(src + "/")):
+        return False
+    return src != root and not root.startswith(src + "/")
+
+
+def folder_users_sync(path: str, exclude: str = "") -> list[str]:
+    """
+    Container khác đang mount thư mục `path`, thư mục con, hoặc thư mục cha nằm trong AppData. Container mount cả
+    AppData hay cao hơn (trình quản lý file, chính AppManager) không tính. Không hỏi được Docker -> lỗi.
+    """
     if not path:
         return []
-    p = path.rstrip("/")
+    root = str(APPDATA_DIR)
     out = []
     for c in get_docker_client().containers.list(all=True):
         if c.name == exclude:
             continue
         for m in c.attrs.get("Mounts") or []:
-            src = (m.get("Source") or "").rstrip("/")
-            if src and (src == p or src.startswith(p + "/") or p.startswith(src + "/")) and m.get("Type") == "bind":
+            src = m.get("Source") or ""
+            if m.get("Type") == "bind" and (_uses_folder(src, path, root) or _uses_folder(
+                    os.path.realpath(src), os.path.realpath(path), os.path.realpath(root))):
                 out.append(c.name)
                 break
     return out

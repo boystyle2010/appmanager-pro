@@ -259,7 +259,7 @@ func PublicSub(sub jsonx.Ordered) jsonx.Ordered {
 	}
 	return jsonx.Ordered{{Key: "id", Val: get(sub, "id")}, {Key: "name", Val: def("name", "")}, {Key: "user", Val: def("user", "")},
 		{Key: "service", Val: service}, {Key: "ep", Val: hex.EncodeToString(sum[:])[:16]}, {Key: "created", Val: def("created", int64(0))},
-		{Key: "last_ok", Val: def("last_ok", int64(0))}, {Key: "last_error", Val: def("last_error", "")}}
+		{Key: "last_ok", Val: def("last_ok", int64(0))}, {Key: "last_error", Val: redact.Text(sub.Str("last_error"), sub.Str("endpoint"), sub.Str("auth"))}}
 }
 
 func isSpace(r rune) bool { return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f) }

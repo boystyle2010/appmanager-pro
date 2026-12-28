@@ -38,12 +38,7 @@ real_notify = notify.notify
 def rec_notify(event, title, body="", data=None):
     calls.append([event, title, body, data])
     return 0
-notify._ensure_worker = lambda: None
-class Q:
-    def put(self, item):
-        ch, title, body, event, data = item
-        queued.append([ch["id"], title, body, event, data])
-notify._q = Q()
+notify._enqueue = lambda ch, title, body, event, data: queued.append([ch["id"], title, body, event, data])
 vulnscan.after_update = lambda c: after.append(c)
 Usage = collections.namedtuple("Usage", "total used free")
 disk = {}

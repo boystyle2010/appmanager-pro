@@ -2,20 +2,25 @@ package compose
 
 import (
 	"context"
+	"github.com/boystyle2010/appmanager-pro/go/internal/yamlx"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v4"
+	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 )
 
 // ValidateCompose = validate_compose_yaml(): cú pháp rồi `docker compose config -q`.
 // Câu lỗi của thư viện YAML có thể khác ruamel (ALLOWED_DIFF); tiền tố "YAML syntax error: " giữ nguyên.
-func ValidateCompose(text, dir string) (bool, string) {
+func ValidateCompose(text, dir string) (bool, string) { return ValidateComposeSet(text, dir, "", nil) }
+
+// ValidateComposeSet: app chạy từ nhiều file — base = lệnh gốc đủ mọi -f, file `path` trong đó được thay bằng nội dung mới.
+func ValidateComposeSet(text, dir, path string, base []string) (bool, string) {
 	var parsed map[string]any
-	if err := yaml.Unmarshal([]byte(text), &parsed); err != nil {
+	if err := yamlx.UnmarshalMap([]byte(text), &parsed); err != nil {
 		return false, "YAML syntax error: " + err.Error()
 	}
 	if _, ok := parsed["services"].(map[string]any); !ok {
@@ -25,13 +30,23 @@ func ValidateCompose(text, dir string) (bool, string) {
 		return false, err.Error()
 	}
 	tmp := filepath.Join(dir, ".appmanager-validate.tmp.yml")
-	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+	if err := pyx.WriteOver(tmp, text); err != nil {
 		return false, err.Error()
 	}
 	defer os.Remove(tmp)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", tmp, "config", "-q")
+	args := []string{"docker", "compose", "-f", tmp}
+	if path != "" && slices.Contains(base, path) {
+		args = slices.Clone(base)
+		for i := range args {
+			if args[i] == path {
+				args[i] = tmp
+			}
+		}
+	}
+	args = append(args, "config", "-q")
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
