@@ -13,7 +13,7 @@ import struct
 import time
 from pathlib import Path
 
-from lib import Server, check, summary
+from lib import IMPL, Server, check, summary
 
 import os  # noqa: E402
 import sys  # noqa: E402
@@ -24,6 +24,7 @@ from app.core import config_backup as cbk  # noqa: E402
 
 PW_A, PW_M, PW_K, PW_B = "Boss-Passw0rd!1", "Minh-Passw0rd!1", "Khach-Passw0rd!1", "Bnew-Passw0rd!1"
 BAK = "backup pass 123"
+SECRETS = 6  # topic ntfy, 2FA của boss, Token máy phụ, Client Secret SSO, Token registry, GitHub Token
 _ip = [0]
 
 
@@ -74,7 +75,7 @@ try:
     cur = r.json()
     c = cur.get("current", {})
     check("B-cfg-01", "sections: 8 parts in order, summary with counts (accounts 3 / admins 1, tokens, notify, servers, sso, registry, rules)",
-          r.status_code == 200 and list(cur) == ["sections", "current", "safety"]
+          r.status_code == 200 and list(cur) == ["sections", "current", "safety", "sealed", "last_export"] and cur["last_export"] == 0 and cur["sealed"] is (IMPL == "go")
           and cur["sections"] == ["accounts", "sso", "tokens", "notify", "servers", "registry", "app_rules", "settings"]
           and list(c) == cur["sections"] and c["accounts"]["count"] == 3 and c["accounts"]["admins"] == 1
           and c["accounts"]["items"][1] == {"username": "minh", "role": "operator", "disabled": False, "sso": False}
@@ -134,7 +135,7 @@ try:
     r = b.post("/api/config/inspect", json={"data": data, "password": BAK})
     ins = r.json()
     check("B-cfg-05", "inspect: header (app_version, created, host, sections) + summary identical to A's summary",
-          r.status_code == 200 and list(ins) == ["header", "summary"] and list(ins["header"]) == ["app_version", "created", "host", "sections"]
+          r.status_code == 200 and list(ins) == ["header", "summary", "secrets"] and ins["secrets"] == SECRETS and list(ins["header"]) == ["app_version", "created", "host", "sections"]
           and ins["header"]["sections"] == cur["sections"] and ins["header"]["created"] == env["created"] and ins["summary"] == c, r.text)
     check("B-cfg-05b", "inspect changes nothing on B", B.sql("SELECT COUNT(*) FROM users") == [(1,)])
 

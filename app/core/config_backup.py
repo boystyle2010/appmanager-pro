@@ -57,6 +57,10 @@ class ConfigError(Exception):
     pass
 
 
+class WrongPassword(ConfigError):
+    pass
+
+
 # ---------------------------------------------------------------- thu thập
 def _table(conn, sql: str) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(sql).fetchall()]
@@ -128,6 +132,30 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
     return s
 
 
+def secret_count(data: dict[str, Any]) -> int:
+    """Số bí mật đang có giá trị trong file (chỉ đếm; mã băm mật khẩu / Token không tính)."""
+    from app.core.notify import SECRET_FIELDS
+
+    def obj(sec: str, key: str) -> dict:
+        try:
+            v = json.loads((data.get(sec) or {}).get(key) or "{}")
+            return v if isinstance(v, dict) else {}
+        except Exception:
+            return {}
+
+    def rows(sec: str, key: str) -> list[dict]:
+        return [x for x in _jl((data.get(sec) or {}).get(key)) if isinstance(x, dict)]
+
+    found = [u.get("totp_secret") for u in data.get("accounts") or []]
+    found += [(data.get("settings") or {}).get("github_token"), obj("sso", "oidc_config").get("client_secret"),
+              obj("sso", "homeos_link").get("secret"), obj("notify", "webpush_vapid")]
+    found += [x.get("token") for x in rows("servers", "remote_servers") + rows("registry", "registry_logins")]
+    for ch in rows("notify", "notify_channels"):
+        cfg = ch.get("config") if isinstance(ch.get("config"), dict) else {}
+        found += [cfg.get(f) for f in SECRET_FIELDS.get(str(ch.get("type")), ())]
+    return sum(bool(x) for x in found)
+
+
 # ---------------------------------------------------------------- mã hoá
 def _key(password: str, salt: bytes, kdf: dict[str, int]) -> bytes:
     n, r, p = int(kdf["n"]), int(kdf["r"]), int(kdf["p"])
@@ -175,7 +203,7 @@ def decrypt(text: str, password: str) -> tuple[dict[str, Any], dict[str, Any]]:
     try:
         plain = aes.gcm_decrypt(_key(password or "", salt, kdf), nonce, ct, aad)
     except ValueError:
-        raise ConfigError("Wrong password, or the file was damaged / changed")
+        raise WrongPassword("Wrong password, or the file was damaged / changed")
     try:
         inner = json.loads(zlib.decompress(plain))
         assert inner.get("format") == FORMAT and isinstance(inner.get("data"), dict)

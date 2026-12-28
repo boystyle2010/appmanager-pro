@@ -43,3 +43,7 @@
 - A single log line larger than 4 MB shows its newest part instead of an empty or oversized log window.
 - Editing the settings of a `docker run` app checks the new container before the previous one is removed, and downloads a new image when needed.
 - After saving a compose file, the progress of the background check is shown again.
+- Settings → About can create a short diagnostics text for a bug report: version, uptime, memory and database size, leftover update containers and files, and the name and result of the last 10 updates. It never contains Tokens, settings, environment values, paths or compose files, only a signed-in administrator can open it, and it is not saved or sent anywhere.
+- Settings → Configuration backup can check an `.ampbak` file without restoring it: export date, version, number of accounts, settings and saved secrets, and whether it has an active administrator. Nothing on the server is changed.
+- Opening an `.ampbak` file is limited to 5 wrong passwords in 15 minutes per address, for checking and for restoring. Signing in is not affected.
+- When the secrets are encrypted and no full configuration backup was exported in the last 30 days, Settings shows a reminder.

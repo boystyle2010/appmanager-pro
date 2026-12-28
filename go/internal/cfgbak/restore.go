@@ -354,3 +354,40 @@ func (s *Service) sealUser(tx *sql.Tx, name string, held map[string]string) erro
 	}
 	return nil
 }
+
+// SecretCount = secret_count(): số bí mật đang có giá trị trong file (chỉ đếm; mã băm mật khẩu / Token không tính).
+func SecretCount(data jsonx.Ordered, channelFields map[string][]string) int64 {
+	n := int64(0)
+	add := func(v any) {
+		if pyx.Truthy(v) {
+			n++
+		}
+	}
+	raw := func(sec, key string) any { return get(obj(get(data, sec)), key) }
+	inner := func(sec, key string) jsonx.Ordered {
+		s, _ := raw(sec, key).(string)
+		v, _ := jsonx.Loads([]byte(s))
+		return obj(v)
+	}
+	users, _ := get(data, "accounts").([]any)
+	for _, u := range users {
+		add(get(obj(u), "totp_secret"))
+	}
+	add(raw("settings", "github_token"))
+	add(get(inner("sso", "oidc_config"), "client_secret"))
+	add(get(inner("sso", "homeos_link"), "secret"))
+	if len(inner("notify", "webpush_vapid")) > 0 {
+		n++
+	}
+	for _, x := range append(jl(raw("servers", "remote_servers")), jl(raw("registry", "registry_logins"))...) {
+		add(get(obj(x), "token"))
+	}
+	for _, x := range jl(raw("notify", "notify_channels")) {
+		c := obj(x)
+		kind, _ := get(c, "type").(string)
+		for _, f := range channelFields[kind] {
+			add(get(obj(get(c, "config")), f))
+		}
+	}
+	return n
+}
