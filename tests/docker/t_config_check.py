@@ -72,11 +72,16 @@ class Docker(http.server.BaseHTTPRequestHandler):
 
 
 def dump():
+    # notify_seen_updates: lần kiểm tra cập nhật đầu tiên sau khi khởi động tự ghi, không liên quan tới file đang thử
     c = sqlite3.connect(D / "appmanager.db")
     try:
-        return "\n".join(c.iterdump())
+        return "\n".join(x for x in c.iterdump() if "notify_seen_updates" not in x)
     finally:
         c.close()
+
+
+def settings():
+    return [x for x in dump().split("\n") if x.startswith('INSERT INTO "settings"')]
 
 
 def sql(q, *a):
@@ -90,7 +95,7 @@ def sql(q, *a):
 
 fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Docker)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
-env = {**os.environ, "APP_DATA_DIR": str(D), "DOCKER_HOST": f"tcp://127.0.0.1:{fake.server_port}", "MY_SECRET": MARK, "TRUSTED_PROXIES": "127.0.0.1"}
+env = {**os.environ, "APP_DATA_DIR": str(D), "DOCKER_HOST": f"tcp://127.0.0.1:{fake.server_port}", "MY_SECRET": MARK, "AMP_GIT_SHA": MARK + "\ninjected: line", "TRUSTED_PROXIES": "127.0.0.1"}
 srv = subprocess.Popen(argv(), cwd=ROOT, env=env, stdout=open(S / "server.log", "w"), stderr=subprocess.STDOUT)
 try:
     for _ in range(120):
@@ -156,6 +161,9 @@ try:
     full = web.post("/api/config/export", json={"password": PW}).json()["data"]
     check("E3 a full export is remembered", abs(web.get("/api/config/sections").json()["last_export"] - time.time()) < 60)
     check("E4 the time is not part of the backup", "config_last_export" not in json.dumps(web.post("/api/config/inspect", json={"data": full, "password": PW}).json()))
+    sql("UPDATE settings SET value = 'rubbish' WHERE key = 'config_last_export'")
+    bad = web.get("/api/config/sections")
+    check("E5 a broken export time counts as never exported", bad.status_code == 200 and bad.json()["last_export"] == 0, bad.text)
 
     # --- kiểm tra file
     before = dump()
@@ -186,9 +194,9 @@ try:
     check("L5 the right password starts the count again", ok == 200 and attempt("10.0.0.3", PW).status_code == 200)
     broken = json.loads(full)
     broken["data"] = ("B" if broken["data"][0] != "B" else "C") + broken["data"][1:]
-    before = dump().count("INSERT INTO \"settings\"")
+    before = settings()
     r = attempt("10.0.0.4", PW, json.dumps(broken))
-    check("V5 one changed byte: refused, nothing written", r.status_code == 400 and dump().count("INSERT INTO \"settings\"") == before, r.text)
+    check("V5 one changed byte: refused, nothing written", r.status_code == 400 and settings() == before, r.text)
     log = (S / "server.log").read_text()
     check("V6 no password in the server log or the activity log", PW not in log and "wrong-password" not in log and PW not in dump() and "wrong-password" not in dump())
 finally:
