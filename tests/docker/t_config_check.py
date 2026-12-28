@@ -95,7 +95,7 @@ def sql(q, *a):
 
 fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Docker)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
-env = {**os.environ, "APP_DATA_DIR": str(D), "DOCKER_HOST": f"tcp://127.0.0.1:{fake.server_port}", "MY_SECRET": MARK, "AMP_GIT_SHA": MARK + "\ninjected: line", "TRUSTED_PROXIES": "127.0.0.1"}
+env = {**os.environ, "APP_DATA_DIR": str(D), "DOCKER_HOST": f"tcp://127.0.0.1:{fake.server_port}", "MY_SECRET": MARK, "AMP_GIT_SHA": MARK + "\ninjected: line", "AMP_BUILD_TIME": MARK, "TRUSTED_PROXIES": "127.0.0.1"}
 srv = subprocess.Popen(argv(), cwd=ROOT, env=env, stdout=open(S / "server.log", "w"), stderr=subprocess.STDOUT)
 try:
     for _ in range(120):
@@ -128,6 +128,10 @@ try:
     t = r.text
     print(t)
     lines = t.splitlines()
+    about = web.get("/api/about")
+    ab = about.json()
+    check("A1 about page: no environment value", about.status_code == 200 and MARK not in about.text and "injected" not in about.text, about.text)
+    check("A2 about page: build of the running files, both fields kept", f"build: {ab.get('build') or 'unknown'}" in lines and (ab["runtime"] == "go" or ab.get("built") == "") and "built" in ab, about.text)
     check("D1 plain text, not cached", r.status_code == 200 and r.headers["content-type"].startswith("text/plain") and r.headers.get("cache-control") == "no-store", r.headers)
     check("D2 no secret, path, environment value or message in it", MARK not in t and "/DATA" not in t and str(D) not in t and "amp_" not in t, t)
     check("D3 only the fixed fields", [x.split(":")[0] for x in lines[1:12]] == [

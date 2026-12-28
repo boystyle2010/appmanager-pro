@@ -1465,7 +1465,7 @@ async def api_about(_: str = Depends(require_user)):
     """Trang Giới thiệu. Không đưa vào OpenAPI (ảnh chụp /openapi.json không đổi)."""
     from app.core.about_info import collect
 
-    return await asyncio.to_thread(collect)
+    return await asyncio.to_thread(collect, BUILD_ID)
 
 
 @app.post("/api/apps/{container_name}/update", status_code=202)

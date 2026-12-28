@@ -61,8 +61,10 @@ def _self_image(docker_ok: list[bool]) -> str:
     return ""
 
 
-def collect() -> dict:
-    """Các khoá và thứ tự cố định — bản Go trả cùng các khoá này."""
+def collect(build: str) -> dict:
+    """Các khoá và thứ tự cố định — bản Go trả cùng các khoá này.
+    `build` = mã build của các file đang chạy; bản Python không biết giờ dựng nên `built` để trống.
+    Không lấy hai giá trị này từ biến môi trường: người chỉ xem cũng đọc được trang này."""
     up = _read("/proc/uptime").split()
     host_seconds = int(float(up[0])) if up else 0
     docker_ok: list[bool] = []
@@ -72,8 +74,8 @@ def collect() -> dict:
 
     return {
         "version": APP_VERSION,
-        "build": os.environ.get("AMP_GIT_SHA", "").strip(),
-        "built": os.environ.get("AMP_BUILD_TIME", "").strip(),
+        "build": build,
+        "built": "",
         "image": image,
         "runtime": "python",
         "runtime_version": platform.python_version(),
