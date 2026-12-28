@@ -96,7 +96,9 @@
         auditItems: [], auditUser: '',
         me: { username: '', role: 'admin', auth_source: 'local' },
         cfgState: { loading: false, sections: [], current: {}, safety: [], exp: { pw: '', pw2: '', sel: {}, busy: false, error: '' },
-                    imp: { name: '', text: '', pw: '', info: null, sel: {}, busy: false, error: '', result: null } },
+                    imp: { name: '', text: '', pw: '', info: null, sel: {}, busy: false, error: '', result: null },
+                    ver: { name: '', text: '', pw: '', info: null, busy: false, error: '' }, sealed: false, lastExport: 0 },
+        diag: { text: '', busy: false },
         homeosLink: { cfg: null, accounts: [], form: { enabled: false, account: '' }, secret: '', confirmNew: false, loading: false, saving: false, error: '' },
         ssoState: { cfg: null, form: {}, secret: '', redirect: '', loading: false, saving: false, testing: false, test: null, error: '', saved: false },
         usersState: { list: [], loading: false, form: { open: false, isNew: true, username: '', role: 'viewer', password: '', disabled: false, busy: false, error: '' } },
@@ -536,10 +538,14 @@
             const data = await res.json();
             if (!res.ok) throw new Error(data.detail || 'Failed');
             st.sections = data.sections; st.current = data.current; st.safety = data.safety || [];
+            st.sealed = !!data.sealed; st.lastExport = data.last_export || 0;
             if (!Object.keys(st.exp.sel).length) data.sections.forEach(x => { st.exp.sel[x] = true; });
           } catch (err) { this.showToast(err.message); }
           finally { st.loading = false; }
         },
+
+        // Bí mật đã khoá bằng file khoá mà hơn 30 ngày chưa xuất bản đủ mọi phần
+        cfgOverdue() { const s = this.cfgState; return s.sealed && Date.now() / 1000 - s.lastExport > 30 * 86400; },
 
         cfgCount(sum, sec) {
           const x = (sum || {})[sec];
@@ -568,13 +574,13 @@
             this._download(data.filename, data.data);
             this.showToast(this.t('cfgExported').replace('{f}', data.filename));
             e.pw = ''; e.pw2 = '';
+            if (sections.length === this.cfgState.sections.length) this.cfgState.lastExport = Math.floor(Date.now() / 1000);
           } catch (err) { e.error = err.message; }
           finally { e.busy = false; }
         },
 
-        pickConfigFile(ev) {
+        pickConfigFile(ev, i = this.cfgState.imp) {
           const f = ev.target.files && ev.target.files[0];
-          const i = this.cfgState.imp;
           Object.assign(i, { name: '', text: '', info: null, sel: {}, error: '', result: null });
           if (!f) return;
           if (f.size > 20 * 1024 * 1024) { i.error = this.t('cfgTooBig'); return; }
@@ -582,6 +588,31 @@
           r.onload = () => { i.name = f.name; i.text = String(r.result || ''); };
           r.onerror = () => { i.error = this.t('cfgReadFail'); };
           r.readAsText(f);
+        },
+
+        // Chỉ mở ra xem: không có nút khôi phục, mật khẩu và nội dung file bỏ ngay sau khi xem được
+        async verifyConfig() {
+          const v = this.cfgState.ver;
+          v.busy = true; v.error = ''; v.info = null;
+          try {
+            const { res, data } = await this._postJson('/api/config/inspect', { data: v.text, password: v.pw });
+            if (!res.ok) throw new Error(data.detail || 'Failed');
+            v.info = data; v.pw = ''; v.text = '';
+          } catch (err) { v.error = err.message; }
+          finally { v.busy = false; }
+        },
+
+        cfgVerifyRows() {
+          const { header: h, summary: s, secrets } = this.cfgState.ver.info;
+          const n = (x) => x ? x.count : 0;
+          return [
+            [this.t('cfgVerifyDate'), (h.created || '?').replace('T', ' ').slice(0, 16)],
+            [this.t('cfgVerifyVersion'), h.app_version || '?'],
+            [this.t('cfgSec_accounts'), n(s.accounts)],
+            [this.t('cfgVerifyAdmin'), this.t(s.accounts?.admins ? 'cfgVerifyYes' : 'cfgVerifyNo')],
+            [this.t('cfgSec_settings'), n(s.settings)],
+            [this.t('cfgVerifySecrets'), secrets],
+          ];
         },
 
         async inspectConfig() {
@@ -2836,7 +2867,7 @@
             this._snapSettings();
             this.updateHistory = data.history || [];
           } catch (err) { this.showToast(err.message); }
-          if (this.isAdmin()) { this.loadApiStatus(); this.loadNotify(); this.loadTokens(); }
+          if (this.isAdmin()) { this.loadApiStatus(); this.loadNotify(); this.loadTokens(); this.loadConfigBackup(); }
           // tóm tắt trên trang đầu (2FA bật / tắt)
           fetch('/api/auth/security').then(r => r.ok ? r.json() : null).then(d => { if (d) this.security.totp_enabled = !!d.totp_enabled; }).catch(() => {});
         },
@@ -2845,6 +2876,17 @@
         _homeScroll: 0,
         _scrollSettings(y) { this.$nextTick(() => { const el = this.$refs.settingsScroll; if (el) el.scrollTop = y; }); },
         settingsBack() { this.settingsModal.tab = 'home'; this._scrollSettings(this._homeScroll); },
+        // Hai bước (tạo rồi bấm sao chép): Safari chỉ cho sao chép ngay trong lần chạm, không cho sau khi chờ mạng
+        async loadDiagnostics() {
+          this.diag.busy = true;
+          try {
+            const res = await fetch('/api/config/diagnostics');
+            const text = await res.text();
+            if (!res.ok) throw new Error(text.slice(0, 200) || 'Failed');
+            this.diag.text = text;
+          } catch (err) { this.showToast(err.message); }
+          finally { this.diag.busy = false; }
+        },
         displayInfo() {
           const h = document.documentElement;
           let sat = '?', pad = '?';
@@ -2860,6 +2902,7 @@
         openSettingsSection(tab) {
           if (this.settingsModal.tab === 'home') this._homeScroll = this.$refs.settingsScroll?.scrollTop || 0;
           this.settingsModal.tab = tab;
+          this.diag.text = '';
           this._scrollSettings(0);
           if (tab === 'storage') { this.loadStorage(); this.loadBackups(); this.refreshDataStatus(); }
           else if (tab === 'notify') { this.loadNotify(); this.loadWebPush(); }
@@ -3229,7 +3272,7 @@
               { tab: 'homeos', title: this.t('setHomeos'), desc: this.homeosLink.cfg?.enabled ? this.t('hlOnWith').replace('{u}', this.homeosLink.cfg.account) : this.t('setHomeosDesc'),
                 icon: 'M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25', color: c('sky') },
               { tab: 'users', title: this.t('setUsers'), desc: this.usersState.list.length > 1 ? this.t('usCount').replace('{n}', this.usersState.list.length) : this.t('setUsersDesc'), icon: I.users, color: c('emerald') },
-              { tab: 'config', title: this.t('setConfig'), desc: this.t('setConfigDesc'), icon: I.archive, color: c('amber') },
+              { tab: 'config', title: this.t('setConfig'), desc: this.t(this.cfgOverdue() ? 'cfgRemindShort' : 'setConfigDesc'), icon: I.archive, color: c('amber') },
               { tab: 'tokens', title: this.t('setTokens'), desc: toks ? this.t('sumTokens').replace('{n}', toks) : this.t('setTokensDesc'), icon: I.key, color: c('sky') },
             ] },
             { id: 'about', label: this.t('grpOther'), items: [
