@@ -1320,8 +1320,12 @@ class ConfigFilePayload(BaseModel):
 async def api_config_sections(_: str = Depends(_session_only)):
     """Các phần có thể sao lưu + tóm tắt cấu hình hiện tại."""
     cur = await asyncio.to_thread(config_backup.collect)
+    try:
+        last = int(get_setting("config_last_export", "") or 0)
+    except ValueError:  # mốc hỏng = chưa xuất lần nào, trang vẫn mở được và vẫn nhắc
+        last = 0
     return {"sections": list(config_backup.SECTIONS), "current": config_backup.summary(cur), "safety": config_backup.safety_files(),
-            "sealed": get_setting("secrets_sealed", "") == "1", "last_export": int(get_setting("config_last_export", "") or 0)}
+            "sealed": get_setting("secrets_sealed", "") == "1", "last_export": last}
 
 
 @app.post("/api/config/export")

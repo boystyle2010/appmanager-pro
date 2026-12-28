@@ -1,6 +1,5 @@
 """Khối chữ chẩn đoán để dán vào báo lỗi (Cài đặt → Giới thiệu). DANH SÁCH TRƯỜNG CỐ ĐỊNH: chỉ thêm trường khi chắc nó
 không bao giờ chứa Token, cài đặt, biến môi trường, compose, đường dẫn hay câu lỗi. Bản Go: go/internal/httpapi/diagnostics.go."""
-import os
 import platform
 import re
 import time
@@ -48,7 +47,7 @@ def text(version: str, build: str) -> str:
     lines = [
         "AppManager Pro diagnostics",
         f"version: {version}",
-        f"build: {os.environ.get('AMP_GIT_SHA', '').strip() or build or 'unknown'}",
+        f"build: {build or 'unknown'}",
         f"runtime: python {platform.python_version()}",
         f"uptime: {up // 86400}d {up % 86400 // 3600}h {up % 3600 // 60}m",
         f"secrets sealed: {yes[get_setting('secrets_sealed', '') == '1']}",
