@@ -30,7 +30,11 @@ func (u *Service) launchSelf(ctx context.Context, r selfupdate.Request) error {
 			return err
 		}
 		if files := u.Apps.ComposeFiles(r.OwnName); len(files) > 1 {
-			r.ComposeCmd, r.ComposeFiles = u.Apps.ComposeCmd(r.ComposePath, r.OwnName), files
+			cmd, err := u.Apps.ComposeCmd(r.ComposePath, r.OwnName)
+			if err != nil {
+				return err
+			}
+			r.ComposeCmd, r.ComposeFiles = cmd, files
 		} else if u.Docker != nil {
 			if o, err := u.Docker.InspectContainer(ctx, r.OwnName); err == nil {
 				cfg := docker.Labels(docker.M(docker.M(o, "Config"), "Labels"))["com.docker.compose.project.config_files"]

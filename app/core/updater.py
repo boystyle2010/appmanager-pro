@@ -21,7 +21,15 @@ from app.core.database import (
 from app.core import yaml_safe
 from app.core.safe_write import write_over, write_text
 from app.core.compose_snapshot import rollback_compose_text, save_good
-from app.core.docker_client import GENERIC_VERSIONS, compose_cmd, get_app_by_name, get_docker_client, list_all_apps
+from app.core.docker_client import (
+    GENERIC_VERSIONS,
+    ComposeFilesError,
+    check_compose_files,
+    compose_cmd,
+    get_app_by_name,
+    get_docker_client,
+    list_all_apps,
+)
 from app.core.registry_checker import check_one_app_by_name
 
 LogCallback = Callable[[str], Awaitable[None]]
@@ -243,6 +251,7 @@ async def _rollback_to_previous(
     send_log: LogCallback,
     window: int,
     data_backup: str = "",
+    base: Optional[list[str]] = None,
 ) -> tuple[bool, str]:
     """
     Quay về bản trước cập nhật, đụng tới dữ liệu ÍT NHẤT có thể:
@@ -274,11 +283,17 @@ async def _rollback_to_previous(
     elif not compose_changed and not data_backup:
         return False, "Previous image is unknown"
 
-    cmd = [*compose_cmd(compose_path, container_name), "up", "-d", "--force-recreate", "--no-deps"]
+    # base: lệnh đã dựng lúc bắt đầu cập nhật. Dựng lại ở đây có thể ra một file nếu danh sách app vừa được đọc lại
+    base = base or compose_cmd(compose_path, container_name)
+    cmd = [*base, "up", "-d", "--force-recreate", "--no-deps"]
     if service:
         cmd.append(service)
 
     async def recreate_and_check() -> tuple[bool, str]:
+        try:
+            check_compose_files(base, container_name)
+        except ComposeFilesError as exc:
+            return False, f"Rollback was not started: {exc}"
         await send_log(f"$ {' '.join(cmd)}\n")
         rc = await _run_cmd_stream(cmd, compose_dir, send_log)
         if rc != 0:
@@ -735,6 +750,12 @@ async def _update_app_stream_impl(
         await send_log(f"[ERROR] {msg}\n")
         return {"ok": False, "error": msg}
 
+    try:
+        base_cmd = compose_cmd(compose_path, container_name)  # dùng cho cả pull, up lẫn rollback của lần này
+    except ComposeFilesError as exc:
+        await send_log(f"[ERROR] {exc}\n")
+        return {"ok": False, "error": str(exc)}
+
     title = app_info["title"]
     from_ver = app_info.get("version") or ""
     target_tag = app_info.get("target_tag") or ""
@@ -863,26 +884,33 @@ async def _update_app_stream_impl(
         baseline = None
 
     # Bước 1: docker compose pull
-    pull_cmd = [*compose_cmd(compose_path, container_name), "pull"]
-    if service:
-        pull_cmd.append(service)
-    await send_log(f"$ {' '.join(pull_cmd)}\n")
-    rc = await _run_cmd_stream(pull_cmd, compose_dir, send_log)
-    if rc != 0:
+    async def stopped_early(line: str, detail: str, error: str) -> dict:
+        """Dừng trước khi đụng tới container: trả lại tag trong compose rồi ghi Lịch sử."""
         if bumped:
             try:
                 await asyncio.to_thread(write_text, compose_path, pre_compose)
                 await send_log("==> docker-compose.yml restored (nothing else was changed).\n")
             except OSError as werr:
                 await send_log(f"[ERROR] Cannot restore docker-compose.yml: {werr}\n")
-        await send_log(f"\n[ERROR] docker compose pull failed (exit {rc}).\n")
-        add_update_history(
-            container_name, title, from_ver, target_ver, mode, "failed", f"Pull exit {rc}"
-        )
-        return {"ok": False, "error": f"Pull failed (exit {rc})"}
+        await send_log(line)
+        add_update_history(container_name, title, from_ver, target_ver, mode, "failed", detail[:300])
+        return {"ok": False, "error": error}
+
+    pull_cmd = [*base_cmd, "pull"]
+    if service:
+        pull_cmd.append(service)
+    await send_log(f"$ {' '.join(pull_cmd)}\n")
+    rc = await _run_cmd_stream(pull_cmd, compose_dir, send_log)
+    if rc != 0:
+        return await stopped_early(f"\n[ERROR] docker compose pull failed (exit {rc}).\n", f"Pull exit {rc}",
+                                   f"Pull failed (exit {rc})")
 
     # Bước 2: docker compose up -d
-    up_cmd = [*compose_cmd(compose_path, container_name), "up", "-d", "--remove-orphans"]
+    try:  # một file override bị xoá trong lúc pull: chạy tiếp là mất cấu hình trong file đó
+        check_compose_files(base_cmd, container_name)
+    except ComposeFilesError as exc:
+        return await stopped_early(f"\n[ERROR] {exc}. The app was not touched and keeps running.\n", str(exc), str(exc))
+    up_cmd = [*base_cmd, "up", "-d", "--remove-orphans"]
     if service:
         up_cmd.append(service)
     await send_log(f"\n$ {' '.join(up_cmd)}\n")
@@ -908,7 +936,7 @@ async def _update_app_stream_impl(
             compose_path=compose_path, compose_dir=compose_dir, service=service,
             container_name=container_name, image_ref=app_info["image"],
             old_image_id=old_image_id, rollback_compose=rollback_compose,
-            send_log=send_log, window=window, data_backup=backup_name,
+            send_log=send_log, window=window, data_backup=backup_name, base=base_cmd,
         )
         if rb_ok:
             await send_log("\n↩️ Rolled back: the previous version is running again.\n")

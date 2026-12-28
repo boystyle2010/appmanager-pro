@@ -216,18 +216,18 @@ func (s *Service) ListAll(ctx context.Context, includeCache bool) (*List, error)
 					break
 				}
 			}
-			if missing == "" {
-				if composePath = s.pick(origin, service, files); composePath == "" {
-					foreign = files[0]
-				} else {
-					set = composeSet{files: files, project: labels["com.docker.compose.project"], folder: workingDir, portainer: portainerStack}
-					if set.project == "" {
-						set.project = project
-					}
-					if set.folder == "" {
-						set.folder = filepath.Dir(files[0])
-					}
-				}
+			set = composeSet{files: files, project: labels["com.docker.compose.project"], folder: workingDir, portainer: portainerStack}
+			if set.project == "" {
+				set.project = project
+			}
+			if set.folder == "" {
+				set.folder = filepath.Dir(files[0])
+			}
+			if missing != "" {
+				set.problem = missing + " cannot be read"
+			} else if composePath = s.pick(origin, service, files); composePath == "" {
+				foreign = files[0]
+				set.problem = "they do not match this container"
 			}
 		} else if len(files) == 1 && isFile(files[0]) {
 			if s.owns(origin, service, files[0]) {

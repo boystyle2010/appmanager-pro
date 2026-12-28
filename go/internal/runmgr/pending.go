@@ -94,8 +94,9 @@ const (
 
 // containerState: container MỚI đã chắc chắn chạy được chưa — "ok" / "bad" / "wait" (chưa kết luận được: healthcheck
 // chưa báo, vừa chạy, mới khởi động lại vài lần) / "stopped" (người dùng tắt lúc còn đang chờ). startup=false: lần xem
-// lại định kỳ, không phải lúc AppManager khởi động sau sự cố.
-func containerState(attrs docker.Obj, startup bool) string {
+// lại định kỳ, không phải lúc AppManager khởi động sau sự cố. wasRunning=false: app vốn đang dừng nên bản mới được tạo mà
+// chưa chạy lần nào → "stopped", không phải "bad".
+func containerState(attrs docker.Obj, startup, wasRunning bool) string {
 	st := m(attrs, "State")
 	health := str(m(st, "Health"), "Status")
 	restarts := num(attrs["RestartCount"])
@@ -123,6 +124,9 @@ func containerState(attrs docker.Obj, startup bool) string {
 			return "bad"
 		}
 		return "wait"
+	}
+	if !startup && !wasRunning && str(st, "Status") == "created" {
+		return "stopped"
 	}
 	if code := num(st["ExitCode"]); !startup && str(st, "Status") == "exited" && !truthy(st["OOMKilled"]) &&
 		st["ExitCode"] != nil && (code == 0 || code == 137 || code == 143) {
@@ -201,7 +205,7 @@ func ClearStale(ctx context.Context, eng Engine, dataDir, name, backup string) (
 	}
 	state := "bad"
 	if cur, err := eng.Inspect(ctx, name); err == nil {
-		state = containerState(cur, true)
+		state = containerState(cur, true, true)
 	}
 	if p.Done || state == "ok" && !p.Kept {
 		if err = eng.Remove(ctx, id, true, false); err == nil {
@@ -217,11 +221,42 @@ func ClearStale(ctx context.Context, eng Engine, dataDir, name, backup string) (
 	return "", fmt.Errorf("Cannot move the leftover container %s away: %s; nothing was changed", backup, err)
 }
 
-// FinishOld: bản mới chạy được → xoá container cũ. Healthcheck của bản mới CHƯA báo gì → giữ container cũ cùng dấu của
-// nó: Recover xem lại mỗi phút, healthy thì xoá, unhealthy thì trả container cũ về. Trả câu nhật ký.
+// unproven: vì sao CHƯA được xoá container cũ, dù lượt kiểm tra vừa báo bản mới ổn. "" = bản mới chắc chắn còn đó và chạy được.
+func unproven(attrs docker.Obj, oldID string, wasRunning bool) string {
+	st := m(attrs, "State")
+	health, status, running := str(m(st, "Health"), "Status"), str(st, "Status"), truthy(st["Running"])
+	id := docker.S(attrs, "Id")
+	switch {
+	case id == "" || id == oldID:
+		return "the new container is not there"
+	case running && health == "starting":
+		return "its healthcheck has not reported yet"
+	case running && health == "unhealthy":
+		return "its healthcheck reports unhealthy"
+	case truthy(st["Restarting"]) || truthy(st["Dead"]):
+		return "its state is " + status
+	case running || !wasRunning && status == "created":
+		return ""
+	case status == "":
+		return "its state is unknown"
+	}
+	return "its state is " + status
+}
+
+// FinishOld xoá container cũ CHỈ KHI vừa thấy tận mắt bản mới còn đó và chạy được. Chưa rõ vì bất cứ lý do gì (healthcheck
+// chưa báo, bản mới bị gỡ / đổi tên / tắt, Docker lỗi thoáng qua) → giữ container cũ cùng dấu của nó, Recover xem lại mỗi
+// phút: ổn thì xoá, hỏng thì trả container cũ về. Trả câu nhật ký.
 func FinishOld(ctx context.Context, eng Engine, dataDir, name, backup, oldID string, wasRunning bool) string {
-	if cur, err := eng.Inspect(ctx, name); err == nil && wasRunning && dataDir != "" && str(m(m(cur, "State"), "Health"), "Status") == "starting" {
-		return fmt.Sprintf("==> The healthcheck has not reported yet: %s is kept until it does, and comes back by itself if the new container turns out unhealthy\n", backup)
+	cur, err := eng.Inspect(ctx, name)
+	why := ""
+	if err != nil {
+		why = "cannot read the new container: " + pyx.Cut(err.Error(), 200)
+	} else {
+		why = unproven(cur, oldID, wasRunning)
+	}
+	if why != "" {
+		slog.Warn("Keeping "+backup, "why", why)
+		return fmt.Sprintf("==> %s is kept for now (%s). It is checked again every minute: removed once the new container works, put back if it does not\n", backup, why)
 	}
 	if err := eng.Remove(ctx, oldID, false, false); err != nil {
 		if serr := SavePending(dataDir, Pending{Name: name, Leftover: backup, OldID: oldID, WasRunning: wasRunning, Done: true}); serr != nil {

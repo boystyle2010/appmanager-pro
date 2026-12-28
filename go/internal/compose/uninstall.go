@@ -30,7 +30,7 @@ type Uninstaller struct {
 	FolderUsers func(path, except string) ([]string, error)
 	MountPoints func() ([]string, error) // nil = /proc/self/mountinfo
 	StackNames  func(project, except string) []string
-	ComposeCmd  func(path, name string) []string
+	ComposeCmd  func(path, name string) ([]string, error)
 	// Released: app đã gỡ mà AppManager còn giữ container cũ của nó → đổi sang tên thường, trả câu nhật ký.
 	Released    func(name string) string
 	Run         func(cmd []string, cwd string) (int, string)
@@ -124,8 +124,15 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 	}
 	shared := info.ComposePath != "" && info.Service != "" && others > 0
 	composeExists := info.ComposePath != "" && isFile(info.ComposePath)
+	var base []string
+	if composeExists {
+		var err error
+		if base, err = u.cmd(info.ComposePath, name); err != nil {
+			return map[string]any{"ok": false, "error": err.Error() + ". Nothing was removed", "logs": joinLogs(logs)}
+		}
+	}
 	if shared && composeExists {
-		cmd := append(u.cmd(info.ComposePath, name), "rm", "-s", "-f", info.Service)
+		cmd := append(base, "rm", "-s", "-f", info.Service)
 		rc, out := u.run(cmd, filepath.Dir(info.ComposePath))
 		logs = append(logs, strings.TrimSpace(out))
 		if rc != 0 {
@@ -142,7 +149,7 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 			logs = append(logs, "Kept the AppData folder because it may be shared by the other services.")
 		}
 	} else if composeExists {
-		cmd := append(u.cmd(info.ComposePath, name), "down", "--remove-orphans")
+		cmd := append(base, "down", "--remove-orphans")
 		if removeImages {
 			cmd = append(cmd, "--rmi", "all")
 		}
@@ -190,11 +197,11 @@ func (u *Uninstaller) Uninstall(name string, removeCompose, removeImages, remove
 	return map[string]any{"ok": true, "logs": joinLogs(logs)}
 }
 
-func (u *Uninstaller) cmd(path, name string) []string {
+func (u *Uninstaller) cmd(path, name string) ([]string, error) {
 	if u.ComposeCmd != nil {
 		return u.ComposeCmd(path, name)
 	}
-	return []string{"docker", "compose", "-f", path}
+	return []string{"docker", "compose", "-f", path}, nil
 }
 
 func (u *Uninstaller) run(cmd []string, cwd string) (int, string) {

@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -83,6 +84,7 @@ func TestComposePathNeedsProof(t *testing.T) {
 		c{"multi-missing", "nginx:1", many(lb("multi", "web", base, "m3"), base, filepath.Join(multi, "gone.yml")), nil, "", "not_mounted"},
 		c{"evil-multi", "evil/app:1", evilMany, evilMany, "", "mismatch"},
 		c{"evil-multi-no-hash", "evil/app:1", many(lb("victim", "db", victim, ""), victim, mine), nil, "", "mismatch"})
+	noImage := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path[strings.Index(r.URL.Path[1:], "/")+1:]
 		if p == "/containers/json" {
@@ -100,6 +102,10 @@ func TestComposePathNeedsProof(t *testing.T) {
 					"Config": map[string]any{"Image": x.image, "Labels": x.labels}, "State": map[string]any{"Status": "running"}})
 				return
 			case "/images/img-" + x.name + "/json":
+				if x.name == noImage {
+					w.WriteHeader(500)
+					return
+				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"Id": "img-" + x.name, "RepoTags": []string{x.image}, "Config": map[string]any{"Labels": x.inImage}})
 				return
 			}
@@ -125,13 +131,13 @@ func TestComposePathNeedsProof(t *testing.T) {
 			}
 		}
 		want := "docker compose -p multi --project-directory " + multi + " -f " + base + " -f " + over
-		if cmd := strings.Join(s.ComposeCmd(base, "multi-real"), " "); cmd != want {
+		if cmd := joined(t)(s.ComposeCmd(base, "multi-real")); cmd != want {
 			t.Error(cmd)
 		}
-		if cmd := strings.Join(s.ComposeCmd(pin, "multi-pin"), " "); cmd != want+" -f "+pin {
+		if cmd := joined(t)(s.ComposeCmd(pin, "multi-pin")); cmd != want+" -f "+pin {
 			t.Error(cmd)
 		}
-		if cmd := strings.Join(s.ComposeCmd(victim, "real-db"), " "); cmd != "docker compose -f "+victim {
+		if cmd := joined(t)(s.ComposeCmd(victim, "real-db")); cmd != "docker compose -f "+victim {
 			t.Error(cmd)
 		}
 		if e := got["multi-missing"].Str("compose_expected"); !strings.HasSuffix(e, "gone.yml") {
@@ -143,6 +149,47 @@ func TestComposePathNeedsProof(t *testing.T) {
 		if got["evil-casa"].Title == "Plex" {
 			t.Error("forged project took the CasaOS title")
 		}
+	}
+	// danh sách app được đọc lại giữa chừng: file override bị xoá / không đọc được image thì từ chối, không chạy một file
+	list := func() {
+		if _, err := s.ListAll(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(want, path, name string) {
+		t.Helper()
+		cmd, err := s.ComposeCmd(path, name)
+		var ce *ComposeFilesError
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), want) {
+			t.Error(cmd, err)
+		}
+	}
+	captured, _ := s.ComposeCmd(base, "multi-real")
+	_ = os.Rename(over, over+".x")
+	refused(over+" cannot be read", base, "multi-real")
+	list()
+	refused(over+" cannot be read", base, "multi-real")
+	if err := CheckComposeFiles(captured, "multi-real"); err == nil || s.ComposeFiles("multi-real") != nil {
+		t.Error("a missing file was not noticed", err)
+	}
+	_ = os.Rename(over+".x", over)
+	noImage = "multi-real"
+	list()
+	refused("they do not match this container", base, "multi-real")
+	if err := CheckComposeFiles(captured, "multi-real"); err != nil {
+		t.Error(err)
+	}
+	noImage = ""
+	list()
+	refused("is not one of them", victim, "multi-real")
+}
+
+func joined(t *testing.T) func([]string, error) string {
+	return func(cmd []string, err error) string {
+		if err != nil {
+			t.Error(err)
+		}
+		return strings.Join(cmd, " ")
 	}
 }
 

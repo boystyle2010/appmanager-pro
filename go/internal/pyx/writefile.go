@@ -31,15 +31,11 @@ func checkFolder(path string) error {
 	refuse := func(link string) error {
 		return fmt.Errorf("%s is a symbolic link to another folder; AppManager does not write through links. Replace it with a real folder first", link)
 	}
-	for _, d := range [][2]string{{"APPDATA_DIR", "/DATA/AppData"}, {"CASAOS_APPS_DIR", "/var/lib/casaos/apps"}} {
-		root := os.Getenv(d[0])
-		if root == "" {
-			root = d[1]
-		}
-		if root, err = filepath.Abs(root); err != nil {
-			return err
-		}
-		real := Realpath(root)
+	if real := Realpath(dirOf(path)); !sameApp(folder, real) { // dirOf: theo nhân hệ điều hành, không gộp ".." trước
+		return fmt.Errorf("%s leads to %s through a symbolic link, which belongs to another app; AppManager does not write through links. Use the compose file at its real path instead", folder, real)
+	}
+	for _, r := range roots() {
+		root, real := r[0], r[1]
 		base := root
 		if !within(folder, base) {
 			if base = real; !within(folder, base) {
@@ -63,6 +59,59 @@ func checkFolder(path string) error {
 		return refuse(folder)
 	}
 	return nil
+}
+
+// dirOf = os.path.dirname: không rút gọn đường dẫn.
+func dirOf(p string) string {
+	i := strings.LastIndex(p, "/")
+	if i < 0 {
+		return "."
+	}
+	return p[:i+1]
+}
+
+// roots: thư mục gốc của các app (đường dẫn cấu hình, đường dẫn thật).
+func roots() (out [][2]string) {
+	for _, d := range [][2]string{{"APPDATA_DIR", "/DATA/AppData"}, {"CASAOS_APPS_DIR", "/var/lib/casaos/apps"}} {
+		root := os.Getenv(d[0])
+		if root == "" {
+			root = d[1]
+		}
+		if abs, err := filepath.Abs(root); err == nil {
+			root = abs
+		}
+		out = append(out, [2]string{root, Realpath(root)})
+	}
+	return out
+}
+
+// appOf: tên app (thư mục cấp một) của folder trong các gốc này; "" = chính thư mục gốc, "/" = nằm ngoài.
+func appOf(folder string, bases ...string) string {
+	for _, b := range bases {
+		if within(folder, b) {
+			app, _, _ := strings.Cut(strings.Trim(folder[len(strings.TrimRight(b, "/")):], "/"), "/")
+			return app
+		}
+	}
+	return "/"
+}
+
+// sameApp: đường dẫn thật nằm trong AppData / CasaOS thì đường dẫn đang ghi cũng phải là của đúng app đó.
+func sameApp(folder, real string) bool {
+	rs := roots()
+	for _, r := range rs {
+		app := appOf(real, r[1])
+		if app == "/" {
+			continue
+		}
+		for _, x := range rs {
+			if appOf(folder, x[0], x[1]) == app {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // within: path chính là dir hoặc nằm trong dir (so chuỗi).

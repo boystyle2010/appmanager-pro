@@ -2,6 +2,7 @@ package runmgr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -32,12 +33,17 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 		*log = append(*log, strings.TrimSpace(note))
 	}
 	old, err := eng.Inspect(ctx, name)
+	if err != nil && !errors.Is(err, docker.ErrNotFound) {
+		return false, "Cannot read the current container: " + err.Error() + "; nothing was changed"
+	}
 	if err != nil {
 		old = nil
 		*log = append(*log, fmt.Sprintf("Container %s does not exist any more; creating it from the saved settings", name))
 	}
+	wasRunning := false
 	if old != nil {
-		id, wasRunning := docker.S(old, "Id"), truthy(m(old, "State")["Running"])
+		id := docker.S(old, "Id")
+		wasRunning = truthy(m(old, "State")["Running"])
 		if err := SavePending(dataDir, Pending{Name: name, Leftover: backup, OldID: id, WasRunning: wasRunning}); err != nil {
 			return false, "Cannot record the restore in the data folder: " + err.Error() + "; nothing was changed"
 		}
@@ -66,7 +72,7 @@ func RecreateFromSnapshot(ctx context.Context, eng Engine, dataDir, name string,
 	*log = append(*log, "New container: "+why)
 	if ok {
 		if old != nil {
-			*log = append(*log, strings.TrimSpace(FinishOld(ctx, eng, dataDir, name, backup, docker.S(old, "Id"), true)))
+			*log = append(*log, strings.TrimSpace(FinishOld(ctx, eng, dataDir, name, backup, docker.S(old, "Id"), wasRunning)))
 		}
 		if cur, ierr := eng.Inspect(ctx, name); ierr == nil {
 			saveSnapshot(dataDir, name, cur, asMap(snapshot["image_config"]))

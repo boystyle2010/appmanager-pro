@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -133,19 +135,52 @@ func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, name, 
 		return false, "", nil
 	}
 	// App chạy từ nhiều file compose: phải đọc được đủ các file rồi mới tạo lại (thiếu một file là mất cấu hình trong đó)
-	files, _ := metaAny(meta, "compose_files").([]any)
+	var saved []string // các file lúc sao lưu
+	if files, _ := metaAny(meta, "compose_files").([]any); len(files) > 0 {
+		for _, f := range files {
+			saved = append(saved, pyx.Str(f))
+		}
+	}
+	const unchanged = "Image and docker-compose.yml were not changed: "
+	var now []string // các file app đang chạy
 	if s.Lookup != nil {
-		path, manage, found := s.Lookup(ctx, name)
-		if found && path == "" && manage == "compose" || !found && len(files) > 0 {
-			names := []string{composePath}
-			if len(files) > 0 {
-				names = nil
-				for _, f := range files {
-					names = append(names, pyx.Str(f))
+		path, manage, found, err := s.Lookup(ctx, name)
+		if err != nil {
+			return false, "", err
+		}
+		if found && path != "" {
+			now = []string{path}
+			if s.ComposeFiles != nil {
+				if many := s.ComposeFiles(name); len(many) > 1 {
+					now = many
 				}
 			}
-			return false, "Image and docker-compose.yml were not changed: this app runs from several compose files and they cannot all be used: " + strings.Join(names, ", "), nil
+			i := slices.IndexFunc(now, func(f string) bool { return pyx.Realpath(f) == pyx.Realpath(composePath) })
+			if i < 0 {
+				return false, unchanged + "the backup is for " + composePath + ", but this app now runs from " + strings.Join(now, ", "), nil
+			}
+			composePath = now[i]
 		}
+		if found && path == "" && manage == "compose" || !found && len(saved) > 0 {
+			names := saved
+			if len(names) == 0 {
+				names = []string{composePath}
+			}
+			return false, unchanged + "this app runs from several compose files and they cannot all be used: " + strings.Join(names, ", "), nil
+		}
+	}
+	base, err := s.ComposeCmd(composePath, name)
+	if err != nil {
+		return false, unchanged + err.Error(), nil
+	}
+	if len(now) == 0 {
+		now = []string{composePath}
+	}
+	if len(saved) == 0 {
+		saved = []string{composePath}
+	}
+	if !sameFiles(saved, now) {
+		*log = append(*log, "The app runs from other compose files than when it was backed up; using the current ones: "+strings.Join(now, ", "))
 	}
 	current, err := pyx.ReadText(composePath)
 	if err != nil {
@@ -203,7 +238,10 @@ func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, name, 
 			*log = append(*log, "Image reference in docker-compose.yml reverted (previous file saved as .bak)")
 		}
 	}
-	args := append(s.ComposeCmd(composePath, name), "up", "-d", "--force-recreate", "--no-deps", service)
+	if err := apps.CheckComposeFiles(base, name); err != nil {
+		return false, "", err
+	}
+	args := append(base, "up", "-d", "--force-recreate", "--no-deps", service)
 	*log = append(*log, "$ "+strings.Join(args, " "))
 	cctx, cancel := context.WithTimeout(ctx, 600*time.Second)
 	defer cancel()
@@ -228,6 +266,14 @@ func (s *Service) restoreVersion(ctx context.Context, meta jsonx.Ordered, name, 
 		msg = string(unicode.ToUpper(r)) + msg[n:] + "."
 	}
 	return true, msg, nil
+}
+
+// sameFiles: cùng một bộ file (không kể thứ tự).
+func sameFiles(a, b []string) bool {
+	in := func(x, y []string) bool {
+		return !slices.ContainsFunc(x, func(f string) bool { return !slices.Contains(y, f) })
+	}
+	return in(a, b) && in(b, a)
 }
 
 func bakPath(p string) string { return filepath.Join(filepath.Dir(p), filepath.Base(p)+".bak") }

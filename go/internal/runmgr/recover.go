@@ -82,7 +82,7 @@ func recoverOne(ctx context.Context, eng Engine, dataDir, base string, c docker.
 	case err == nil:
 		state := "ok"
 		if !mark.Done {
-			state = containerState(cur, startup)
+			state = containerState(cur, startup, mark.WasRunning)
 		}
 		switch state {
 		case "wait":

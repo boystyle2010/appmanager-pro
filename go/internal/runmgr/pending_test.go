@@ -240,3 +240,77 @@ func TestOldContainerStaysWhileHealthcheckIsStarting(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+// flaky: Docker không trả lời trong lúc down = true.
+type flaky struct {
+	*mem
+	down bool
+}
+
+func (f *flaky) Inspect(ctx context.Context, n string) (docker.Obj, error) {
+	if f.down {
+		return nil, errors.New("daemon is restarting")
+	}
+	return f.mem.Inspect(ctx, n)
+}
+
+// FIX-59: lượt kiểm tra báo ổn nhưng lúc sắp xoá container cũ lại không chắc bản mới còn chạy → giữ container cũ + dấu.
+func TestOldContainerStaysWhenTheNewOneCannotBeConfirmed(t *testing.T) {
+	const old = "cid-old0"
+	set := func(kv map[string]any) func(*flaky) {
+		return func(f *flaky) { withState(f.byName["new-web"], 0, kv) }
+	}
+	for _, c := range []struct {
+		name    string
+		running bool
+		breaks  func(*flaky)
+		later   string // tên container cũ một phút sau; "" = đã xoá
+	}{
+		{"removed", true, func(f *flaky) { _ = f.mem.Remove(context.Background(), "new-web", true, false) }, "web-kept-cid-old0"},
+		{"renamed", true, func(f *flaky) { _ = f.mem.Rename(context.Background(), "new-web", "web-renamed") }, "web-kept-cid-old0"},
+		{"Docker error that goes away", true, func(f *flaky) { f.down = true }, ""},
+		{"crashed", true, set(map[string]any{"Running": false, "Status": "exited", "ExitCode": 1.0}), "web"},
+		{"unhealthy", true, set(health("unhealthy")), "web"},
+		{"was stopped, starting now", false, set(health("starting")), "web-amp-old"},
+		{"was stopped, Docker error", false, func(f *flaky) {
+			withState(f.byName["new-web"], 0, map[string]any{"Running": false, "Status": "created"})
+			f.down = true
+		}, "web-amp-old"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, dir := context.Background(), t.TempDir()
+			f := &flaky{mem: &mem{}}
+			f.put(runCtr("web", old, c.running))
+			_ = SavePending(dir, Pending{Name: "web", Leftover: "web-amp-old", OldID: old, WasRunning: c.running})
+			_ = f.Rename(ctx, old, "web-amp-old")
+			_, _ = f.Create(ctx, "web", Built{Body: map[string]any{"Image": "ex/app:2"}})
+			c.breaks(f)
+			msg := FinishOld(ctx, f, dir, "web", "web-amp-old", old, c.running)
+			if f.byName[old] == nil || LoadPending(dir, "web") == nil || !strings.Contains(msg, "is kept for now") {
+				t.Fatal(msg)
+			}
+			f.down = false
+			if _, err := Recover(ctx, f, dir, nil, false); err != nil {
+				t.Fatal(err)
+			}
+			now := ""
+			if o := f.byName[old]; o != nil {
+				now = docker.Name(o)
+			}
+			if now != c.later {
+				t.Fatalf("a minute later: %q", now)
+			}
+		})
+	}
+	// chạy được thì vẫn xoá như trước
+	ctx, dir, e := context.Background(), t.TempDir(), &mem{}
+	e.put(runCtr("web-amp-old", old, false))
+	_, _ = e.Create(ctx, "web", Built{Body: map[string]any{"Image": "ex/app:2"}})
+	if FinishOld(ctx, e, dir, "web", "web-amp-old", old, true); e.byName[old] != nil {
+		t.Fatal("not removed")
+	}
+	// không đọc được container hiện tại thì không coi là "không còn"
+	if ok, why := RecreateFromSnapshot(ctx, failing{&mem{}}, "", "web", map[string]any{}, "x:1", nil, nil); ok || !strings.Contains(why, "nothing was changed") {
+		t.Fatal(ok, why)
+	}
+}

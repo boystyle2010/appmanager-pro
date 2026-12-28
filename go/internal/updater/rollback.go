@@ -3,15 +3,17 @@ package updater
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"github.com/boystyle2010/appmanager-pro/go/internal/backup"
 	"github.com/boystyle2010/appmanager-pro/go/internal/docker"
 	"github.com/boystyle2010/appmanager-pro/go/internal/pyx"
 )
 
 // rollback = _rollback_to_previous. Giữ nguyên thứ tự log của bản Python.
-func (u *Service) rollback(ctx context.Context, composePath, composeDir, service, name, imageRef, oldID, rollbackText string, log func(string), window int, dataBackup string) (bool, string) {
+func (u *Service) rollback(ctx context.Context, composePath, composeDir, service, name, imageRef, oldID, rollbackText string, log func(string), window int, dataBackup string, base []string) (bool, string) {
 	log("\n==> New version is unhealthy. Rolling back to the previous version (app data is kept)...\n")
 	composeChanged := false
 	cur, err := pyx.ReadText(composePath)
@@ -42,11 +44,15 @@ func (u *Service) rollback(ctx context.Context, composePath, composeDir, service
 		return false, "Previous image is unknown"
 	}
 
-	cmd := append(u.composeCmd(composePath, name), "up", "-d", "--force-recreate", "--no-deps")
+	// base: lệnh đã dựng lúc bắt đầu cập nhật. Dựng lại ở đây có thể ra lệnh khác nếu danh sách app vừa được đọc lại
+	cmd := append(slices.Clone(base), "up", "-d", "--force-recreate", "--no-deps")
 	if service != "" {
 		cmd = append(cmd, service)
 	}
 	recreate := func() (bool, string) {
+		if err := apps.CheckComposeFiles(base, name); err != nil {
+			return false, "Rollback was not started: " + err.Error()
+		}
 		log("$ " + strings.Join(cmd, " ") + "\n")
 		rc := u.RunCmd(ctx, cmd, composeDir, log)
 		if rc != 0 {
@@ -117,11 +123,14 @@ func (u *Service) diag(ctx context.Context, name string) string {
 	return u.Diagnostics(ctx, name)
 }
 
-func (u *Service) composeCmd(path, name string) []string {
+func (u *Service) composeCmd(path, name string) ([]string, error) {
+	if u.ComposeCmd != nil {
+		return u.ComposeCmd(path, name)
+	}
 	if u.Apps != nil {
 		return u.Apps.ComposeCmd(path, name)
 	}
-	return []string{"docker", "compose", "-f", path}
+	return []string{"docker", "compose", "-f", path}, nil
 }
 
 func (u *Service) prune(ctx context.Context, oldID, newID string) string {

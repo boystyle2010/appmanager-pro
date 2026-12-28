@@ -5,6 +5,7 @@ package yamlx
 
 import (
 	"fmt"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -26,13 +27,50 @@ func (e *Error) Error() string { return fmt.Sprintf("yaml: line %d: %s", e.Line,
 // Unmarshal = yaml.Unmarshal vào Node rồi Check.
 func Unmarshal(b []byte, doc *yaml.Node) error {
 	if err := yaml.Unmarshal(b, doc); err != nil {
-		return err
+		return TooDeep(string(b), err)
 	}
 	if err := Check(doc); err != nil {
 		*doc = yaml.Node{}
 		return err
 	}
 	return nil
+}
+
+// TooDeep: thư viện tự dừng ở 10.000 mức và báo lỗi không có số dòng → đổi thành lỗi "too many nested levels" như Check,
+// chỉ vào mức thứ MaxDepth+1. Lỗi khác trả nguyên.
+func TooDeep(text string, err error) error {
+	if err == nil || !strings.Contains(err.Error(), "exceeded max depth") {
+		return err
+	}
+	line, col, depth, dashes := 1, 0, 0, 0 // dashes: số "- " của dòng này
+	quote, blank := rune(0), true          // blank: từ đầu dòng tới giờ chỉ có khoảng trắng và "- "
+	rs := []rune(text)
+	for i, c := range rs {
+		col++
+		switch {
+		case c == '\n':
+			line, col, blank, dashes = line+1, 0, true, 0
+			continue
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+			continue
+		case (c == '"' || c == '\'') && (blank || strings.ContainsRune(" [{,:", rs[i-1])):
+			quote = c
+		case c == '-' && blank && i+1 < len(rs) && rs[i+1] == ' ':
+			dashes++
+		case c == '[' || c == '{':
+			depth++
+		case c == ']' || c == '}':
+			depth--
+		}
+		if depth+dashes > MaxDepth {
+			return &Error{line, col, "too many nested levels"}
+		}
+		blank = blank && (c == ' ' || c == '-')
+	}
+	return &Error{1, 1, "too many nested levels"}
 }
 
 // UnmarshalMap = Unmarshal rồi giải ra map (cho chỗ chỉ cần giá trị): cùng lỗi có số dòng như trình soạn compose.

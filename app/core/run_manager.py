@@ -299,16 +299,18 @@ SAVE_MAX_WAIT = 120  # sửa cấu hình: trình duyệt đang chờ câu trả 
 
 def finish_old(old: Any, name: str, backup_name: str, was_running: bool) -> str:
     """
-    Bản mới chạy được -> xoá container cũ. Healthcheck của bản mới CHƯA báo gì -> giữ container cũ cùng dấu của nó:
-    recover_interrupted_sync xem lại mỗi phút, healthy thì xoá, unhealthy thì trả container cũ về. Trả câu nhật ký.
+    Xoá container cũ CHỈ KHI vừa thấy tận mắt bản mới còn đó và chạy được. Chưa rõ vì bất cứ lý do gì (healthcheck chưa
+    báo, bản mới bị gỡ / đổi tên / tắt, Docker lỗi thoáng qua) -> giữ container cũ cùng dấu của nó, recover_interrupted_sync
+    xem lại mỗi phút: ổn thì xoá, hỏng thì trả container cũ về. Trả câu nhật ký.
     """
     try:
-        st = (_client().containers.get(name).attrs or {}).get("State") or {}
-        if was_running and (st.get("Health") or {}).get("Status") == "starting":
-            return (f"==> The healthcheck has not reported yet: {backup_name} is kept until it does, and comes back by itself "
-                    "if the new container turns out unhealthy\n")
+        why = run_pending.unproven(_client().containers.get(name).attrs or {}, old.id, was_running)
     except Exception as exc:
-        logger.warning("Cannot check the new container %s: %s", name, exc)
+        why = f"cannot read the new container: {str(exc)[:200]}"
+    if why:
+        logger.warning("Keeping %s: %s", backup_name, why)
+        return (f"==> {backup_name} is kept for now ({why}). It is checked again every minute: removed once the new "
+                "container works, put back if it does not\n")
     try:
         old.remove(v=False)
         run_pending.clear(name)
@@ -558,8 +560,10 @@ def _recreate_from_snapshot(name: str, snapshot: dict[str, Any], image_ref: str,
         log.append(note.strip())
     try:
         old = client.containers.get(name)
-    except Exception:
+    except docker.errors.NotFound:
         log.append(f"Container {name} does not exist any more; creating it from the saved settings")
+    except Exception as exc:
+        return False, f"Cannot read the current container: {exc}; nothing was changed"
     if old is not None:
         was_running = bool((old.attrs.get("State") or {}).get("Running"))
         try:
@@ -590,7 +594,7 @@ def _recreate_from_snapshot(name: str, snapshot: dict[str, Any], image_ref: str,
     log.append(f"New container: {why}")
     if ok:
         if old is not None:
-            log.append(finish_old(old, name, backup_name, True).strip())
+            log.append(finish_old(old, name, backup_name, was_running).strip())
         try:
             save_snapshot(name, client.containers.get(name).attrs, snapshot.get("image_config") or {})
         except Exception:
@@ -880,7 +884,7 @@ def _recover_one(client: Any, base: str, c: Any, startup: bool) -> list[str]:
             cur = None
         actions = []
         if cur is not None:
-            state = "ok" if mark.get("done") else run_pending.container_state(cur.attrs or {}, startup)
+            state = "ok" if mark.get("done") else run_pending.container_state(cur.attrs or {}, startup, was_running)
             if state == "wait":
                 return []
             if state == "stopped":  # người dùng tự tắt app lúc còn đang chờ: để nguyên, không bật bản cũ lên

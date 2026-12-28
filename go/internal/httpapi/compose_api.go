@@ -1,14 +1,17 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/boystyle2010/appmanager-pro/go/internal/apps"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,12 +59,14 @@ func (s *Server) healthWindow() int {
 }
 
 // validateSet = kiểm tra compose của một app đang có: app chạy từ nhiều file thì kiểm tra cùng các file còn lại.
-func (s *Server) validateSet(name, path string) func(text, dir string) (bool, string) {
-	return func(text, dir string) (bool, string) {
-		if len(s.apps.ComposeFiles(name)) > 1 {
-			return compose.ValidateComposeSet(text, dir, path, s.apps.ComposeCmd(path, name))
+func validateSet(path string) func(base []string, err error) func(text, dir string) (bool, string) {
+	return func(base []string, err error) func(text, dir string) (bool, string) {
+		return func(text, dir string) (bool, string) {
+			if err != nil {
+				return false, err.Error()
+			}
+			return compose.ValidateComposeSet(text, dir, path, base)
 		}
-		return compose.ValidateCompose(text, dir)
 	}
 }
 
@@ -81,15 +86,24 @@ func (s *Server) runRequest(name, image, yaml string, window int, rollback *bool
 }
 
 func (s *Server) applier(name, path string) *compose.Applier {
+	// dựng MỘT lần: danh sách app được đọc lại liên tục, lúc trả lại phải chạy đúng các file như lúc áp dụng (FIX-60)
+	var base []string
+	var baseErr error
+	if path != "" {
+		base, baseErr = s.apps.ComposeCmd(path, name)
+	}
 	a := &compose.Applier{
 		DataDir:  s.cfg.DataDir,
 		Shared:   &s.applyState,
 		TryLock:  updater.TryLock,
 		Held:     updater.Held,
-		Validate: s.validateSet(name, path),
+		Validate: validateSet(path)(base, baseErr),
 		Window:   s.healthWindow,
-		Up: func(name, path, dir string, extra []string) (int, string) {
-			cmd := append(s.apps.ComposeCmd(path, name), "up", "-d", "--remove-orphans")
+		Up: func(name, _, dir string, extra []string) (int, string) {
+			if err := cmp.Or(baseErr, apps.CheckComposeFiles(base, name)); err != nil {
+				return 1, "[ERROR] " + err.Error()
+			}
+			cmd := append(slices.Clone(base), "up", "-d", "--remove-orphans")
 			cmd = append(cmd, extra...)
 			return runCapture(cmd, dir)
 		},
@@ -312,7 +326,7 @@ func (s *Server) apiValidateCompose(w http.ResponseWriter, r *http.Request) {
 		errorJSON(w, 404, "Compose file not found")
 		return
 	}
-	good, msg := s.validateSet(name, app.ComposePath)(text, dirOf(app.ComposePath))
+	good, msg := validateSet(app.ComposePath)(s.apps.ComposeCmd(app.ComposePath, name))(text, dirOf(app.ComposePath))
 	writeJSON(w, 200, jsonx.Ordered{{Key: "ok", Val: good}, {Key: "message", Val: msg}, {Key: "problems", Val: s.problems(text, good, msg)}})
 }
 
@@ -701,7 +715,7 @@ func (s *Server) apiComposeDuplicates(w http.ResponseWriter, r *http.Request) {
 		in.Project = app.Str("project")
 		in.ComposePath = app.ComposePath
 		in.Own = s.apps.ComposeFiles(name)
-		in.Validate = s.validateSet(name, app.ComposePath)
+		in.Validate = validateSet(app.ComposePath)(s.apps.ComposeCmd(app.ComposePath, name))
 	}
 	if err == nil && app != nil && s.docker != nil {
 		p, perr := updater.ProbeContainer(r.Context(), s.docker, name)

@@ -82,3 +82,36 @@ func TestWriteRefusesLinkedFolder(t *testing.T) {
 		t.Fatal("link reached through the real path")
 	}
 }
+
+// Từ ngoài AppData / CasaOS dẫn vào thư mục của một app khác.
+func TestWriteRefusesLinkIntoAnotherApp(t *testing.T) {
+	d := t.TempDir()
+	data, casa := filepath.Join(d, "AppData"), filepath.Join(d, "casa")
+	t.Setenv("APPDATA_DIR", data)
+	t.Setenv("CASAOS_APPS_DIR", casa)
+	for _, x := range []string{data + "/victim", data + "/same", casa, d + "/srv/own"} {
+		_ = os.MkdirAll(x, 0o755)
+	}
+	for _, c := range []struct {
+		link, target, sub string
+		ok                bool
+	}{
+		{d + "/srv/link", data + "/victim", "", false},
+		{d + "/srv/own/link", data, "/victim", false},
+		{casa + "/evil", data + "/victim", "", false},
+		{casa + "/same", data + "/same", "", true},
+	} {
+		if err := os.Symlink(c.target, c.link); err != nil {
+			t.Fatal(err)
+		}
+		err := WriteText(c.link+c.sub+"/docker-compose.yml", "x")
+		_, serr := os.Stat(c.target + c.sub + "/docker-compose.yml")
+		if (err == nil) != c.ok || (serr == nil) != c.ok {
+			t.Error(c.link, err, serr)
+		}
+	}
+	// ".." sau symlink: nhân hệ điều hành đi theo symlink trước
+	if err := WriteText(d+"/srv/link/../victim/docker-compose.yml", "x"); err == nil {
+		t.Error("written through link/..")
+	}
+}

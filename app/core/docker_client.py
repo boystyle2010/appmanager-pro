@@ -259,19 +259,51 @@ def translate_portainer_path(path: str, root: str) -> str:
 COMPOSE_SETS: dict[str, dict[str, Any]] = {}
 
 
+class ComposeFilesError(RuntimeError):
+    """App chạy từ nhiều file compose mà không dùng được đủ các file: không được chạy lại bằng một file."""
+
+    def __init__(self, container: str, files: list[str], problem: str):
+        super().__init__(f"{container or 'This app'} runs from several compose files and they cannot all be used "
+                         f"({problem}): {', '.join(files)}")
+
+
+def compose_files(container: str) -> list[str]:
+    """Mọi file compose của container khi nó chạy từ nhiều file và dùng được hết; [] = chỉ một file / không dùng được."""
+    many = COMPOSE_SETS.get(container) or {}
+    return [] if many.get("problem") else list(many.get("files") or [])
+
+
+def check_compose_files(cmd: list[str], container: str = "") -> list[str]:
+    """
+    Kiểm lại ngay trước khi chạy một lệnh đã dựng từ trước: mọi file -f còn đó không (nhiều file). Lệnh của cả một lần
+    cập nhật được dựng MỘT lần lúc bắt đầu: danh sách app được đọc lại liên tục, dựng lại giữa chừng có thể ra lệnh khác.
+    """
+    files = [v for k, v in zip(cmd, cmd[1:]) if k == "-f"]
+    gone = next((f for f in files if not Path(f).is_file()), "") if len(files) > 1 else ""
+    if gone:
+        raise ComposeFilesError(container, files, f"{gone} cannot be read")
+    return cmd
+
+
 def compose_cmd(compose_path: str, container: str = "") -> list[str]:
     """
     Lệnh docker compose cho một app; stack Portainer cần đúng tên project (-p) và file biến stack.env.
-    App chạy từ nhiều file: phải đưa đủ các file, đúng thứ tự — thiếu một file là mất cấu hình trong file đó.
+    App chạy từ nhiều file: phải đưa đủ các file, đúng thứ tự — thiếu một file là mất cấu hình trong file đó, nên không
+    dùng được đủ thì ném ComposeFilesError chứ không chạy bằng một file.
     """
     cmd = ["docker", "compose"]
     many = COMPOSE_SETS.get(container)
-    if many and str(compose_path) in many["files"]:
+    if many:
+        problem = many.get("problem") or ""
+        if not problem and str(compose_path) not in many["files"]:
+            problem = f"{compose_path} is not one of them"
+        if problem:
+            raise ComposeFilesError(container, many["files"], problem)
         cmd += ["-p", many["project"], "--project-directory", many["folder"]]
         env_file = Path(many["files"][0]).parent / "stack.env"
         if many["portainer"] and env_file.is_file():
             cmd += ["--env-file", str(env_file)]
-        return cmd + [x for f in many["files"] for x in ("-f", f)]
+        return check_compose_files(cmd + [x for f in many["files"] for x in ("-f", f)])
     project = COMPOSE_PROJECTS.get(str(compose_path))
     if project:
         cmd += ["-p", project]
@@ -401,9 +433,10 @@ def list_all_apps(include_cache: bool = True) -> dict[str, Any]:
             if not missing:
                 compose_path = origin.pick(service, files)
                 foreign = "" if compose_path else files[0]
-            if compose_path:
-                many = {"files": files, "project": labels.get("com.docker.compose.project") or project,
-                        "folder": working_dir or str(Path(files[0]).parent), "portainer": portainer_stack}
+            many = {"files": files, "project": labels.get("com.docker.compose.project") or project,
+                    "folder": working_dir or str(Path(files[0]).parent), "portainer": portainer_stack,
+                    "problem": "" if compose_path else f"{missing} cannot be read" if missing
+                    else "they do not match this container"}
         elif config_files:
             first_cfg = files[0] if files else ""
             if first_cfg and Path(first_cfg).is_file():

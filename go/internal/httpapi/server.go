@@ -129,12 +129,12 @@ func New(cfg *config.Config, d *db.DB) (*Server, error) {
 	s.backup = backup.New(cfg.DataDir, cfg.AppDataDir, s.docker)
 	s.backup.ComposeCmd = s.apps.ComposeCmd
 	s.backup.ComposeFiles = s.apps.ComposeFiles
-	s.backup.Lookup = func(ctx context.Context, name string) (string, string, bool) {
+	s.backup.Lookup = func(ctx context.Context, name string) (string, string, bool, error) {
 		app, err := s.apps.ByName(ctx, name)
 		if err != nil || app == nil {
-			return "", "", false
+			return "", "", false, err
 		}
-		return app.ComposePath, app.Str("manage"), true
+		return app.ComposePath, app.Str("manage"), true, nil
 	}
 	s.data.Compose = func(ctx context.Context, name string) string {
 		if app, err := s.apps.ByName(ctx, name); err == nil && app != nil {

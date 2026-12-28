@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -499,5 +500,73 @@ func TestRunSnapshotUsesHook(t *testing.T) {
 	meta = append(meta[:1], jsonx.KV{Key: "compose_path", Val: "/nope/docker-compose.yml"})
 	if _, _, err := s.restoreVersion(t.Context(), meta, "app", "x", &log); err != nil || called != "" {
 		t.Fatalf("compose path set: hook must not run (%v %q)", err, called)
+	}
+}
+
+// Khôi phục app nhiều file: đúng bộ file hiện tại hoặc từ chối, không bao giờ chạy một file (FIX-61).
+func TestRestoreVersionUsesCurrentComposeFiles(t *testing.T) {
+	d := t.TempDir()
+	bin := filepath.Join(d, "bin")
+	must(t, os.MkdirAll(bin, 0o755))
+	must(t, os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho \"$@\" > "+d+"/ran\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	base, over, old := filepath.Join(d, "a.yml"), filepath.Join(d, "b.yml"), filepath.Join(d, "old.yml")
+	for _, c := range []struct {
+		name, path string
+		saved, now []string
+		lookup     error
+		want       string // trong thông báo / lỗi; "" = được khôi phục
+	}{
+		{"backup elsewhere, now several", old, nil, []string{base, over}, nil, "now runs from " + base},
+		{"backup of one of the current files", base, nil, []string{base, over}, nil, ""},
+		{"backup of several, now one elsewhere", old, []string{old, over}, []string{base}, nil, "now runs from " + base},
+		{"a file is missing", base, []string{base, over}, nil, nil, "cannot all be used"},
+		{"Docker does not answer", base, nil, nil, errors.New("daemon is restarting"), "daemon is restarting"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, f := range []string{base, over, old} {
+				must(t, os.WriteFile(f, []byte("now"), 0o644))
+			}
+			_ = os.Remove(d + "/ran")
+			s := New(d, d, nil)
+			s.Lookup = func(context.Context, string) (string, string, bool, error) {
+				if len(c.now) == 0 {
+					return "", "compose", true, c.lookup
+				}
+				return c.now[0], "compose", true, nil
+			}
+			s.ComposeFiles = func(string) []string {
+				if len(c.now) < 2 {
+					return nil
+				}
+				return c.now
+			}
+			s.ComposeCmd = func(string, string) ([]string, error) {
+				cmd := []string{"docker", "compose"}
+				for _, f := range c.now {
+					cmd = append(cmd, "-f", f)
+				}
+				return cmd, nil
+			}
+			var saved []any
+			for _, f := range c.saved {
+				saved = append(saved, f)
+			}
+			var log []string
+			done, msg, err := s.restoreVersion(t.Context(), jsonx.Ordered{{Key: "compose_path", Val: c.path}, {Key: "service", Val: "web"},
+				{Key: "compose_text", Val: "backup"}, {Key: "compose_files", Val: saved}}, "web", "", &log)
+			if err != nil {
+				msg = err.Error()
+			}
+			ran, _ := os.ReadFile(d + "/ran")
+			text, _ := os.ReadFile(c.path)
+			if c.want == "" {
+				if !done || string(text) != "backup" || !strings.Contains(string(ran), "-f "+base+" -f "+over+" up") || !strings.Contains(strings.Join(log, "\n"), "using the current ones") {
+					t.Fatal(msg, string(ran), log)
+				}
+			} else if done || string(text) != "now" || len(ran) != 0 || !strings.Contains(msg, c.want) {
+				t.Fatal(done, msg, string(text), string(ran))
+			}
+		})
 	}
 }

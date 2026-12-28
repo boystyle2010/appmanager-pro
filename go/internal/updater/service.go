@@ -19,12 +19,14 @@ import (
 // Service chạy một lần cập nhật. Các hàm Probe / Run / … để nil thì gọi Docker thật;
 // test gán hàm giả để so log với bản Python mà không cần dockerd.
 type Service struct {
-	DB      *db.DB
-	Docker  *docker.Client
-	Apps    *apps.Service
-	Backup  *backup.Service
-	Snap    *snapshot.Store
-	DataDir string
+	// ComposeCmd thay Apps.ComposeCmd (test).
+	ComposeCmd func(path, name string) ([]string, error)
+	DB         *db.DB
+	Docker     *docker.Client
+	Apps       *apps.Service
+	Backup     *backup.Service
+	Snap       *snapshot.Store
+	DataDir    string
 	// Refresh = check_one_app_by_name. nil = bỏ qua (bước này không bắt buộc registry).
 	Refresh func(ctx context.Context, name string)
 	// Lookup thay get_app_by_name + _container_attrs_sync. nil = Apps.ByName + inspect.

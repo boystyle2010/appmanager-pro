@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +99,11 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		msg := "No accessible docker-compose.yml found for this container."
 		log("[ERROR] " + msg + "\n")
 		return fail(msg)
+	}
+	base, err := u.composeCmd(composePath, name) // dùng cho cả pull, up lẫn rollback của lần này
+	if err != nil {
+		log("[ERROR] " + err.Error() + "\n")
+		return fail(err.Error())
 	}
 	title := app.Str("title")
 	fromVer := app.Str("version")
@@ -224,13 +230,8 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		baseline = &p
 	}
 
-	pull := append(u.composeCmd(composePath, name), "pull")
-	if service != "" {
-		pull = append(pull, service)
-	}
-	log("$ " + strings.Join(pull, " ") + "\n")
-	rc := u.RunCmd(ctx, pull, composeDir, log)
-	if rc != 0 {
+	// dừng trước khi đụng tới container: trả lại tag trong compose rồi ghi Lịch sử
+	stopEarly := func(line, detail, msg string) jsonx.Ordered {
 		if bumped {
 			if werr := pyx.WriteText(composePath, pre); werr != nil {
 				log(fmt.Sprintf("[ERROR] Cannot restore docker-compose.yml: %s\n", werr.Error()))
@@ -238,14 +239,27 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 				log("==> docker-compose.yml restored (nothing else was changed).\n")
 			}
 		}
-		log(fmt.Sprintf("\n[ERROR] docker compose pull failed (exit %d).\n", rc))
-		u.history(name, title, fromVer, targetVer, mode, "failed", fmt.Sprintf("Pull exit %d", rc))
-		return fail(fmt.Sprintf("Pull failed (exit %d)", rc))
+		log(line)
+		u.history(name, title, fromVer, targetVer, mode, "failed", pyx.Cut(detail, 300))
+		return fail(msg)
+	}
+	pull := append(slices.Clone(base), "pull")
+	if service != "" {
+		pull = append(pull, service)
+	}
+	log("$ " + strings.Join(pull, " ") + "\n")
+	rc := u.RunCmd(ctx, pull, composeDir, log)
+	if rc != 0 {
+		return stopEarly(fmt.Sprintf("\n[ERROR] docker compose pull failed (exit %d).\n", rc), fmt.Sprintf("Pull exit %d", rc), fmt.Sprintf("Pull failed (exit %d)", rc))
+	}
+	// một file override bị xoá trong lúc pull: chạy tiếp là mất cấu hình trong file đó
+	if err := apps.CheckComposeFiles(base, name); err != nil {
+		return stopEarly(fmt.Sprintf("\n[ERROR] %s. The app was not touched and keeps running.\n", err), err.Error(), err.Error())
 	}
 
 	// FIX-24: `--remove-orphans` khi chỉ `up` một service xoá mọi container không khai báo trong file
 	// (kể cả service khác của cùng project). Chỉ dùng khi cập nhật cả file.
-	up := append(u.composeCmd(composePath, name), "up", "-d")
+	up := append(slices.Clone(base), "up", "-d")
 	if service == "" {
 		up = append(up, "--remove-orphans")
 	} else {
@@ -269,7 +283,7 @@ func (u *Service) impl(ctx context.Context, name, mode, forceTag string, log fun
 		log(u.diag(ctx, name))
 	}
 	if !healthy && u.flag("auto_rollback", "true") {
-		rbOK, rbReason := u.rollback(ctx, composePath, composeDir, service, name, app.Str("image"), oldImageID, rollbackText, log, window, backupName)
+		rbOK, rbReason := u.rollback(ctx, composePath, composeDir, service, name, app.Str("image"), oldImageID, rollbackText, log, window, backupName, base)
 		if rbOK {
 			log("\n↩️ Rolled back: the previous version is running again.\n")
 			u.history(name, title, fromVer, targetVer, mode, "rolled_back", fmt.Sprintf("Update failed (%s); previous version restored", reason))
