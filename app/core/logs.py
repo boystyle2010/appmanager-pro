@@ -11,12 +11,14 @@ Log container (0.21): xem theo khoảng thời gian, tìm chữ, lọc mức (l�
 """
 from __future__ import annotations
 
+import itertools
 import re
 import time
 from datetime import datetime
 from typing import Any, Iterator, Optional
 
 import docker
+import requests
 from docker.errors import NotFound
 
 from app.core.docker_client import get_docker_client
@@ -26,6 +28,9 @@ LEVELS = ("", "warn", "error")
 MAX_SCAN = 50_000
 MAX_LIMIT = 5_000
 MAX_DOWNLOAD = 50 * 1024 * 1024
+MAX_BYTES = 16 << 20  # log giữ trong RAM mỗi lần xem (phần mới nhất) — FIX-50
+MAX_TEXT = 4 << 20  # chữ trả về trình duyệt mỗi lần xem
+MAX_LINE = 1 << 20  # dòng dài hơn (không có xuống dòng) bị ngắt khi tải về
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
 
 _ERR = re.compile(r"\b(error|err|fatal|fail(?:ed|ure)?|crit(?:ical)?|panic|emerg|alert|exception|traceback|segfault)\b"
@@ -114,26 +119,88 @@ class _Filter:
         return True
 
 
+def _stream(c: Any, **params: Any) -> Iterator[bytes]:
+    """
+    Đọc log theo từng đoạn ≤ 64 KB. Không dùng `container.logs()`: bản đó gom hết vào RAM (hoặc cả một khung dài tới
+    4 GB), còn container có TTY thì đọc từng byte một.
+    """
+    api = c.client.api
+    res = api._get(api._url("/containers/{0}/logs", c.id), stream=True,
+                   params={"stdout": 1, "stderr": 1, "timestamps": 1, "follow": 0, **params})
+    try:
+        api._raise_for_status(res)
+        chunks = res.iter_content(65536)
+        if ((c.attrs or {}).get("Config") or {}).get("Tty"):
+            yield from chunks
+            return
+        head, left = b"", 0  # khung: 8 byte đầu (4 byte cuối = độ dài) + dữ liệu
+        for chunk in chunks:
+            pos = 0
+            while pos < len(chunk):
+                if left:
+                    part = chunk[pos:pos + left]
+                    left -= len(part)
+                    pos += len(part)
+                    yield part
+                else:
+                    need = 8 - len(head)
+                    head += chunk[pos:pos + need]
+                    pos += need
+                    if len(head) == 8:
+                        head, left = b"", int.from_bytes(head[4:], "big")
+    finally:
+        res.close()
+
+
+def _newest(stream: Iterator[bytes], limit: int) -> tuple[bytes, bool]:
+    """Chỉ giữ `limit` byte MỚI NHẤT (bắt đầu ở đầu một dòng). (dữ liệu, có phần cũ bị bỏ)"""
+    out, dropped = bytearray(), False
+    for part in stream:
+        out += part
+        if len(out) > 2 * limit:
+            del out[:-limit]
+            dropped = True
+    if len(out) > limit:
+        del out[:-limit]
+        dropped = True
+    if dropped:
+        cut = out.find(b"\n")
+        if 0 <= cut < len(out) - 1:  # cả đoạn giữ lại là một dòng quá dài: giữ phần cuối của nó
+            del out[:cut + 1]
+    return bytes(out), dropped
+
+
 def fetch(name: str, rng: str = "1h", q: str = "", level: str = "", limit: int = 2000) -> dict[str, Any]:
     """Dòng log khớp (mới nhất ở cuối). `scanned` = số dòng đã xem; `capped` = còn dòng cũ hơn chưa xem."""
     since = _since(rng)
     limit = max(50, min(int(limit or 2000), MAX_LIMIT))
     flt = _Filter(q, level)
     c = _container(name)
-    kw: dict[str, Any] = {"stdout": True, "stderr": True, "timestamps": True, "tail": MAX_SCAN}
+    kw: dict[str, Any] = {"tail": MAX_SCAN}
     if since:
         kw["since"] = since
     try:
-        raw = c.logs(**kw)
-    except docker.errors.DockerException as exc:
+        raw, dropped = _newest(_stream(c, **kw), MAX_BYTES)
+    except (docker.errors.DockerException, requests.RequestException) as exc:
         raise LogError(502, f"Docker error: {exc}")
     lines = raw.decode("utf-8", errors="replace").splitlines()
     matched = [ln for ln in lines if flt.match(ln)]
+    start = max(0, len(matched) - limit)
+    size, cut_line = 0, False
+    for i in range(len(matched) - 1, start - 1, -1):
+        size += len(matched[i].encode("utf-8")) + 1
+        if size > MAX_TEXT:
+            start = i + 1
+            break
+    if matched and start == len(matched):  # riêng dòng mới nhất đã quá dài: giữ phần cuối của nó
+        start -= 1
+        matched[-1] = matched[-1].encode("utf-8")[-(MAX_TEXT - 1):].decode("utf-8", errors="ignore")
+        cut_line = True
     return {
         "name": name, "range": rng, "q": q, "level": level,
-        "scanned": len(lines), "capped": len(lines) >= MAX_SCAN,
-        "matched": len(matched), "truncated": len(matched) > limit,
-        "text": "\n".join(matched[-limit:]) + ("\n" if matched else ""),
+        "scanned": len(lines), "capped": dropped or len(lines) >= MAX_SCAN,
+        "matched": len(matched), "truncated": start > 0 or cut_line,
+        "text": "\n".join(matched[start:]) + ("\n" if matched else ""),
     }
 
 
@@ -142,12 +209,13 @@ def download(name: str, rng: str = "24h", q: str = "", level: str = "") -> tuple
     since = _since(rng)
     flt = _Filter(q, level)
     c = _container(name)
-    kw: dict[str, Any] = {"stdout": True, "stderr": True, "timestamps": True, "stream": True, "follow": False}
+    kw: dict[str, Any] = {"tail": "all"}
     if since:
         kw["since"] = since
+    stream = _stream(c, **kw)
     try:
-        stream = c.logs(**kw)
-    except docker.errors.DockerException as exc:
+        first = next(stream, b"")  # mở kết nối ngay để lỗi Docker trả về đúng mã
+    except (docker.errors.DockerException, requests.RequestException) as exc:
         raise LogError(502, f"Docker error: {exc}")
     fname = f"{name}-logs-{rng}-{datetime.now().strftime('%Y%m%d-%H%M')}.txt"
 
@@ -157,9 +225,12 @@ def download(name: str, rng: str = "24h", q: str = "", level: str = "") -> tuple
                 + (f" · search: {q}" if q else "") + (f" · level: {level}" if level else "") + "\n").encode()
         yield head
         try:
-            for chunk in stream:
+            for chunk in itertools.chain((first,), stream):
                 buf += chunk
                 *done, buf = buf.split(b"\n")
+                if len(buf) > MAX_LINE:  # dòng không có xuống dòng: ngắt ra để không gom mãi trong RAM
+                    done.append(buf)
+                    buf = b""
                 out = [strip_ansi(t) for t in (ln.decode("utf-8", errors="replace") for ln in done) if flt.match(t)]
                 if out:
                     data = ("\n".join(out) + "\n").encode("utf-8")  # file .txt không chứa mã màu terminal

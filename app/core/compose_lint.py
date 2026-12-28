@@ -10,12 +10,13 @@ A problem: {line, col, len (1-based, chars), sev: error|warning, code, params, m
 from __future__ import annotations
 
 import difflib
-import io
 import re
 from typing import Any, Optional
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+from app.core import yaml_safe
 
 MAX_PROBLEMS = 50
 
@@ -336,7 +337,7 @@ def lint(text: str) -> list[dict[str, Any]]:
     yaml = YAML()  # round-trip: keeps line numbers
     yaml.allow_duplicate_keys = False
     try:
-        data = yaml.load(io.StringIO(text))
+        data = yaml_safe.load(yaml, text)
     except Exception as exc:
         if not (lnt.problems and "\t" in str(exc)):
             _yaml_error(lnt, exc)
@@ -348,7 +349,7 @@ def lint(text: str) -> list[dict[str, Any]]:
 def locate_compose_error(text: str, message: str) -> list[dict[str, Any]]:
     """Line(s) for a `docker compose config` error that names a path like services.web.ports.1."""
     try:
-        data = YAML().load(io.StringIO(text or ""))
+        data = yaml_safe.load(YAML(), text or "")
     except Exception:
         return []
     if not isinstance(data, CommentedMap):

@@ -19,6 +19,7 @@ import json
 import re
 import secrets
 import struct
+import threading
 import time
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -111,6 +112,9 @@ def subscriptions() -> list[dict[str, Any]]:
         return []
 
 
+_lock = threading.RLock()  # mỗi kênh thông báo gửi ở luồng riêng: đọc - sửa - ghi danh sách phải liền một mạch
+
+
 def _save(items: list[dict[str, Any]]) -> None:
     set_setting(SUBS_SETTING, json.dumps(items))
 
@@ -121,7 +125,7 @@ def public_sub(s: dict[str, Any]) -> dict[str, Any]:
                else "Mozilla" if "mozilla" in host else "Microsoft" if "notify.windows.com" in host else host)
     return {"id": s["id"], "name": s.get("name", ""), "user": s.get("user", ""), "service": service,
             "ep": hashlib.sha256(s.get("endpoint", "").encode()).hexdigest()[:16],  # để trình duyệt nhận ra "thiết bị này"
-            "created": s.get("created", 0), "last_ok": s.get("last_ok", 0), "last_error": s.get("last_error", "")}
+            "created": s.get("created", 0), "last_ok": s.get("last_ok", 0), "last_error": redact(s.get("last_error", ""), [s.get("endpoint", ""), s.get("auth", "")])}
 
 
 def add(sub: dict[str, Any], name: str, user: str) -> dict[str, Any]:
@@ -137,9 +141,14 @@ def add(sub: dict[str, Any], name: str, user: str) -> dict[str, Any]:
     except Exception:
         raise ValueError("Invalid push subscription keys")
     name = re.sub(r"\s+", " ", (name or "").strip())[:60] or "Device"
-    items = [s for s in subscriptions() if s["endpoint"] != endpoint]  # cùng thiết bị đăng ký lại -> thay
-    if len(items) >= MAX_SUBS:
-        raise ValueError(f"At most {MAX_SUBS} devices")
+    with _lock:
+        items = [s for s in subscriptions() if s["endpoint"] != endpoint]  # cùng thiết bị đăng ký lại -> thay
+        if len(items) >= MAX_SUBS:
+            raise ValueError(f"At most {MAX_SUBS} devices")
+        return _add(items, endpoint, keys, name, user)
+
+
+def _add(items: list[dict[str, Any]], endpoint: str, keys: dict[str, Any], name: str, user: str) -> dict[str, Any]:
     rec = {"id": secrets.token_hex(5), "endpoint": endpoint, "p256dh": keys["p256dh"], "auth": keys["auth"],
            "name": name, "user": user, "created": int(time.time()), "last_ok": 0, "last_error": ""}
     _save(items + [rec])
@@ -147,25 +156,27 @@ def add(sub: dict[str, Any], name: str, user: str) -> dict[str, Any]:
 
 
 def remove(sub_id: str) -> Optional[dict[str, Any]]:
-    items = subscriptions()
-    rec = next((s for s in items if s["id"] == sub_id), None)
-    if rec:
-        _save([s for s in items if s["id"] != sub_id])
-    return rec
+    with _lock:
+        items = subscriptions()
+        rec = next((s for s in items if s["id"] == sub_id), None)
+        if rec:
+            _save([s for s in items if s["id"] != sub_id])
+        return rec
 
 
 def _mark(sub_id: str, ok: bool, err: str = "", drop: bool = False) -> None:
-    items = subscriptions()
-    if drop:
-        _save([s for s in items if s["id"] != sub_id])
-        return
-    for s in items:
-        if s["id"] == sub_id:
-            if ok:
-                s["last_ok"], s["last_error"] = int(time.time()), ""
-            else:
-                s["last_error"] = err[:200]
-    _save(items)
+    with _lock:
+        items = subscriptions()
+        if drop:
+            _save([s for s in items if s["id"] != sub_id])
+            return
+        for s in items:
+            if s["id"] == sub_id:
+                if ok:
+                    s["last_ok"], s["last_error"] = int(time.time()), ""
+                else:
+                    s["last_error"] = err[:200]
+        _save(items)
 
 
 # ---------------------------------------------------------------- gửi

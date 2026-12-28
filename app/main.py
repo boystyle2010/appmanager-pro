@@ -108,7 +108,7 @@ from app.core.registry_checker import (
 from app.core.scheduler import configure_jobs, get_auto_prune_next_run, start_scheduler, stop_scheduler
 from app.core.system_monitor import collect_task_manager_snapshot
 from app.core.system_prune import get_docker_disk_usage, prune_docker_resources
-from app.core.updater import collect_self_update_result, get_update_all_excluded, update_all_apps_stream, update_app_stream
+from app.core.updater import collect_self_update_result, get_update_all_excluded, recover_and_record, update_all_apps_stream, update_app_stream
 
 BASE_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = BASE_DIR.parent / "assets"
@@ -127,21 +127,7 @@ async def lifespan(_: FastAPI):
     collect_self_update_result()
     # Cập nhật / sửa cấu hình bị cắt ngang (mất điện, Docker khởi động lại) -> trả container về như cũ
     try:
-        from app.core.database import add_update_history
-        from app.core.run_manager import recover_interrupted_sync
-
-        from app.core.updater import SELF_JOB_FILE, _own_container
-
-        busy: set[str] = set()
-        if SELF_JOB_FILE.exists():  # container phụ đang cập nhật AppManager: nó tự lo container cũ / rollback
-            try:
-                busy.add(_own_container(get_docker_client()).name)
-            except Exception:
-                busy.add("appmanager-pro")
-        for line in await asyncio.to_thread(recover_interrupted_sync, busy):
-            logger.warning("Recovery: %s", line)
-            name = line.split(":", 1)[0]
-            add_update_history(name, name, "", "", "recovery", "rolled_back" if "restored" in line else "success", line[:300])
+        await asyncio.to_thread(recover_and_record)
     except Exception:
         logger.exception("Recovery of interrupted updates failed")
     start_scheduler()
@@ -873,7 +859,7 @@ async def api_validate_compose(
     if not app_info or not app_info.get("compose_path"):
         raise HTTPException(status_code=404, detail="Compose file not found")
     compose_dir = str(Path(app_info["compose_path"]).parent)
-    ok, msg = await validate_compose_yaml(payload.raw_yaml, compose_dir)
+    ok, msg = await validate_compose_yaml(payload.raw_yaml, compose_dir, app_info["name"], app_info["compose_path"])
     return {"ok": ok, "message": msg, "problems": await _problems_for(payload.raw_yaml, ok, msg)}
 
 
@@ -2407,11 +2393,15 @@ async def ws_container_logs(websocket: WebSocket, container_id: str):
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     stop_event = threading.Event()
     holder: dict[str, Any] = {}
+    queued = 0  # số ký tự đang chờ gửi
 
     def push(item):
+        nonlocal queued
         # Hàng đợi không giới hạn nhưng bỏ bớt dòng cũ khi quá dài để không tốn RAM
-        if item is not None and queue.qsize() > 2000:
-            return
+        if item is not None:
+            if queue.qsize() > 2000 or queued > 8 << 20:
+                return
+            queued += len(item)
         queue.put_nowait(item)
 
     def reader_thread():
@@ -2449,6 +2439,7 @@ async def ws_container_logs(websocket: WebSocket, container_id: str):
             line = await queue.get()
             if line is None:
                 break
+            queued -= len(line)
             await websocket.send_text(line)
     except (WebSocketDisconnect, RuntimeError):
         pass

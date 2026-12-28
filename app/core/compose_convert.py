@@ -17,7 +17,9 @@ from typing import Any, Awaitable, Callable
 
 from ruamel.yaml import YAML
 
+from app.core import run_pending
 from app.core.docker_client import APPDATA_DIR, get_docker_client
+from app.core.safe_write import write_text
 
 LogCallback = Callable[[str], Awaitable[None]]
 _DEFAULT_NETWORKS = {"bridge", "default", ""}
@@ -178,6 +180,14 @@ def _default_ok(folder: str) -> tuple[bool, str]:
 
 
 async def convert_stream(container_name: str, folder: str, yaml_text: str, send_log: LogCallback) -> dict[str, Any]:
+    with run_pending.working(container_name) as free:
+        if not free:
+            await send_log(f"[ERROR] {run_pending.BUSY}\n")
+            return {"ok": False, "error": run_pending.BUSY}
+        return await _convert(container_name, folder, yaml_text, send_log)
+
+
+async def _convert(container_name: str, folder: str, yaml_text: str, send_log: LogCallback) -> dict[str, Any]:
     from app.core.updater import _diagnostics_sync, _wait_healthy  # tránh import vòng
 
     ok, msg = _default_ok(folder)
@@ -204,7 +214,11 @@ async def convert_stream(container_name: str, folder: str, yaml_text: str, send_
     was_running = old.status == "running"
 
     Path(folder).mkdir(parents=True, exist_ok=True)
-    target.write_text(yaml_text, encoding="utf-8")
+    try:
+        write_text(target, yaml_text)
+    except OSError as exc:
+        await send_log(f"[ERROR] {exc}\n")
+        return {"ok": False, "error": str(exc)}
     await send_log(f"==> Wrote {target}\n")
 
     async def run(cmd: list[str]) -> int:
@@ -224,6 +238,16 @@ async def convert_stream(container_name: str, folder: str, yaml_text: str, send_
         return {"ok": False, "error": "The generated docker-compose.yml is not valid"}
 
     backup_name = f"{container_name}-pre-compose-{int(time.time())}"
+    try:
+        mark = run_pending.load(container_name)
+        if mark:  # còn container giữ tạm của lần trước
+            await send_log(await asyncio.to_thread(run_pending.clear_stale, client, container_name, mark["leftover"]))
+        run_pending.save(container_name, backup_name, old.id, was_running)
+    except Exception as exc:
+        msg = f"Cannot record the change in the data folder: {exc}"
+        await send_log(f"[ERROR] {msg}\n")
+        target.rename(target.with_suffix(".yml.failed"))
+        return {"ok": False, "error": msg}
     await send_log(f"==> Stopping the old container and keeping it as {backup_name}\n")
     try:
         await asyncio.to_thread(old.stop, timeout=20)
@@ -233,6 +257,7 @@ async def convert_stream(container_name: str, folder: str, yaml_text: str, send_
         target.rename(target.with_suffix(".yml.failed"))
         if was_running:
             await asyncio.to_thread(old.start)
+        run_pending.clear(container_name)
         return {"ok": False, "error": str(exc)}
 
     rc = await run(["docker", "compose", "-f", str(target), "up", "-d"])
@@ -243,11 +268,9 @@ async def convert_stream(container_name: str, folder: str, yaml_text: str, send_
     await send_log(f"==> {reason}\n")
 
     if healthy:
-        try:
-            await asyncio.to_thread(old.remove, v=False)
-            await send_log(f"==> Removed the old container {backup_name} (volumes and data kept)\n")
-        except Exception as exc:
-            await send_log(f"[WARN] Could not remove {backup_name}: {exc}\n")
+        from app.core.run_manager import finish_old
+
+        await send_log(await asyncio.to_thread(finish_old, old, container_name, backup_name, was_running))
         await send_log(f"\n✅ {container_name} is now managed by {target}\n")
         return {"ok": True, "compose_path": str(target)}
 
@@ -256,6 +279,7 @@ async def convert_stream(container_name: str, folder: str, yaml_text: str, send_
     await run(["docker", "compose", "-f", str(target), "down"])
     try:
         await asyncio.to_thread(old.rename, container_name)
+        run_pending.clear(container_name)
         if was_running:
             await asyncio.to_thread(old.start)
         await send_log("==> Original container restored\n")

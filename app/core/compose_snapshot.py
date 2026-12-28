@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.database import DATA_DIR
+from app.core.safe_write import write_over
 
 SNAP_DIR = DATA_DIR / "compose-good"
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -42,8 +43,8 @@ def save_good(container: str, compose_path: str, text: Optional[str] = None) -> 
             m = json.loads(meta.read_text(encoding="utf-8"))
             if m.get("compose_path") == compose_path:
                 return
-        yml.write_text(text, encoding="utf-8")
-        meta.write_text(json.dumps({"compose_path": compose_path, "saved": int(time.time())}), encoding="utf-8")
+        write_over(yml, text)
+        write_over(meta, json.dumps({"compose_path": compose_path, "saved": int(time.time())}))
     except Exception:
         logger.exception("Cannot save compose snapshot of %s", container)
 

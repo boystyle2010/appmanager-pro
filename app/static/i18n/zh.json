@@ -1032,7 +1032,7 @@
   "upCasaKeep": "保留 CasaOS 的 docker-compose.yml。",
   "upDataDelete": "永久删除 {path} 中的数据。此操作无法撤销。",
   "upDataKeep": "保留 {path} 中的数据（重新安装时会复用）。",
-  "upDataShared": "此文件夹也被 {list} 使用：那些应用将丢失数据。",
+  "upDataShared": "保留 {path} 中的数据：{list} 也在使用。",
   "upImageDelete": "删除镜像 {image} 以释放磁盘空间。重新安装时需要重新下载。",
   "upImageKeep": "在磁盘上保留镜像 {image}（重新安装更快，无需下载）。",
   "upImageKeepUsed": "保留镜像：它仍被 {list} 使用（删除会导致那些应用出错）。",
@@ -1257,7 +1257,12 @@
   "upd_bg_done_same": "{app} 已是最新版本",
   "upd_bg_done_warn": "{app} 已更新，但需要检查",
   "upd_bg_done_rolledback": "{app}：更新失败，已回滚到旧版本",
-  "upd_bg_done_failed": "{app}：更新失败"
+  "upd_bg_done_failed": "{app}：更新失败",
+  "hintTitleMismatch": "compose 文件与此容器不匹配",
+  "mismatchTitleShort": "compose 文件不匹配",
+  "hintCardMismatch": "compose 文件属于其他应用——只能查看、启动和停止",
+  "hintMismatchMsg": "此容器的标签指向下面的 compose 文件，但该文件并未描述此容器（服务或镜像不同）。任何构建镜像的人都能设置标签，因此 AppManager 不会为此应用修改或删除该文件。如果该文件确实属于此应用，请在其文件夹中运行“docker compose up -d”以重新创建容器。",
+  "upDataNone": "不删除 {path} 中的任何内容：其中没有仅属于此应用的文件夹。"
  },
  "login": {
   "accountDisabled": "此账户已被停用。请联系管理员重新启用。",

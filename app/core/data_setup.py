@@ -22,7 +22,13 @@ from typing import Any
 
 import re
 
-from app.core.docker_client import APPDATA_DIR, get_docker_client, portainer_compose_root, translate_portainer_path
+from app.core.docker_client import (
+    APPDATA_DIR,
+    get_app_by_name,
+    get_docker_client,
+    portainer_compose_root,
+    translate_portainer_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +159,17 @@ def _readable(app: dict[str, str]) -> bool:
     return any((wd / n).is_file() for n in COMPOSE_NAMES)
 
 
+def _own_compose(own, labels: dict[str, str]) -> str:
+    """File compose của AppManager; chạy từ nhiều file thì là file khai báo chính nó."""
+    files = [x.strip() for x in (labels.get("com.docker.compose.project.config_files") or "").split(",") if x.strip()]
+    if len(files) > 1:
+        try:
+            return (get_app_by_name(own.name) or {}).get("compose_path") or files[0]
+        except Exception:
+            pass
+    return files[0] if files else ""
+
+
 # ---------------------------------------------------------------- trạng thái
 def data_status() -> dict[str, Any]:
     """App nào AppManager chưa đọc được compose (chưa mount thư mục Data) + AppManager có tự sửa compose được không."""
@@ -162,7 +179,7 @@ def data_status() -> dict[str, Any]:
     except Exception as exc:
         return {"available": False, "needs_setup": False, "reason": f"Not running in Docker ({exc})"}
     labels = (own.attrs.get("Config") or {}).get("Labels") or {}
-    own_cfg = (labels.get("com.docker.compose.project.config_files") or "").split(",")[0].strip()
+    own_cfg = _own_compose(own, labels)
     apps = _compose_apps(client, own.id)
     missing = [a for a in apps if not _readable(a)]
     folders = data_folders(own, apps)
@@ -189,7 +206,7 @@ def _is_data_mount(path: str) -> bool:
 def data_folders(own, apps: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
     """Các thư mục dữ liệu đang mount vào AppManager + app (compose) nằm trong mỗi thư mục."""
     labels = (own.attrs.get("Config") or {}).get("Labels") or {}
-    own_cfg = (labels.get("com.docker.compose.project.config_files") or "").split(",")[0].strip()
+    own_cfg = _own_compose(own, labels)
     out = []
     for p in _own_mount_paths(own):
         if not _is_data_mount(p):
