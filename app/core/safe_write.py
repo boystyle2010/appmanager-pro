@@ -28,6 +28,30 @@ def _within(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder.rstrip("/") + "/")
 
 
+def _roots() -> list[tuple[str, str]]:
+    out = []
+    for env, default in (("APPDATA_DIR", "/DATA/AppData"), ("CASAOS_APPS_DIR", "/var/lib/casaos/apps")):
+        root = os.path.abspath(os.getenv(env) or default)
+        out.append((root, os.path.realpath(root)))
+    return out
+
+
+def _app_of(folder: str, bases: tuple[str, ...]) -> str:
+    """Tên app (thư mục cấp một) của `folder` trong các gốc này; "" = chính thư mục gốc, "/" = nằm ngoài."""
+    base = next((b for b in bases if _within(folder, b)), None)
+    return "/" if base is None else folder[len(base.rstrip("/")):].strip("/").split("/")[0]
+
+
+def _same_app(folder: str, real: str) -> bool:
+    """Đường dẫn thật nằm trong AppData / CasaOS thì đường dẫn đang ghi cũng phải là của đúng app đó."""
+    roots = _roots()
+    for root, real_root in roots:
+        app = _app_of(real, (real_root,))
+        if app != "/":
+            return any(_app_of(folder, r) == app for r in roots)
+    return True
+
+
 def _check_folder(path: str) -> None:
     """
     Từ chối khi một thư mục trên đường dẫn là symlink dẫn sang chỗ của app khác. Vẫn cho phép symlink người dùng tự đặt để
@@ -35,9 +59,8 @@ def _check_folder(path: str) -> None:
     """
     folder = os.path.dirname(os.path.abspath(path))
     link = ""
-    for env, default in (("APPDATA_DIR", "/DATA/AppData"), ("CASAOS_APPS_DIR", "/var/lib/casaos/apps")):
-        root = os.path.abspath(os.getenv(env) or default)
-        real = os.path.realpath(root)
+    real_folder = os.path.realpath(os.path.dirname(path) or ".")  # theo nhân hệ điều hành: không gộp ".." trước
+    for root, real in _roots():
         base = next((r for r in (root, real) if _within(folder, r)), "")
         if not base:
             continue
@@ -52,6 +75,9 @@ def _check_folder(path: str) -> None:
         parent = os.path.realpath(os.path.dirname(folder))
         if os.path.islink(folder) and parent != "/" and _within(os.path.realpath(folder), parent):
             link = folder
+    if not link and not _same_app(folder, real_folder):
+        raise OSError(f"{folder} leads to {real_folder} through a symbolic link, which belongs to another app; AppManager does "
+                      f"not write through links. Use the compose file at its real path instead")
     if link:
         raise OSError(f"{link} is a symbolic link to another folder; AppManager does not write through links. "
                       "Replace it with a real folder first")

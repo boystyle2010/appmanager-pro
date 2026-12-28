@@ -161,6 +161,57 @@ def t_owner():
     before = find_other_compose_files(twin, ["twin"])
     docker_client.COMPOSE_SETS["twin"] = {"files": [twin, side], "project": "twin", "folder": str(DATA / "twin"), "portainer": False}
     check("C7 the app's own second file is not reported as a duplicate", before == [side] and find_other_compose_files(twin, ["twin"]) == [])
+    from app.core import app_backup
+    from app.core.docker_client import ComposeFilesError, check_compose_files
+
+    def refused(fn, *a):
+        try:
+            fn(*a)
+        except ComposeFilesError as exc:
+            return str(exc)
+        return ""
+
+    # danh sách app được đọc lại giữa chừng: file override bị xoá / không đọc được image thì từ chối, không chạy một file
+    captured = compose_cmd(base, "multi-real")
+    os.rename(over, over + ".x")
+    gone = [refused(compose_cmd, base, "multi-real")]
+    list_all_apps(False)
+    gone += [refused(compose_cmd, base, "multi-real"), refused(check_compose_files, captured, "multi-real")]
+    os.rename(over + ".x", over)
+    check("C8 a file that disappears later: refused and named, never run with one file", all(over in g for g in gone), gone)
+    img = IMG.pop("img-multi-real")
+    list_all_apps(False)
+    check("C9 the image cannot be read for a moment: refused, and a command built earlier stays valid",
+          refused(compose_cmd, base, "multi-real") and check_compose_files(captured) == captured)
+    IMG["img-multi-real"] = img
+    list_all_apps(False)
+    check("C10 a file that is not one of the app's files is refused", "not one of them" in refused(compose_cmd, victim, "multi-real"))
+
+    # khôi phục bản sao lưu: đúng bộ file hiện tại, hoặc từ chối
+    old = put(STACK / "single/docker-compose.yml", "services:\n  web:\n    image: nginx:now\n")
+    ran = []
+    app_backup.subprocess = SimpleNamespace(run=lambda cmd, **_k: ran.append(cmd) or SimpleNamespace(returncode=0, stdout="", stderr=""))
+
+    def restore(name, path, text, **meta):
+        ran.clear()
+        keep, log = Path(path).read_text(), []
+        res = app_backup._restore_version(None, {"compose_path": path, "compose_text": text, "service": "web", **meta}, "", log, name)
+        changed = Path(path).read_text() != keep
+        Path(path).write_text(keep)
+        return res, changed, log
+
+    res, changed, _l = restore("multi-real", old, "services: {}\n")
+    check("B1 backup of a single file elsewhere, app now runs from several: refused, nothing written", not res[0] and "now runs from" in res[1]
+          and base in res[1] and not changed and not ran, (res, ran))
+    res, changed, log = restore("multi-real", base, "services: {}\n")
+    check("B2 backup of one of the current files: all current files are run", res[0] and changed and ran[0][:len(want)] == want
+          and any("using the current ones" in x for x in log), (res, ran, log))
+    res, changed, _l = restore("multi-missing", base, "services: {}\n", compose_files=[base, "/gone.yml"])
+    check("B3 a file of the app is missing: refused", not res[0] and "cannot all be used" in res[1] and not changed and not ran, res)
+    res, changed, _l = restore("real-old-compose", old, "services: {}\n", compose_files=[old, over])
+    check("B4 backup of several files elsewhere, app now runs from one: refused", not res[0] and not changed and not ran, res)
+    app_backup.subprocess = subprocess
+
     check("C3 a forged CasaOS project does not take the app's title", apps["evil-casa"]["title"] == "evil-casa")
     same = {"nginx": "docker.io/library/nginx", "docker.io/nginx:1": "docker.io/library/nginx", "a/b:1": "docker.io/a/b",
             "ghcr.io/a/b@sha256:0": "ghcr.io/a/b", "localhost:5000/x:1": "localhost:5000/x", "reg:5000/a/b": "reg:5000/a/b"}
@@ -335,8 +386,110 @@ async def t_recover():
     check("H7 unhealthy a minute later: rolled back and written to the history", box.get("web").id == "cid-old" and top["status"] == "rolled_back"
           and top["container_name"] == "web", (box.log, top))
     rm._create_sync = make
+
+    # bản mới báo ổn rồi nhưng lúc sắp xoá container cũ lại không chắc: giữ container cũ + dấu
+    def new_gone():
+        box.items[:] = [c for c in box.items if c.id != "new-id"]
+
+    def new_renamed():
+        box.get("new-id").name = "web-renamed"
+
+    def docker_down():
+        real, box.containers.get = box.get, lambda _k: (_ for _ in ()).throw(ConnectionError("daemon is restarting"))
+        restore.append(lambda: setattr(box.containers, "get", real))
+
+    def state(**kw):
+        return lambda: box.get("new-id").attrs["State"].update(kw)
+
+    cases = {
+        "removed": (True, new_gone, "web-kept-cid-old0"), "renamed": (True, new_renamed, "web-kept-cid-old0"),
+        "Docker error that goes away": (True, docker_down, None), "crashed": (True, state(Running=False, Status="exited", ExitCode=1), "web"),
+        "unhealthy": (True, state(**sick), "web"), "app was stopped, new one still starting": (False, state(Running=True, Status="running", **starting), "web-amp-old"),
+        "app was stopped, Docker error": (False, docker_down, "web-amp-old"),
+    }
+    for label, (was, breaks, later) in cases.items():
+        restore, said = [], []
+
+        async def wait(*_a, breaks=breaks, **_k):
+            breaks()
+            return True, "ok"
+
+        async def note(t):
+            said.append(t)
+
+        updater._wait_healthy = wait
+        box = Box(Cont("web", "cid-old0", was))
+        if not was:
+            rm._create_sync = lambda name, built, breaks=breaks: (make(name, built), box.get("new-id").attrs["State"].update(Status="created"), breaks())[0]
+        await rm.recreate_stream("web", "ex/app:2", note, pull=False)
+        rm._create_sync = make
+        kept = [c.name for c in box.items if c.id == "cid-old0"] == ["web-amp-old"] and run_pending.load("web")
+        check(f"F1 the new container cannot be confirmed ({label}): the old one is kept with its marker", kept and "is kept for now" in "".join(said), (box.log, said))
+        [f() for f in restore]
+        if was and label.startswith("Docker"):
+            box.get("new-id").attrs["State"]["StartedAt"] = ago(60)
+        rm.recover_interrupted_sync(startup=False)
+        now = next((c.name for c in box.items if c.id == "cid-old0"), None)
+        check(f"F2 a minute later ({label}): {'removed' if later is None else 'now called ' + later}", now == later, (now, box.log))
+        run_pending.clear("web")
+    updater._wait_healthy = fine
     lim = updater._healthcheck_limit({"Interval": 30 * 10**9, "StartPeriod": 240 * 10**9, "Retries": 3})
     check("H8 a start_period over two minutes is waited for", lim == 365, lim)
+
+
+async def t_update_files():
+    """Cập nhật app nhiều file: override bị xoá giữa pull và up; danh sách app được đọc lại lúc đang rollback."""
+    from app.core import docker_client as dc
+    from app.core import updater
+
+    base = put(STACK / "upd/docker-compose.yml", "services:\n  web:\n    image: nginx:1\n")
+    over = put(STACK / "upd/over.yml", "services:\n  web:\n    environment: [A=1]\n")
+    good = {"files": [base, over], "project": "upd", "folder": str(STACK / "upd"), "portainer": False, "problem": ""}
+    info = {"name": "upd", "title": "upd", "compose_path": base, "service": "web", "image": "nginx:1", "image_id": "sha256:old", "manage": "compose",
+            "target_tag": "2", "status": "running"}
+    ran, said = [], []
+
+    async def log(t):
+        said.append(t)
+
+    async def checked(*_a):
+        pass
+
+    async def bad(*_a, **_k):
+        return False, "crashed"
+
+    updater.get_app_by_name = lambda _n: dict(info)
+    updater._container_attrs_sync = lambda _n: {}
+    updater.check_one_app_by_name = checked
+    updater._probe_container_sync = lambda _n: None
+    updater._diagnostics_sync = lambda *_a: ""
+    updater._retag_image_sync = lambda *_a: ""
+    updater._wait_healthy = bad
+    set_setting("backup_before_update", "false")
+
+    def runner(on):
+        async def run(cmd, _cwd, _log):
+            ran.append(cmd)
+            on(cmd)
+            return 0
+        return run
+
+    dc.COMPOSE_SETS["upd"] = good
+    updater._run_cmd_stream = runner(lambda c: os.rename(over, over + ".x") if "pull" in c else None)
+    res = await updater._update_app_stream_impl("upd", log)
+    check("G1 the second file disappears during the pull: `up` is not run and the tag is put back", not res["ok"] and over in res["error"]
+          and [c[-2] for c in ran] == ["pull"] and "nginx:1" in Path(base).read_text(), (res, ran))
+    os.rename(over + ".x", over)
+    ran.clear()
+    updater._run_cmd_stream = runner(lambda c: dc.COMPOSE_SETS.update(upd={**good, "problem": "image cannot be read"}) if "up" in c else None)
+    await updater._update_app_stream_impl("upd", log)
+    check("G2 pull, up and rollback all use the same files even when the app list changes meanwhile", len(ran) == 3
+          and "--force-recreate" in ran[2] and all(c[c.index("-f"):][:4] == ["-f", base, "-f", over] for c in ran), ran)
+    dc.COMPOSE_SETS["upd"] = good
+    ran.clear()
+    updater._run_cmd_stream = runner(lambda c: os.rename(over, over + ".x") if "up" in c else None)
+    res = await updater._update_app_stream_impl("upd", log)
+    check("G3 the file disappears after `up`: no rollback with one file, and the reason is given", len(ran) == 2 and over in res.get("error", "") + "".join(said), (res, ran))
 
 
 # ---------------------------------------------------------------- 3. tự cập nhật bị cắt ngang
@@ -467,6 +620,23 @@ async def t_write():
               and all(str(link) in e for e in errs) and ("written" in [f.read_text() for f in target.glob("*.yml")]) == good, errs)
         if good:
             (target / "docker-compose.yml").unlink()
+    put(DATA / "same/f", "")
+    for label, link, target, good in (
+        ("from outside into AppData", STACK / "link3", DATA / "victim", False),
+        ("from outside, deeper on the path", STACK / "own/link4", DATA, False),
+        ("from the CasaOS folder to another app", CASA / "evil", DATA / "victim", False),
+        ("from the CasaOS folder to the same app", CASA / "same", DATA / "same", True),
+    ):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.is_symlink():
+            link.symlink_to(target)
+        p2 = link / ("victim/docker-compose.yml" if target == DATA else "docker-compose.yml")
+        err = ""
+        try:
+            write_text(p2, "through")
+        except OSError as exc:
+            err = str(exc)
+        check(f"W9 {label}: {'written' if good else 'refused'}", (not err) == good and (DATA / "victim/docker-compose.yml").read_text() == "victim", err)
     old_root, moved = os.environ["APPDATA_DIR"], S / "moved"
     if not moved.is_symlink():
         moved.symlink_to(DATA)
@@ -649,7 +819,7 @@ import logging  # noqa: E402
 
 logging.getLogger("apscheduler").setLevel(logging.ERROR)
 logging.getLogger("app.core.notify").setLevel(logging.ERROR)
-for test in (t_owner, t_recover, t_self, t_uninstall, t_write, t_yaml, t_notify, t_logs, t_sched):
+for test in (t_owner, t_recover, t_update_files, t_self, t_uninstall, t_write, t_yaml, t_notify, t_logs, t_sched):
     try:
         r = test()
         if asyncio.iscoroutine(r):

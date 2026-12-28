@@ -34,7 +34,7 @@ from typing import Any
 
 from app.core.database import DATA_DIR
 from app.core import yaml_safe
-from app.core.docker_client import APPDATA_DIR, COMPOSE_SETS, compose_cmd, get_app_by_name, get_docker_client
+from app.core.docker_client import APPDATA_DIR, ComposeFilesError, check_compose_files, compose_cmd, compose_files, get_app_by_name, get_docker_client
 from app.core.safe_write import write_over, write_text
 
 BACKUP_ROOT = DATA_DIR / "app-backups"
@@ -308,7 +308,7 @@ def create_backup(
             "skipped": skipped[:200], "skipped_count": len(skipped),
             "image_id": image_id, "image_ref": image_ref, "image_digest": image_digest,
             "compose_path": compose_path, "service": service, "compose_text": compose_text,
-            **({"compose_files": COMPOSE_SETS[container_name]["files"]} if container_name in COMPOSE_SETS else {}),
+            **({"compose_files": compose_files(container_name)} if compose_files(container_name) else {}),
             # container docker run: cấu hình đầy đủ lúc sao lưu (để tạo lại đúng container, kể cả khi đã bị xoá)
             "run_snapshot": run_snapshot,
         }),
@@ -463,10 +463,21 @@ def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: l
 
     # App chạy từ nhiều file compose: phải đọc được đủ các file rồi mới tạo lại (thiếu một file là mất cấu hình trong đó)
     app = get_app_by_name(container_name) if container_name else None
+    now = (compose_files(container_name) or [app["compose_path"]]) if app and app.get("compose_path") else []
+    if now and not any(os.path.realpath(f) == os.path.realpath(compose_path) for f in now):
+        return False, (f"Image and docker-compose.yml were not changed: the backup is for {compose_path}, but this app now "
+                       "runs from " + ", ".join(now))
     if (app and not app.get("compose_path") and app.get("manage") == "compose") or (not app and meta.get("compose_files")):
         return False, ("Image and docker-compose.yml were not changed: this app runs from several compose files and they "
                        "cannot all be used: " + ", ".join(meta.get("compose_files") or [compose_path]))
-    base = compose_cmd(compose_path, container_name)
+    if now:
+        compose_path = next(f for f in now if os.path.realpath(f) == os.path.realpath(compose_path))
+    try:
+        base = compose_cmd(compose_path, container_name)
+    except ComposeFilesError as exc:
+        return False, f"Image and docker-compose.yml were not changed: {exc}"
+    if set(meta.get("compose_files") or [compose_path]) != set(now or [compose_path]):
+        log.append("The app runs from other compose files than when it was backed up; using the current ones: " + ", ".join(now or [compose_path]))
     current_text = Path(compose_path).read_text(encoding="utf-8")
     compose_differs = compose_text is not None and compose_text != current_text
     image_differs = bool(image_id) and image_id != current_image_id
@@ -500,6 +511,7 @@ def _restore_version(client, meta: dict[str, Any], current_image_id: str, log: l
     elif image_differs and _set_compose_image(compose_path, service, image_ref):
         log.append("Image reference in docker-compose.yml reverted (previous file saved as .bak)")
 
+    check_compose_files(base, container_name)
     cmd = [*base, "up", "-d", "--force-recreate", "--no-deps", service]
     log.append("$ " + " ".join(cmd))
     proc = subprocess.run(

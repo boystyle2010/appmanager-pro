@@ -59,11 +59,12 @@ def names() -> list[str]:
     return sorted(p.stem for p in PENDING_DIR.glob("*.json"))
 
 
-def container_state(attrs: dict[str, Any], startup: bool = True) -> str:
+def container_state(attrs: dict[str, Any], startup: bool = True, was_running: bool = True) -> str:
     """
     Container MỚI đã chắc chắn chạy được chưa: "ok" / "bad" / "wait" (chưa kết luận được: healthcheck chưa báo, vừa chạy,
     mới khởi động lại vài lần) / "stopped" (người dùng tắt lúc còn đang chờ).
     startup=False: lần xem lại định kỳ, không phải lúc AppManager khởi động sau sự cố.
+    was_running=False: app vốn đang dừng nên bản mới được tạo mà chưa chạy lần nào -> "stopped", không phải "bad".
     """
     st = attrs.get("State") or {}
     health = (st.get("Health") or {}).get("Status") or ""
@@ -80,9 +81,28 @@ def container_state(attrs: dict[str, Any], startup: bool = True) -> str:
         if _age(st.get("StartedAt") or "") >= SETTLE_SECONDS:
             return "ok"
         return "bad" if restarts >= MAX_RESTARTS else "wait"
+    if not startup and not was_running and st.get("Status") == "created":
+        return "stopped"
     if not startup and st.get("Status") == "exited" and st.get("ExitCode") in (0, 137, 143) and not st.get("OOMKilled"):
         return "stopped"
     return "bad"
+
+
+def unproven(attrs: dict[str, Any], old_id: str, was_running: bool) -> str:
+    """Vì sao CHƯA được xoá container cũ, dù lượt kiểm tra vừa báo bản mới ổn. "" = bản mới chắc chắn còn đó và chạy được."""
+    st = attrs.get("State") or {}
+    health = (st.get("Health") or {}).get("Status") or ""
+    if not attrs.get("Id") or attrs["Id"] == old_id:
+        return "the new container is not there"
+    if health == "starting" and st.get("Running"):
+        return "its healthcheck has not reported yet"
+    if health == "unhealthy" and st.get("Running"):
+        return "its healthcheck reports unhealthy"
+    if st.get("Restarting") or st.get("Dead"):
+        return f"its state is {st.get('Status')}"
+    if st.get("Running") or (not was_running and st.get("Status") == "created"):
+        return ""
+    return f"its state is {st.get('Status') or 'unknown'}"
 
 
 SETTLE_SECONDS = 25  # không có healthcheck: chạy liền ngần này giây mới coi là ổn
